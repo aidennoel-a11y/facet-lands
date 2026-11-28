@@ -735,6 +735,8 @@ export class Rivers {
       pond.tint = 2;
       pond.hot = true;
       pond.hue = sp.hue ?? 0;
+      // (Most scalding, near boiling: you can't swim in them. A few, the smaller, cooler pools, are warm enough to bathe in.)
+      pond.warm = sp.r < 10 && hash2(Math.floor(sp.x), Math.floor(sp.z), 0x3a1) < 0.33;
       this.#put({ points: [], pond, tarn: null, kind: 'lake', seasonal: false });
     }
   }
@@ -1104,7 +1106,7 @@ export class Rivers {
         const half = Math.max(r, 4.5);
         if (d > half + margin) continue;
         if (Rivers.onIsland(pond, x, z, Math.max(0, margin))) continue; // (out on its island, as far in as asked: dry land)
-        if (!best || d - half < best.d - best.half) best = { d, level: pond.level, water: r, half, stream: false, pond: true, crater: !!pond.crater, alpine: !!pond.alpine, cliffs: !!pond.cliffs, hot: !!pond.hot, oasis: !!pond.oasis, fx: 0, fz: 0, drop: 0 };
+        if (!best || d - half < best.d - best.half) best = { d, level: pond.level, water: r, half, stream: false, pond: true, crater: !!pond.crater, alpine: !!pond.alpine, cliffs: !!pond.cliffs, hot: !!pond.hot, warm: !!pond.warm, oasis: !!pond.oasis, fx: 0, fz: 0, drop: 0 };
         continue;
       }
       Rivers.#measure(item, x, z, m);
@@ -1196,7 +1198,7 @@ export class Rivers {
         ({ d, half, level, fx, fz, drop, along, end } = m);
       }
       if (d > half + margin) continue;
-      const found = { level, fx, fz, drop, along, across: d / half, inset: half - d, pond, tint: pond ? item.pond.tint || 0 : 0, hue: pond ? item.pond.hue ?? 0 : 0, dry: (pond ? item.pond.seasonal : item.seasonal) ? 1 : 0 };
+      const found = { level, fx, fz, drop, along, across: d / half, inset: half - d, pond, tint: pond ? item.pond.tint || 0 : 0, hue: pond ? item.pond.hue ?? 0 : 0, warm: pond && !!item.pond.warm, dry: (pond ? item.pond.seasonal : item.seasonal) ? 1 : 0 };
       if (d - half < bestGap) {
         bestGap = d - half;
         best = found;

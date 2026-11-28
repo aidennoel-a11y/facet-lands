@@ -195,6 +195,7 @@ export class PlayerControls {
     if (mode === this.mode) return;
     this.mode = mode;
     this.velocityY = 0;
+    this.swimming = false; // (flown up out of the water: no longer swimming)
     this.grounded = false; // switching to walk from the sky means a fall
     this.softLanding = mode === 'walk'; // (…but that first drop to the ground never hurts: starting a game, arriving)
   }
@@ -225,7 +226,7 @@ export class PlayerControls {
   update(dt) {
     if (this.frozen) this.keys.clear();
     this.#swimTilt(dt);
-    if (this.mode === 'fly') this.#updateFly(dt);
+    if (this.mode === 'fly') (this.swimming = false), this.#updateFly(dt);
     else if (this.vehicle) {
       this.swimming = false;
       this.crouch = false;

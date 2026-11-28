@@ -109,7 +109,7 @@ export function boulderMake(b) {
     const v = Math.sin(b.seed * 12.9898 + k * 78.233) * 43758.5453;
     return v - Math.floor(v);
   };
-  return (b.make = {
+  b.make = {
     p: 2 + 2.2 * r(1),
     pv: 1.6 + 1.8 * r(2),
     w: [0.07 + 0.1 * r(3), 0.05 + 0.08 * r(4), 0.03 + 0.06 * r(5), 0.02 + 0.04 * r(6), 0.01 + 0.03 * r(7)],
@@ -117,7 +117,11 @@ export function boulderMake(b) {
     top: 0.45 * r(13) * r(13), // (narrowing towards its top)
     foot: 0.12 + 0.4 * r(14), // (and towards its foot: the undercut)
     flat: 1, // (never planed flat)
-  });
+  };
+  // (A kopje's: its dome a smooth, low whaleback; its corestones rounded blocks, pillow-shaped, softly squared.)
+  if (b.dome) Object.assign(b.make, { p: 2 + 0.3 * r(1), pv: 1.5 + 0.3 * r(2), w: b.make.w.map((v) => v * 0.6), top: 0, foot: 0.05 });
+  else if (b.pillow) Object.assign(b.make, { p: 2.5 + 0.9 * r(1), pv: 2.4 + 1.1 * r(2), top: 0.15 * r(13), foot: 0.2 + 0.25 * r(14) });
+  return b.make;
 }
 const LOBES = [2, 3, 5, 7, 11];
 export function boulderWobble(b, th) {
@@ -3963,7 +3967,20 @@ export class TerrainGenerator {
     }
     // Hot springs steam gently; geysers breathe steam between eruptions.
     for (const sp of this.hotSprings(minX, minZ, maxX, maxZ)) {
-      if (sp.x >= minX && sp.x < maxX && sp.z >= minZ && sp.z < maxZ) out.push({ x: sp.x, z: sp.z, strength: sp.geyser ? 0.8 : 0.5, lake: !sp.geyser });
+      if (sp.geyser) {
+        if (sp.x >= minX && sp.x < maxX && sp.z >= minZ && sp.z < maxZ) out.push({ x: sp.x, z: sp.z, strength: 0.8, lake: false });
+        continue;
+      }
+      // (A hot pool: steam rising off all of its water, thickest over its heart, wisps out to its edges;
+      // the warm bathing pools only lightly.)
+      const pool = this.rivers?.at(sp.x, sp.z, 0), level = pool?.hot ? pool.level : undefined, warm = !!pool?.warm;
+      const n = Math.min(14, 1 + Math.round((sp.r * sp.r) / 18));
+      for (let k = 0; k < n; k++) {
+        const a = hash2(Math.floor(sp.x) + k, Math.floor(sp.z), this.seed ^ 0x5717) * Math.PI * 2;
+        const d = k === 0 ? 0 : sp.r * 0.8 * Math.sqrt(hash2(Math.floor(sp.z) - k, Math.floor(sp.x), this.seed ^ 0x5718));
+        const x = sp.x + Math.cos(a) * d, z = sp.z + Math.sin(a) * d;
+        if (x >= minX && x < maxX && z >= minZ && z < maxZ) out.push({ x, z, strength: (warm ? 0.35 : 0.75) * (k === 0 ? 1 : 0.75), lake: true, level });
+      }
     }
     return out;
   }
@@ -4704,39 +4721,69 @@ export class TerrainGenerator {
           list.push({ sx: slope[0], sz: slope[1], x: px, z: pz, y, a, b, c, ang: hash2(i + t, j + k, s + 9) * Math.PI, seed: hash2(i + 3 * k, j + t, s + 10) * 50, kind: 'bristle' });
         }
       } else if (t === 0 && w.savanna > 0.6 && this.#kopjeChance(cx, cz) > hash2(i, j, s + 40)) {
-        // A kopje: a pile of great rounded granite boulders rising out of
-        // the grass, the biggest heaped in its heart, two or three high,
-        // smaller ones crowding its foot, a few rolled away round it. Where
-        // the lions lie up in the shade.
-        const R = 7 + 9 * hash2(i, j, s + 41), n = 8 + Math.floor(hash2(i + 1, j, s + 42) * 7);
-        for (let k = 0; k < n; k++) {
-          const ra = hash2(i + k * 13, j, s + 43) * Math.PI * 2, rd = R * Math.sqrt(hash2(i, j + k * 13, s + 44));
+        // A kopje, as real ones are: the granite's weathered-out core. A low,
+        // broad, smooth dome of bare rock (a whaleback, mostly buried), and
+        // up on it the corestones: great rounded blocks, flattened like
+        // pillows, resting on the dome and on each other where they've
+        // settled (never stacked up like a snowman), the biggest in its
+        // heart; now and then one balanced on top; a few rolled away round
+        // its foot. Where the lions lie up in the shade.
+        const R = 8 + 9 * hash2(i, j, s + 41);
+        plane(cx, cz, R * 0.6);
+        const domes = 1 + (hash2(i, j + 2, s + 64) < 0.45 ? 1 : 0);
+        for (let k = 0; k < domes; k++) {
+          const ra = hash2(i + k * 23, j, s + 65) * Math.PI * 2, rd = k ? R * (0.35 + 0.25 * hash2(i, j + k, s + 66)) : 0;
           const px = cx + Math.cos(ra) * rd, pz = cz + Math.sin(ra) * rd;
-          const core = 1 - rd / R;
-          const a = (3.5 + 4.5 * hash2(i - k, j, s + 45)) * (0.7 + 0.8 * core), b = a * (0.7 + 0.25 * hash2(i + k, j - 1, s + 46)), c = a * (0.7 + 0.3 * hash2(i + 2 * k, j, s + 47));
+          const a = R * (k ? 0.6 : 0.95) * (0.85 + 0.25 * hash2(i - k, j + 1, s + 67)), b = a * (0.6 + 0.3 * hash2(i + k, j + 3, s + 68)), c = R * (0.2 + 0.13 * hash2(i + 4 * k, j, s + 69));
           ground(px, pz, a * 0.7);
-          if (fall > 0.7 * c) continue;
-          plane(px, pz, a * 0.8);
-          const stack = Math.max(-Infinity, ...list.map((o) => on(o, px, pz)));
-          // (Heaped: resting on whatever's already under it, the heart piled highest.)
-          const y = Math.max(mid + 0.35 * c, Math.min(mid + 1.6 * c, stack + 0.55 * c));
-          list.push({ sx: slope[0], sz: slope[1], x: px, z: pz, y, a, b, c, ang: hash2(i + k, j + 3, s + 48) * Math.PI, seed: hash2(i + 3 * k, j, s + 49) * 50, kind: 'kopje' });
+          if (fall > 1.2 * c) continue;
+          plane(px, pz, a * 0.7);
+          list.push({ sx: slope[0], sz: slope[1], x: px, z: pz, y: mid + 0.05 * c, a, b, c, ang: hash2(i + k, j + 13, s + 70) * Math.PI, seed: hash2(i + 7 * k, j, s + 71) * 50, kind: 'kopje', dome: 1 });
         }
-        // (Up on its heart, two or three great rounded boulders balanced on the rest.)
-        const crown = 2 + Math.floor(hash2(i, j + 7, s + 56) * 2);
-        for (let k = 0; k < crown; k++) {
-          const ra = hash2(i + k * 19, j, s + 57) * Math.PI * 2, rd = R * 0.3 * hash2(i, j + k * 19, s + 58);
+        if (!list.length) continue;
+        const n = 6 + Math.floor(hash2(i + 1, j, s + 42) * 7);
+        // (Settled in order, the biggest first: each comes to rest on what's under it.)
+        const stones = [];
+        for (let k = 0; k < n; k++) {
+          const ra = hash2(i + k * 13, j, s + 43) * Math.PI * 2, rd = R * 0.8 * Math.sqrt(hash2(i, j + k * 13, s + 44));
+          const core = 1 - rd / (R * 0.8);
+          const a = (2.4 + 3.6 * hash2(i - k, j, s + 45)) * (0.65 + 0.55 * core);
+          stones.push({ px: cx + Math.cos(ra) * rd, pz: cz + Math.sin(ra) * rd, a, k });
+        }
+        stones.sort((u, v) => v.a - u.a);
+        const domesOnly = list.slice();
+        for (let { px, pz, a, k } of stones) {
+          const b = a * (0.65 + 0.3 * hash2(i + k, j - 1, s + 46)), c = a * (0.45 + 0.25 * hash2(i + 2 * k, j, s + 47));
+          // (Shouldered aside by the ones already settled: side by side, leaning on each other, not piled into a tower.)
+          for (let pass = 0; pass < 4; pass++) {
+            for (const o of list) {
+              if (o.dome) continue;
+              const dx = px - o.x, dz = pz - o.z, d = Math.hypot(dx, dz) || 0.01, want = 0.62 * (a + o.a);
+              if (d < want) (px = o.x + (dx / d) * want), (pz = o.z + (dz / d) * want);
+            }
+          }
+          plane(px, pz, a * 0.8);
+          const base = Math.max(mid, ...domesOnly.map((o) => on(o, px, pz)));
+          const stack = Math.max(base, ...list.map((o) => on(o, px, pz)));
+          // (Resting on whatever's under it, a little settled into it; never more than two deep on the dome.)
+          const y = Math.min(stack + 0.72 * c, base + 1.5 * c);
+          list.push({ sx: 0, sz: 0, x: px, z: pz, y, a, b, c, ang: hash2(i + k, j + 3, s + 48) * Math.PI, seed: hash2(i + 3 * k, j, s + 49) * 50, kind: 'kopje', pillow: 1 });
+        }
+        // (Now and then, one balanced up on the rest: a rocking stone.)
+        if (hash2(i, j + 7, s + 56) < 0.35) {
+          const ra = hash2(i + 19, j, s + 57) * Math.PI * 2, rd = R * 0.2 * hash2(i, j + 19, s + 58);
           const px = cx + Math.cos(ra) * rd, pz = cz + Math.sin(ra) * rd;
-          const a = 3.5 + 3.5 * hash2(i + k, j + 9, s + 59), b = a * (0.75 + 0.2 * hash2(i - k, j, s + 60)), c = a * (0.75 + 0.25 * hash2(i + k, j - 4, s + 61));
+          const a = 2.2 + 2 * hash2(i + 1, j + 9, s + 59), b = a * (0.7 + 0.2 * hash2(i - 1, j, s + 60)), c = a * (0.55 + 0.2 * hash2(i + 1, j - 4, s + 61));
           const top = Math.max(-Infinity, ...list.map((o) => on(o, px, pz)));
-          if (top === -Infinity) continue;
-          list.push({ sx: 0, sz: 0, x: px, z: pz, y: top + 0.6 * c, a, b, c, ang: hash2(i + k, j + 11, s + 62) * Math.PI, seed: hash2(i + 5 * k, j, s + 63) * 50, kind: 'kopje' });
+          if (top > -Infinity) list.push({ sx: 0, sz: 0, x: px, z: pz, y: top + 0.8 * c, a, b, c, ang: hash2(i + 1, j + 11, s + 62) * Math.PI, seed: hash2(i + 5, j, s + 63) * 50, kind: 'kopje', pillow: 1 });
         }
+        // (A few rolled away round its foot, half sunk in the grass.)
         for (let k = 0; k < 4; k++) {
-          const ra = hash2(i + k * 17, j + 2, s + 50) * Math.PI * 2, rd = R * (1.15 + 0.8 * hash2(i + 2, j + k * 17, s + 51));
-          const px = cx + Math.cos(ra) * rd, pz = cz + Math.sin(ra) * rd, a = 1.5 + 2.5 * hash2(i + k, j + 5, s + 52);
+          const ra = hash2(i + k * 17, j + 2, s + 50) * Math.PI * 2, rd = R * (1.05 + 0.7 * hash2(i + 2, j + k * 17, s + 51));
+          const px = cx + Math.cos(ra) * rd, pz = cz + Math.sin(ra) * rd, a = 1.2 + 2 * hash2(i + k, j + 5, s + 52);
           plane(px, pz, a * 0.8);
-          list.push({ sx: slope[0], sz: slope[1], x: px, z: pz, y: mid + 0.15 * a, a, b: a * (0.6 + 0.3 * hash2(i + k, j - k, s + 53)), c: a * (0.55 + 0.3 * hash2(i - k, j + k, s + 54)), ang: ra, seed: hash2(i, j + k, s + 55) * 50, kind: 'kopje' });
+          const c = a * (0.45 + 0.2 * hash2(i - k, j + k, s + 54));
+          list.push({ sx: slope[0], sz: slope[1], x: px, z: pz, y: mid + 0.2 * c, a, b: a * (0.6 + 0.3 * hash2(i + k, j - k, s + 53)), c, ang: ra, seed: hash2(i, j + k, s + 55) * 50, kind: 'kopje', pillow: 1 });
         }
       } else if (w.blackHills > 0.6 && hash2(i + t, j, s + 11) < 0.75) {
         // A granite outcrop, as the Black Hills' are: a crowd of jointed

@@ -854,10 +854,22 @@ export class Game {
     return { ripe, year, picked: s.data?.picked === year };
   }
 
-  // Sitting in a hot spring (a hot pool: see Rivers), in it to the waist or more.
+  // Sitting in a warm spring (one of the cooler hot pools: see Rivers), in it to the waist or more.
   #inHotSpring(cam) {
     const w = this.waterAt?.(cam.x, cam.z);
-    return !!w?.hot && cam.y - this.controls.eyeHeight < w.level - 0.3;
+    return !!w?.hot && !!w.warm && cam.y - this.controls.eyeHeight < w.level - 0.3;
+  }
+
+  // In a scalding hot spring (most of them: near boiling), feet or more in it: it burns.
+  #scalding(cam, dt) {
+    const w = this.waterAt?.(cam.x, cam.z);
+    const deep = w?.hot && !w.warm ? w.level - (cam.y - this.controls.eyeHeight) : -1;
+    if (!(deep > 0.05)) return void (this.scaldWait = 0);
+    this.scaldWait = (this.scaldWait ?? 0) - dt;
+    if (this.scaldWait > 0) return;
+    this.scaldWait = 0.5;
+    this.hurt(deep > 0.6 ? 4 : 2, 'a scalding hot spring');
+    if ((this.scaldSaid = (this.scaldSaid ?? 0) - 0.5) <= 0) (this.scaldSaid = 4), this.hotbar?.flash('Scalding! This spring is near boiling: get out');
   }
 
   // What the bare ground at (x, z) gives by the handful: 'salt' on the salt flats, 'sand' on a beach or the desert's sand, else null.
@@ -3981,6 +3993,7 @@ export class Game {
       seasonality: heat.seasonality, altitude: cam.y - this.controls.eyeHeight, night: ctx.night, rain: ctx.rain * (1 - shelter.roof) * (1 - 0.45 * canopy), wading, snowing: ctx.snowing && shelter.roof < 0.5,
       shelter: sheltered, exposed, storm: cave !== null ? 0 : ctx.blizzard ?? 0, dust: (ctx.dust ?? 0) * (1 - sheltered),
       hotSpring: this.#inHotSpring(cam),
+      scald: walking && this.survival.alive ? this.#scalding(cam, dt) : undefined,
       cave, inLava: !!ctx.lava,
       sun: 1 - Math.min(1, (ctx.rain ?? 0) * 1.4), wind: Math.min(1, Math.hypot(ctx.wind?.x ?? 0, ctx.wind?.z ?? 0) / 14) * (1 - sheltered),
     };
