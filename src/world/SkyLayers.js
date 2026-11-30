@@ -53,9 +53,9 @@ function puff(r, rand, flat = 0.3, detail = 0) {
 // Cirrus: a few long, thin, curving streaks, frayed at the ends, side by side.
 function cirrusGeometry(rand) {
   const parts = [];
-  const n = 3 + Math.floor(rand() * 4);
+  const n = 9 + Math.floor(rand() * 7); // (a broad sheet of streaks)
   for (let i = 0; i < n; i++) {
-    const len = 160 + rand() * 260, segs = 7, off = (rand() - 0.5) * 120, curl = (rand() - 0.5) * 0.6;
+    const len = 300 + rand() * 450, segs = 9, off = (rand() - 0.5) * 520, curl = (rand() - 0.5) * 0.22; // (all lying much the one way, in a sheet)
     for (let k = 0; k < segs; k++) {
       const t = k / (segs - 1), w = Math.sin(Math.PI * (0.1 + 0.8 * t)); // (fraying thin at each end)
       const g = new IcosahedronGeometry(1, 0);
@@ -72,15 +72,15 @@ function cirrusGeometry(rand) {
 // Altocumulus: a field of small rounded puffs in loose rows (a mackerel sky).
 function altoGeometry(rand) {
   const parts = [];
-  const rows = 5 + Math.floor(rand() * 4), cols = 7 + Math.floor(rand() * 5), dx = 34, dz = 40;
+  const rows = 9 + Math.floor(rand() * 5), cols = 12 + Math.floor(rand() * 6), dx = 62, dz = 72; // (a wide field, covering a good part of the sky)
   for (let j = 0; j < rows; j++) {
     for (let i = 0; i < cols; i++) {
       const edge = Math.min(i, cols - 1 - i, j, rows - 1 - j);
       if (rand() < (edge === 0 ? 0.55 : 0.12)) continue; // (ragged at its edges, gaps within)
-      const r = (7 + rand() * 6) * (edge === 0 ? 0.7 : 1);
+      const r = (15 + rand() * 11) * (edge === 0 ? 0.7 : 1);
       const g = puff(r, rand, 0.35);
       g.scale(1.3, 0.6, 1);
-      g.translate((i - cols / 2) * dx + (rand() - 0.5) * 14 + j * 9, (rand() - 0.5) * 6, (j - rows / 2) * dz + (rand() - 0.5) * 12);
+      g.translate((i - cols / 2) * dx + (rand() - 0.5) * 24 + j * 16, (rand() - 0.5) * 10, (j - rows / 2) * dz + (rand() - 0.5) * 20);
       parts.push(g);
     }
   }
@@ -160,8 +160,8 @@ function skyMaterial({ opacity = 1, fadeFrom, fadeTo, near = 0 }) {
 }
 
 const LAYERS = {
-  cirrus: { count: 34, range: 7000, low: 1050, high: 1350, drift: 2.2, opacity: 0.55, shapes: 5, make: cirrusGeometry, scale: [1, 2.2], above: true },
-  alto: { count: 20, range: 5600, low: 560, high: 760, drift: 1.5, opacity: 0.9, shapes: 4, make: altoGeometry, scale: [0.8, 1.5], above: true },
+  cirrus: { count: 40, range: 9000, low: 1050, high: 1350, drift: 2.2, opacity: 0.55, shapes: 5, make: cirrusGeometry, scale: [1.6, 3], above: true },
+  alto: { count: 22, range: 7600, low: 560, high: 760, drift: 1.5, opacity: 0.9, shapes: 4, make: altoGeometry, scale: [1.3, 2.3], above: true },
   tower: { count: 9, range: 11000, low: 120, high: 180, drift: 0.9, opacity: 1, shapes: 3, make: towerGeometry, scale: [0.8, 1.2], near: 1800 },
   deck: { count: 16, range: 3600, low: 150, high: 175, drift: 1, opacity: 0.88, shapes: 3, make: deckGeometry, scale: [1, 1.4], ground: true },
 };
@@ -253,7 +253,7 @@ export class SkyLayers {
         }
         const g = 0.35 + 0.65 * d.amount;
         p.y = y;
-        o.rotation.y = name === 'tower' || name === 'cirrus' ? Math.atan2(-wind.z, wind.x) + (d.turn - Math.PI) * 0.15 : d.turn; // (streaks and anvils lie along the wind)
+        o.rotation.y = name === 'tower' || name === 'cirrus' ? Math.atan2(-wind.z, wind.x) + (d.turn - Math.PI) * (name === 'cirrus' ? 0.03 : 0.15) : d.turn; // (streaks and anvils lie along the wind)
         o.scale.set(d.s * g, d.s * (name === 'tower' ? 0.4 + 0.6 * d.amount : g), d.s * g);
         o.updateMatrix();
         d.mesh.setMatrixAt(d.slot, o.matrix);
