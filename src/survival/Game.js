@@ -1,5 +1,6 @@
 import { difficulty } from '../settings.js';
 import { mulberry32 } from '../noise/random.js';
+import { keyOf } from '../keys.js';
 import { BoxGeometry, BufferGeometry, CylinderGeometry, Float32BufferAttribute, Group, InstancedMesh, Line, LineBasicMaterial, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, OctahedronGeometry, Quaternion, Vector3 } from 'three';
 import { seasonUniforms } from '../render/Seasons.js';
 import { LEAF_GEOMETRIES, treeGeometry } from '../world/trees.js';
@@ -450,7 +451,16 @@ export class Game {
         } else if (!this.hud.busy || !this.hud.el('.inv-ui').hidden) this.#menu(this.hud.toggleInventory(this.inventory));
       }
       // Q: pick up, or use what you're pointing at; R: drop what's in your hand.
-      if (e.code === 'KeyQ' && !this.hud.busy) this.interact(null, e.shiftKey);
+      // (C and Q together, either first: whatever you're looking at that's going up, built at once.)
+      const both = (e.code === 'KeyQ' && this.controls.keys?.has(keyOf('crouch'))) || (e.code === keyOf('crouch') && this.controls.keys?.has('KeyQ'));
+      if (both && !this.hud.busy && !e.repeat) {
+        this.insta = true;
+        try {
+          this.interact(null, false);
+        } finally {
+          this.insta = false;
+        }
+      } else if (e.code === 'KeyQ' && !this.hud.busy) this.interact(null, e.shiftKey);
       if (e.code === 'KeyR' && !this.hud.busy) {
         // (Holding something to build: R turns it a quarter round instead; Shift+R still drops it.)
         const held = this.inventory.slots[this.hotbar.index];
@@ -707,6 +717,32 @@ export class Game {
     globalThis.__prof?.mark('  t: ground');
     found.sort((a, b) => a.distance - b.distance);
     return found[0] ?? null;
+  }
+
+  // C and Q together: a blueprint put up all at once (in survival, as far as what you carry goes);
+  // in testing and creative, a staged building's every stage up at once too.
+  #instaBuild(s) {
+    const name = ITEMS[s.type]?.name.toLowerCase() ?? 'building';
+    let n = 0;
+    if (this.structures.isBlueprint(s)) {
+      const mats = BLUEPRINT_MATS[s.type] ?? ['log'];
+      while (this.structures.isBlueprint(s) && !this.structures.isBuilt(s) && n < 2000) {
+        if (this.mode === 'survival') {
+          const slot = this.inventory.slots.findIndex((st) => st && mats.includes(st.id));
+          if (slot < 0) break;
+          this.inventory.take(slot);
+        }
+        if (!this.structures.addPiece(s)) break;
+        n++;
+      }
+    }
+    if (this.mode !== 'survival') for (let k = 0; k < 50 && this.structures.siteNeeds(s); k++) if (!this.structures.advance(s)) break; else n++;
+    if (!n) return this.hotbar?.flash(`Nothing to put up on the ${name}${this.mode === 'survival' ? ' with what you carry' : ''}`);
+    this.sound?.call('place', 0, 0.8);
+    this.dirty = true;
+    const done = this.structures.isBuilt?.(s) && !this.structures.siteNeeds(s);
+    if (done) this.#achieve?.('builder');
+    return this.hotbar?.flash(done ? `The ${name} is built` : `${n} pieces of the ${name} put up at once: more wanted to finish it`);
   }
 
   #addPiece(s) {
@@ -1181,7 +1217,8 @@ export class Game {
     // A blueprint: one more piece of it put up, carried from your hands to
     // its place (in testing and creative, nothing needed; else one of what
     // it's made of, from your pack).
-    if (this.structures.isBlueprint(s)) return this.#addPiece(s);
+    if (this.structures.isBlueprint(s)) return this.insta ? this.#instaBuild(s) : this.#addPiece(s);
+    if (this.insta && this.mode !== 'survival' && this.structures.siteNeeds(s)) return this.#instaBuild(s);
     // (Testing and creative: the blueprint first, then each stage of it
     // put up in turn, one a press, nothing brought.)
     const step = this.mode !== 'survival' ? this.structures.advance(s) : null;

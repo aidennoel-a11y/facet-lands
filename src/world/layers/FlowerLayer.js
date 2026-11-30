@@ -1,7 +1,7 @@
-import { BufferAttribute, BufferGeometry, Color, ConeGeometry, DoubleSide, InstancedMesh, Matrix4, MeshLambertMaterial, Quaternion, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, Color, ConeGeometry, DoubleSide, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshLambertMaterial, Quaternion, Vector3 } from 'three';
 import { placeFlowers } from '../decorPlacement.js';
 import { seasonUniforms } from '../../render/Seasons.js';
-import { addWind } from '../../render/wind.js';
+import { addWind, windDirection, windStrength, windTime } from '../../render/wind.js';
 
 // Wildflowers: lupins, buttercups, daisies, poppies, cornflowers, clover...
 const COLOURS = [0x8a5cc9, 0xf2d23c, 0xf4f1e6, 0xd8322e, 0x4f7fd6, 0xe07ab8, 0xf29a3a].map((c) => new Color(c));
@@ -133,8 +133,41 @@ function sunflowerHead() {
 }
 
 /** The heads' material: each turned to face the sun (east before dawn), drooping at night; seasonal, swaying a little. */
+// A sunflower's sway, the stalk and its head as one: the stalk bending more the higher up it,
+// the head carried at its top by just as much (it's offset from its own middle, so swayed
+// by the stalk's height, `aStalk`, not its own). In metres, the same for both.
+const SUN_SWAY = /* glsl */ `
+  uniform float uWindTime;
+  uniform float uWindStrength;
+  uniform vec2 uWindDir;
+  vec3 sunSway(float h, float f) {
+    vec3 o = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+    float sp = uWindTime * 1.4 + o.x * 0.045 + o.z * 0.037;
+    vec2 sw = (vec2(sin(sp) + 0.3 * sin(sp * 2.3), 0.6 * cos(sp * 0.8)) * (0.02 + 0.05 * uWindStrength) + uWindDir * 0.07 * uWindStrength) * h * f;
+    return inverse(mat3(instanceMatrix)) * vec3(sw.x, 0.0, sw.y);
+  }`;
+function sunSwayUniforms(shader) {
+  shader.uniforms.uWindTime = windTime;
+  shader.uniforms.uWindStrength = windStrength;
+  shader.uniforms.uWindDir = windDirection;
+}
+function sunflowerStalkMaterial(bloom) {
+  const m = bloom(new MeshLambertMaterial({ vertexColors: true, side: DoubleSide, flatShading: true }), 'sunflower-stalk', false);
+  const previous = m.onBeforeCompile;
+  m.onBeforeCompile = (shader, renderer) => {
+    sunSwayUniforms(shader);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\n${SUN_SWAY}`)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed += sunSway(length(instanceMatrix[1].xyz), max(position.y, 0.0) * max(position.y, 0.0));');
+    previous?.call(m, shader, renderer);
+  };
+  const key = m.customProgramCacheKey?.bind(m);
+  m.customProgramCacheKey = () => `${key ? key() : ''}|sunsway`;
+  return m;
+}
+
 function sunflowerMaterial(bloom) {
-  const m = bloom(new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }), 'sunflower-head');
+  const m = bloom(new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }), 'sunflower-head', false);
   const previous = m.onBeforeCompile;
   m.onBeforeCompile = (shader, renderer) => {
     shader.uniforms.uSunflowerSun = sunflowerSun;
@@ -153,7 +186,9 @@ mat3 sunflowerTurn() {
   return ry * rx;
 }`)
       .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nobjectNormal = sunflowerTurn() * objectNormal;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed = sunflowerTurn() * transformed;');
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed = sunflowerTurn() * transformed;\ntransformed += sunSway(aStalk, 1.0);')
+      .replace('uniform vec3 uSunflowerSun;', `uniform vec3 uSunflowerSun;\nattribute float aStalk;\n${SUN_SWAY}`);
+    sunSwayUniforms(shader);
     previous?.call(m, shader, renderer);
   };
   const key = m.customProgramCacheKey?.bind(m);
@@ -173,8 +208,8 @@ const tilt = new Quaternion(), lean = new Vector3();
 export function createFlowerLayer(config) {
   const stems = stem(), heads = head(), clump = heatherClump();
   const heatherMaterial = addWind(new MeshLambertMaterial({ side: DoubleSide, flatShading: true, vertexColors: true }), { strength: 0.012, speed: 1.4 });
-  const bloom = (material, key) => {
-    addWind(material, { strength: 0.03, speed: 1.6 });
+  const bloom = (material, key, wind = true) => {
+    if (wind) addWind(material, { strength: 0.03, speed: 1.6 });
     const previous = material.onBeforeCompile;
     material.onBeforeCompile = (shader, renderer) => {
       previous?.call(material, shader, renderer);
@@ -190,7 +225,7 @@ export function createFlowerLayer(config) {
   };
   const stemMaterial = bloom(new MeshLambertMaterial({ color: 0x4f7a32 }), 'flower-stem');
   const sunStalks = sunflowerStalk(), sunHeads = sunflowerHead();
-  const sunStalkMaterial = bloom(new MeshLambertMaterial({ vertexColors: true, side: DoubleSide, flatShading: true }), 'sunflower-stalk');
+  const sunStalkMaterial = sunflowerStalkMaterial(bloom);
   const sunHeadMaterial = sunflowerMaterial(bloom);
   const headMaterial = bloom(new MeshLambertMaterial({ side: DoubleSide }), 'flower-head');
 
@@ -228,7 +263,10 @@ export function createFlowerLayer(config) {
       headMesh.name = 'flowers';
       // (The sunflowers: tall stalks, their heads turned to the sun.)
       if (suns.length) {
-        const stalks = new InstancedMesh(sunStalks, sunStalkMaterial, suns.length), hds = new InstancedMesh(sunHeads, sunHeadMaterial, suns.length);
+        // (Each head knows its stalk's height, to sway with its top: see SUN_SWAY.)
+        const headGeo = sunHeads.clone();
+        headGeo.setAttribute('aStalk', new InstancedBufferAttribute(Float32Array.from(suns, (u) => u[3]), 1));
+        const stalks = new InstancedMesh(sunStalks, sunStalkMaterial, suns.length), hds = new InstancedMesh(headGeo, sunHeadMaterial, suns.length);
         suns.forEach(([x, y, z, sc, r], k) => {
           const h = sc; // (the stalk's height, m)
           p.set(x, y - 0.05, z);
@@ -269,7 +307,10 @@ export function createFlowerLayer(config) {
     },
 
     dispose(mesh) {
-      for (const child of mesh.children) child.dispose();
+      for (const child of mesh.children) {
+        if (child.name === 'sunflowers') child.geometry.dispose(); // (its own copy, with the stalks' heights)
+        child.dispose();
+      }
       mesh.dispose(); // (the shapes are shared)
     },
   };

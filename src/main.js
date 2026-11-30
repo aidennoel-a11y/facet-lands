@@ -62,6 +62,7 @@ import { PlayerBody } from './player/PlayerBody.js';
 import { DayNight } from './render/DayNight.js';
 import { RayEffects } from './render/RayEffects.js';
 import { Clouds } from './world/Clouds.js';
+import { SkyLayers } from './world/SkyLayers.js';
 import { Weather, WEATHER } from './render/Weather.js';
 import { Tornadoes } from './render/Tornado.js';
 import { Avalanches, SnowLoad } from './render/Avalanche.js';
@@ -161,6 +162,8 @@ const dayNight = new DayNight(scene, WORLD, drawDistance * 1.2);
 dayNight.groundAt = (x, z) => Math.max(generator.getBaseHeight(x, z), WORLD.seaLevel);
 dayNight.horizonDistance = viewDistance() * 0.9;
 const clouds = new Clouds(scene);
+// (And the other kinds of cloud, at their own heights: cirrus, altocumulus, thunderheads, the rain deck. See SkyLayers.)
+const skyLayers = new SkyLayers(scene);
 windDirection.value.set(clouds.wind.x, clouds.wind.z).normalize(); // (the gusts roll the way the clouds drift)
 // The weather: cloud cover, rain and thunderstorms, changing by itself.
 const weather = new Weather('fair');
@@ -3519,7 +3522,8 @@ function tick(now) {
   weather.update(dt, dayNight.hour);
   climateHere(dt);
   // (Online, by the room's clock: the same gusts for everyone.)
-  const wind = updateWind(worldNow, 0.95 * weather.storm + 0.35 * weather.rain);
+  // (And a dust storm's gale: everything that sways bends hard over in it.)
+  const wind = updateWind(worldNow, Math.max(0.95 * weather.storm + 0.35 * weather.rain, 1.05 * sandstorm.amount));
   // (Where a bolt strikes, far off: the land before rivers, which is quick to work out.)
   // (Out on high open ground in a storm, not under a roof: the lightning may find you.)
   lightning.exposed = controls.mode === 'walk' && !sheltered && (game.sheltered ?? 0) < 0.5 ? 0.12 * (around.env?.exposure ?? 0) * (1 - (around.env?.canopy ?? 0)) : 0;
@@ -3610,6 +3614,8 @@ function tick(now) {
   cloudOwed += dt;
   if (shadowTurn === 0 || cloudOwed > 0.1) {
     clouds.update(cloudOwed, camera.position, dayNight.horizon, generator, wind, cloudSky);
+    skyLayers.visible = clouds.group.visible;
+    if (clouds.group.visible) skyLayers.update(cloudOwed, camera.position, clouds, cloudSky, dayNight.horizon, dayNight.horizon, generator, WORLD.seaLevel);
     cloudOwed = 0;
   }
   showers.update(dt, camera, clouds.wind, wind, dayNight.horizon, scene.fog);
@@ -4029,7 +4035,7 @@ requestAnimationFrame(tick);
 
 // Exposed for tinkering from the dev console.
 globalThis.__prof = prof;
-window.world = { social, birdBurst, greatBoulders, prof, flood, riverFlood, startQuake: (power = 1) => (quake.at = { start: mp.roomTime() ?? performance.now() / 1000, dur: 10, power }), rockfalls, fireSeason, avalanches, startAvalanche, THREE, landmarks, mineProps, geese, tornadoes, spawnTornado, dayNight, spiders, bigMap, mp, sync, waterAt, game, traces, fish, fires, spiders, volcanoes, sandstorm, devils, renderer, scene, camera, chunks, farTrees, trees, fallingLeaves, cloudShadowUniforms, wildlife, insects, water, rivers, controls, dayNight, clouds, weather, seasons, rain, lightning, sound, showers, aurora, bow, rayEffects, torches, hotbar, groundAt, placeTrees, snowBlanket, seasonUniforms, TREE_GEOMETRIES, whiteout, get localRain() { return localRain; }, get generator() { return generator; }, WORLD };
+window.world = { skyLayers, social, birdBurst, greatBoulders, prof, flood, riverFlood, startQuake: (power = 1) => (quake.at = { start: mp.roomTime() ?? performance.now() / 1000, dur: 10, power }), rockfalls, fireSeason, avalanches, startAvalanche, THREE, landmarks, mineProps, geese, tornadoes, spawnTornado, dayNight, spiders, bigMap, mp, sync, waterAt, game, traces, fish, fires, spiders, volcanoes, sandstorm, devils, renderer, scene, camera, chunks, farTrees, trees, fallingLeaves, cloudShadowUniforms, wildlife, insects, water, rivers, controls, dayNight, clouds, weather, seasons, rain, lightning, sound, showers, aurora, bow, rayEffects, torches, hotbar, groundAt, placeTrees, snowBlanket, seasonUniforms, TREE_GEOMETRIES, whiteout, get localRain() { return localRain; }, get generator() { return generator; }, WORLD };
 
 // (The rest of a test address: the time of day, weather and season, and
 // the panels hidden for a clean picture. See TEST.)

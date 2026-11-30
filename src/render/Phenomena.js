@@ -719,6 +719,9 @@ export class Sandstorm {
       }
     } else if (this.state === 'coming') {
       this.distance -= 32 * dt;
+      // (As its wall comes the last few hundred metres, the dust's already round you, thickening as
+      // the wall fades into it: no clear air and then, all at once, the storm.)
+      this.amount = Math.max(this.amount, 0.75 * (1 - smoothstep(0, 340, this.distance)));
       if (this.distance <= 0 || (ctx.desert < 0.3 && !this.forced)) (this.state = 'in'), (this.until = this.forced ? rnd(60, 120) : this.dur);
     } else if (this.state === 'in') {
       this.until -= dt;

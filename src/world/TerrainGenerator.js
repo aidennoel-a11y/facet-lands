@@ -1356,13 +1356,14 @@ export class TerrainGenerator {
       for (let k = 0; k < 8; k++) if (this.#jungleBlob(x + Math.cos(k * 0.785) * 500, z + Math.sin(k * 0.785) * 500) > 0) return true;
       return false;
     };
-    if (aridity <= 0.5 && (this.#jungleSuit(x, z) > 0.002 || blobNear())) {
-      const near = this.#gridMemo('jDil', x, z, 128, (px, pz) => {
+    if (aridity <= 0.62) {
+      // (Any jungle within some 300 m: the jungles of the wet zones, and the jungles of their own, both.)
+      const near = this.#gridMemo('jDil2', x, z, 128, (px, pz) => {
         let m = 0;
-        for (const d of [0, 128, 256]) for (let k = 0; k < (d ? 8 : 1) && m < 1; k++) {
-          m = Math.max(m, this.#gridMemo('jz128', px + Math.cos((k / 8) * Math.PI * 2) * d, pz + Math.sin((k / 8) * Math.PI * 2) * d, 128, (qx, qz) => {
+        for (const d of [0, 128, 256, 320]) for (let k = 0; k < (d ? 12 : 1) && m < 1; k++) {
+          m = Math.max(m, this.#gridMemo('jz128b', px + Math.cos((k / 12) * Math.PI * 2) * d, pz + Math.sin((k / 12) * Math.PI * 2) * d, 128, (qx, qz) => {
             const r = this.#rangeField(qx, qz, {}).value;
-            return this.#jungleZone(qx, qz, r, this.getAridity(qx, qz, r));
+            return Math.max(this.#jungleZone(qx, qz, r, this.getAridity(qx, qz, r)), smoothstep(0.3, 0.6, this.#jungleBlob(qx, qz)));
           }));
         }
         return m;
@@ -1388,12 +1389,9 @@ export class TerrainGenerator {
     // country round it is its own (foothills, forest), not monsoon forest.
     // The monsoon forest rings the jungles and the jungle's own mountains.)
     if (ring > 0) {
-      const peaks = this.#gridMemo('mzRange', x, z, 128, (px, pz) => {
-        let m = this.#rangeField(px, pz, {}).value;
-        for (const d of [200, 400]) for (let k = 0; k < 8; k++) m = Math.max(m, this.#rangeField(px + Math.cos(k * 0.785) * d, pz + Math.sin(k * 0.785) * d, {}).value);
-        return m;
-      });
-      ring *= 1 - smoothstep(0.42, 0.55, peaks);
+      // (Only off the mountains themselves now, not their foothills: the ring goes all the way round.)
+      const peaks = this.#gridMemo('mzRange2', x, z, 64, (px, pz) => this.#rangeField(px, pz, {}).value);
+      ring *= 1 - smoothstep(0.5, 0.62, peaks);
     }
     return ring;
   }
@@ -5297,7 +5295,9 @@ export class TerrainGenerator {
    * of wild sunflowers instead. (See placeFlowers.)
    */
   sunflowerAt(x, z) {
-    return smoothstep(0.08, 0.26, this.meadowNoise.fbm(x * 0.00085 + 401, z * 0.00085 - 233, 2));
+    // (The biggest broken up by a finer pattern: none much more than half as big as they'd been.)
+    const base = smoothstep(0.08, 0.26, this.meadowNoise.fbm(x * 0.00085 + 401, z * 0.00085 - 233, 2));
+    return base > 0 ? base * smoothstep(-0.5, -0.34, this.meadowNoise.noise2D(x * 0.0016 - 71, z * 0.0016 + 157)) : 0;
   }
 
   getMeadow(x, z) {
@@ -5622,6 +5622,7 @@ export class TerrainGenerator {
         if (w.redwood > 0.5) return 'Redwood forest';
         if (w.rainforest > 0.5) return 'Temperate rainforest';
         if (w.pine > 0.5) return 'Pine forest';
+        if ((w.monsoon ?? 0) > 0.5) return 'Monsoon forest'; // (round a jungle, up its slopes too)
         // (Foothills only at the foot of real mountains: bare rock heights within a couple of kilometres.
         // Elsewhere, high but rounded country, it's named for what grows there.)
         // (And only where real mountains stand up: bare rock heights, not just high ground.)
