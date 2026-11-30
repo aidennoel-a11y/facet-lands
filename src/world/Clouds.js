@@ -179,6 +179,8 @@ export class Clouds {
     // online, with the host's drift, everyone has the same clouds overhead.
     this.travel = 0;
     this.travelTarget = null; // (online: the host's, eased towards)
+    this.lowShare = 1; // (how many of the low cumulus the sky allows: see SkyLayers)
+    this.lowShareTarget = 1;
   }
 
   /** Height a cloud needs so its base clears the land under and just ahead of it. */
@@ -227,6 +229,7 @@ export class Clouds {
       const gap = this.travelTarget - this.travel;
       this.travel += Math.abs(gap) > 600 ? gap : gap * Math.min(1, dt * 0.3); // (a long way out: just there)
     }
+    this.lowShare += (this.lowShareTarget - this.lowShare) * Math.min(1, dt / 30); // (slowly: clouds forming and dissolving)
     for (const cloud of this.clouds) {
       const d = cloud.userData;
       if (sky?.weather) {
@@ -240,7 +243,10 @@ export class Clouds {
       d.storm += (here.storm - d.storm) * k;
       d.overcast = Math.min(1, Math.max(0, (d.cover - 0.5) / 0.45));
       // Form or dissolve with the cover, and swell as it thickens.
-      const grown = Math.min(1, Math.max(0, (d.cover - d.rank) / 0.08 + 0.5));
+      // (How many of them the sky's regime allows (see SkyLayers.skyRegime): fewer under a mackerel
+      // sky or a sheet of cirrus, few early and late on a fair day; all of them under a grey sky.)
+      const share = d.overcast > 0.3 ? 1 : this.lowShare;
+      const grown = Math.min(1, Math.max(0, (d.cover * (0.15 + 0.85 * share) - d.rank) / 0.08 + 0.5));
       cloud.visible = grown > 0.01;
       if (cloud.visible) {
         const base = d.scale;

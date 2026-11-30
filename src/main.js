@@ -3609,6 +3609,7 @@ function tick(now) {
   cloudSky.cover = weather.cover;
   cloudSky.storm = weather.storm;
   cloudSky.weather = weather;
+  cloudSky.day = dayNight.day;
   cloudSky.viewMatrix = camera.matrixWorldInverse;
   // (Every other frame, with the time since: they drift a few centimetres a frame.)
   cloudOwed += dt;

@@ -69,19 +69,30 @@ function cirrusGeometry(rand) {
   return colourBy(mergeGeometries(parts), new Color(0xe6ecf4), WHITE, 1, 0.04, rand);
 }
 
-// Altocumulus: a field of small rounded puffs in loose rows (a mackerel sky).
+// Altocumulus: a broad field of small rounded puffs, as real ones are: no
+// rows, a loose scatter, crowded and merging in places, thinning and broken
+// open in others, some clumped two or three together; ragged at its edge.
 function altoGeometry(rand) {
   const parts = [];
-  const rows = 9 + Math.floor(rand() * 5), cols = 12 + Math.floor(rand() * 6), dx = 62, dz = 72; // (a wide field, covering a good part of the sky)
-  for (let j = 0; j < rows; j++) {
-    for (let i = 0; i < cols; i++) {
-      const edge = Math.min(i, cols - 1 - i, j, rows - 1 - j);
-      if (rand() < (edge === 0 ? 0.55 : 0.12)) continue; // (ragged at its edges, gaps within)
-      const r = (15 + rand() * 11) * (edge === 0 ? 0.7 : 1);
-      const g = puff(r, rand, 0.35);
-      g.scale(1.3, 0.6, 1);
-      g.translate((i - cols / 2) * dx + (rand() - 0.5) * 24 + j * 16, (rand() - 0.5) * 10, (j - rows / 2) * dz + (rand() - 0.5) * 20);
-      parts.push(g);
+  const W = 1500, D = 1300, cell = 58;
+  const lump = (x, z) => Math.sin(x * 0.004 + rand.k1) * Math.cos(z * 0.0035 + rand.k2) + 0.6 * Math.sin((x + z) * 0.009 + rand.k3);
+  rand.k1 = rand() * 6; rand.k2 = rand() * 6; rand.k3 = rand() * 6;
+  for (let z = -D / 2; z < D / 2; z += cell) {
+    for (let x = -W / 2; x < W / 2; x += cell) {
+      const px = x + (rand() - 0.5) * cell * 1.1, pz = z + (rand() - 0.5) * cell * 1.1;
+      // (Thicker where the field's lumped up, holes where it's thin; fading out ragged at the edge.)
+      const edge = Math.min(1, (W / 2 - Math.abs(px)) / 260, (D / 2 - Math.abs(pz)) / 260);
+      const dense = 0.5 + 0.35 * lump(px, pz);
+      if (rand() > dense * Math.max(0, edge)) continue;
+      const n = rand() < 0.3 ? 2 + Math.floor(rand() * 2) : 1;
+      for (let k = 0; k < n; k++) {
+        const r = (11 + rand() * 14) * (0.6 + 0.4 * Math.max(0, edge)) * (0.8 + 0.3 * dense);
+        const g = puff(r, rand, 0.35);
+        g.scale(1.15 + rand() * 0.5, 0.55 + rand() * 0.2, 0.9 + rand() * 0.4);
+        g.rotateY(rand() * Math.PI);
+        g.translate(px + (rand() - 0.5) * r * 1.6 * (k ? 1 : 0), (rand() - 0.5) * 14, pz + (rand() - 0.5) * r * 1.6 * (k ? 1 : 0));
+        parts.push(g);
+      }
     }
   }
   const g = mergeGeometries(parts);
@@ -161,7 +172,7 @@ function skyMaterial({ opacity = 1, fadeFrom, fadeTo, near = 0 }) {
 
 const LAYERS = {
   cirrus: { count: 40, range: 9000, low: 1050, high: 1350, drift: 2.2, opacity: 0.55, shapes: 5, make: cirrusGeometry, scale: [1.6, 3], above: true },
-  alto: { count: 22, range: 7600, low: 560, high: 760, drift: 1.5, opacity: 0.9, shapes: 4, make: altoGeometry, scale: [1.3, 2.3], above: true },
+  alto: { count: 36, range: 7600, low: 560, high: 760, drift: 1.5, opacity: 0.9, shapes: 4, make: altoGeometry, scale: [1, 1.4], above: true },
   tower: { count: 9, range: 11000, low: 120, high: 180, drift: 0.9, opacity: 1, shapes: 3, make: towerGeometry, scale: [0.8, 1.2], near: 1800 },
   deck: { count: 16, range: 3600, low: 150, high: 175, drift: 1, opacity: 0.88, shapes: 3, make: deckGeometry, scale: [1, 1.4], ground: true },
 };
@@ -178,7 +189,9 @@ export class SkyLayers {
       const meshes = shapes.map((g, k) => {
         const m = new InstancedMesh(g, material, Math.ceil(L.count / shapes.length));
         m.frustumCulled = false;
-        m.renderOrder = name === 'deck' ? 1 : -1; // (the high ones behind the low cumulus; the rain deck over them)
+        // (Drawn highest first, so a higher cloud never shows over a lower one: cirrus, then the
+        // altocumulus, then the thunderheads, the low cumulus (Clouds) after them, the rain deck last.)
+        m.renderOrder = { cirrus: -4, alto: -3, tower: -2, deck: 1 }[name];
         m.name = `clouds: ${name}`;
         m.count = 0;
         this.group.add(m);
@@ -207,19 +220,14 @@ export class SkyLayers {
   update(dt, focus, clouds, sky, horizon, skyGlow, generator, sea = 0) {
     const cover = sky?.cover ?? 0.3, storm = sky?.storm ?? 0, rain = sky?.weather?.rain ?? 0;
     const overcast = Math.min(1, Math.max(0, (cover - 0.5) / 0.45));
-    const coming = sky?.weather?.approaching ?? { rain: 0, storm: 0 };
     const wind = clouds.wind, wl = Math.hypot(wind.x, wind.z) || 1, travel = clouds.travel;
     const drift = wl * 0.25;
-    // How much of each kind the weather calls for (0..1).
-    const want = {
-      // (Thin streaks in fair weather; thickening ahead of a change; hidden under a grey lid.)
-      cirrus: Math.min(1, 0.3 + 0.25 * (1 - cover) + 1.2 * Math.max(coming.rain, coming.storm)) * (1 - 0.95 * overcast),
-      // (A mackerel sky in a part-cloudy one: not in clear blue, nor in a storm or under the deck.)
-      alto: smoothstep(0.18, 0.4, cover) * (1 - smoothstep(0.7, 0.88, cover)) * (1 - storm) * 0.9,
-      tower: 0, // (each by the storm where it stands: below)
-      // (The rain deck: as the rain sets in under a heavy sky.)
-      deck: Math.max(smoothstep(0.6, 0.9, cover) * 0.8, smoothstep(0.15, 0.6, rain)),
-    };
+    // How much of each kind the weather calls for (0..1): one kind of sky at a time (see skyRegime).
+    // (`forceDay`: for testing, a given day's sky.)
+    const want = skyRegime(this.forceDay != null ? { ...sky, day: this.forceDay } : sky, cover, storm, rain);
+    this.regime = want.name;
+    this.lowShare = want.low;
+    clouds.lowShareTarget = want.low;
     for (const [name, { L, material, meshes, items }] of Object.entries(this.layers)) {
       const half = L.range / 2;
       const wrap = (v, f) => f + ((((v - f + half) % L.range) + L.range) % L.range) - half;
@@ -271,6 +279,72 @@ export class SkyLayers {
   set visible(v) {
     this.group.visible = v;
   }
+}
+
+/**
+ * Which sky it is, as the real sky goes (see docs/CLOUDS.md): one kind of
+ * cloud holding the sky at a time, by the weather, the time of day and
+ * what's on its way. Returns how much of each layer it calls for, and
+ * `low`, the share of the low cumulus (Clouds) it allows (0..1).
+ *
+ *  - clear: blue, a few faint cirrus at most;
+ *  - fair: fair-weather cumulus, building from late morning, biggest in
+ *    the afternoon, gone by evening; or, some spells, a mackerel sky
+ *    (altocumulus) or a sheet of cirrus instead;
+ *  - cloudy: cumulus, or now and then a grey altocumulus sky;
+ *  - overcast, rain: the grey deck (stratus, nimbostratus), the low cloud dark under it;
+ *  - storm: thunderheads (where the storm is), the deck and dark low cloud;
+ *  - a front on its way (rain or overcast next): first cirrus, thickening;
+ *    then the mid cloud (altostratus, altocumulus), the cumulus dying away
+ *    under it; then the deck, as the rain comes. A storm on its way: the
+ *    cumulus building, an anvil's cirrus blowing out ahead of it.
+ */
+export function skyRegime(sky, cover, storm, rain) {
+  const w = sky?.weather, kind = w?.kind ?? 'fair', hour = w?.hour ?? 12;
+  // (Each day its own sky, all day long (only the weather changing it): the same for everyone.)
+  const block = Math.floor(sky?.day ?? 0);
+  const pick = (Math.sin(block * 91.345 + 17.2) * 43758.5453) % 1, roll = pick < 0 ? pick + 1 : pick;
+  // (Fair-weather cumulus: risen out of the morning's warming air, biggest in the afternoon, gone at dusk.)
+  const daytime = smoothstep(8.5, 11.5, hour) * (1 - smoothstep(17.5, 20, hour));
+  const out = { name: kind, cirrus: 0, alto: 0, tower: 0, deck: 0, low: 1 };
+  if (kind === 'clear') Object.assign(out, { cirrus: roll < 0.4 ? 0.25 : 0, low: 0 });
+  else if (kind === 'fair') {
+    if (roll < 0.62) Object.assign(out, { name: 'fair cumulus', cirrus: roll < 0.15 ? 0.3 : 0, low: 0.15 + 0.85 * daytime });
+    else if (roll < 0.82) Object.assign(out, { name: 'mackerel sky', alto: 1, low: 0.1 });
+    else Object.assign(out, { name: 'cirrus', cirrus: 0.9, low: 0.15 });
+  } else if (kind === 'cloudy') {
+    if (roll < 0.75) Object.assign(out, { name: 'cumulus', low: 0.55 + 0.45 * daytime });
+    else Object.assign(out, { name: 'altocumulus', alto: 1, low: 0.2 });
+  } else if (kind === 'overcast') Object.assign(out, { name: 'stratus', deck: 0.7 });
+  else if (kind === 'rain') Object.assign(out, { name: 'nimbostratus', deck: 1 });
+  else if (kind === 'storm') Object.assign(out, { name: 'thunderstorm', deck: 0.6 });
+  // What's on its way, over the last two minutes before it.
+  const next = w?.auto && w.upcoming && w.upcoming !== kind ? w.upcoming : null;
+  if (next) {
+    const f = 1 - smoothstep(0, 120, w.nextChange ?? 999); // (0 two minutes off, 1 as it comes)
+    const wetter = (k) => ['clear', 'fair', 'cloudy', 'overcast', 'rain', 'storm'].indexOf(k);
+    if ((next === 'rain' || next === 'overcast') && wetter(next) > wetter(kind) && kind !== 'storm') {
+      // (A warm front: cirrus first, then the mid cloud thickening, the cumulus dying away, then the deck.)
+      out.name = 'front coming';
+      out.cirrus = Math.max(out.cirrus, smoothstep(0, 0.3, f) * (1 - smoothstep(0.55, 0.85, f)));
+      out.alto = Math.max(out.alto * (1 - f), smoothstep(0.35, 0.7, f));
+      out.low = Math.min(out.low, 1 - 0.75 * smoothstep(0.25, 0.7, f));
+      out.deck = Math.max(out.deck, smoothstep(0.75, 1, f) * 0.8);
+    } else if (next === 'storm') {
+      // (A storm: the cumulus heaping up; the anvils' cirrus out ahead of it.)
+      out.name = 'storm coming';
+      out.low = Math.max(out.low, smoothstep(0.2, 0.7, f));
+      out.cirrus = Math.max(out.cirrus, 0.4 * smoothstep(0.1, 0.5, f));
+    } else if (wetter(next) < wetter(kind)) {
+      // (Clearing: the deck breaking up first.)
+      out.deck *= 1 - smoothstep(0.4, 1, f);
+    }
+  }
+  // (Under a lid of grey, the high cloud's hidden; storms put out the mackerel.)
+  const overcast = Math.min(1, Math.max(0, (cover - 0.5) / 0.45));
+  out.cirrus *= 1 - 0.95 * overcast;
+  out.alto *= 1 - storm;
+  return out;
 }
 
 function smoothstep(a, b, x) {
