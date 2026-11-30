@@ -235,6 +235,8 @@ export class Felling {
       return 'chop';
     }
     this.hits.delete(hit.key);
+    // (Cut right to its depth, as it goes: the falling trunk and the stump keep the notch you made.)
+    if (!hit.bush && state.stand) this.#notch(hit, state, from);
     this.#unnotch(state);
     if (hit.bush) {
       this.trees.remove(hit);
@@ -260,13 +262,15 @@ export class Felling {
   // Down it comes: the tree above the cut (`cutAt` metres up) falls,
   // tipping towards `away` (as `how` says), and a stump stays.
   #fell(hit, cutAt, how) {
+    // (Its notched shape, if it's been cut: kept, the falling trunk and the stump both.)
+    const notched = !how.burnt ? this.standing?.get(hit.key)?.geometry?.clone() : null;
     const stood = this.#clearStand(hit.key);
     const world = stood ?? this.trees.matrixOf(hit).clone();
     const cut = cutAt / hit.t.sy; // (in the tree's own units)
-    const whole = how.burnt ? woodOnly(treeGeometry(hit.type, true)) : treeGeometry(hit.type, this.trees.bare);
+    const whole = notched ?? (how.burnt ? woodOnly(treeGeometry(hit.type, true)) : treeGeometry(hit.type, this.trees.bare));
     const falling = clipGeometry(whole, cut, true);
     const leaves = !how.burnt && LEAF_GEOMETRIES[hit.type] ? clipGeometry(LEAF_GEOMETRIES[hit.type], cut, true) : null;
-    this.#stump(hit.key, hit.type, world, cut, !!how.burnt);
+    this.#stump(hit.key, hit.type, world, cut, !!how.burnt, notched);
     const pivot = new Vector3(0, cut, 0).applyMatrix4(world);
     const local = world.clone().premultiply(m4.makeTranslation(-pivot.x, -pivot.y, -pivot.z));
     const group = new Group();
@@ -350,6 +354,26 @@ export class Felling {
       }
       ds.sort((a, b) => a - b);
       const R = ds.length >= 3 ? ds[Math.floor(ds.length * 0.85)] : est;
+      // (And its middle at each of the rings round the cut: a leaning or crooked trunk's middle wanders
+      // as it goes up, and the notch follows it, one clean cut, not bitten in at different places.)
+      const levels = [];
+      for (let k = 0; k <= 8; k++) {
+        const yk = lo + ((hi - lo) * k) / 8;
+        let n = 0;
+        const pts = [];
+        for (let i = 0; i < P.count; i++) {
+          if (crown && crown.getX(i) > 0.5) continue;
+          if (Math.abs(P.getY(i) - yk) > 1e-4) continue;
+          pts.push(P.getX(i), P.getZ(i));
+        }
+        // (Its own trunk's corners only, near where the middle was at the cut.)
+        let lx = Infinity, hx = -Infinity, lz = Infinity, hz = -Infinity;
+        for (let i = 0; i < pts.length; i += 2) {
+          if (Math.hypot(pts[i] - cx, pts[i + 1] - cz) > R * 1.6 + 0.05) continue;
+          (lx = Math.min(lx, pts[i])), (hx = Math.max(hx, pts[i])), (lz = Math.min(lz, pts[i + 1])), (hz = Math.max(hz, pts[i + 1])), n++;
+        }
+        levels.push(n ? [(lx + hx) / 2, (lz + hz) / 2] : [cx, cz]);
+      }
       const tint = new Color(1, 1, 1);
       if (mesh.instanceColor) mesh.getColorAt(hit.t.index, tint);
       const group = new Group();
@@ -368,7 +392,7 @@ export class Felling {
       mesh.instanceMatrix.needsUpdate = true;
       // (Which way the cut faces, in the tree's own frame.)
       const inv = world.clone().invert();
-      state.stand = { group, world, hit, wood, geometry: g, base: Float32Array.from(g.attributes.position.array), baseCol: Float32Array.from(g.attributes.color.array), R, cx, cz, lo, hi, inv };
+      state.stand = { group, world, hit, wood, geometry: g, base: Float32Array.from(g.attributes.position.array), baseCol: Float32Array.from(g.attributes.color.array), R, cx, cz, lo, hi, inv, levels };
       this.standing ??= new Map();
       this.standing.set(hit.key, state.stand);
     }
@@ -381,12 +405,16 @@ export class Felling {
       let x = st.base[k * 3], y = st.base[k * 3 + 1], z = st.base[k * 3 + 2];
       for (let c = 0; c < cs; c++) C.array[k * cs + c] = st.baseCol[k * cs + c];
       if (!(crown && crown.getX(k) > 0.5) && y > st.lo - 1e-4 && y < st.hi + 1e-4) {
-        const d = D * Math.max(0, 1 - Math.abs(y - mid) / half), ox = x - st.cx, oz = z - st.cz;
+        // (The trunk's middle at this height.)
+        const lv = st.levels, f8 = Math.max(0, Math.min(8, ((y - st.lo) / (st.hi - st.lo || 1)) * 8)), i0 = Math.min(7, Math.floor(f8)), tt = f8 - i0;
+        const mx = lv ? lv[i0][0] + (lv[i0 + 1][0] - lv[i0][0]) * tt : st.cx, mz = lv ? lv[i0][1] + (lv[i0 + 1][1] - lv[i0][1]) * tt : st.cz;
+        const d = D * Math.max(0, 1 - Math.abs(y - mid) / half), ox = x - mx, oz = z - mz;
         const u = ox * fx + oz * fz, w = ox * px + oz * pz;
-        if (d > 1e-3 && u > R - d && Math.hypot(ox, oz) < R * 1.8) {
+        // (Only the trunk itself: not a limb or root beside it.)
+        if (d > 1e-3 && u > R - d && Math.hypot(ox, oz) < R * 1.35) {
           const c = Math.sqrt(Math.max(0, R * R - (R - d) ** 2)), u2 = R - d, w2 = Math.max(-c, Math.min(c, w));
-          x = st.cx + fx * u2 + px * w2;
-          z = st.cz + fz * u2 + pz * w2;
+          x = mx + fx * u2 + px * w2;
+          z = mz + fz * u2 + pz * w2;
           const col = y > mid ? WOOD : dark;
           C.array[k * cs] = col.r, C.array[k * cs + 1] = col.g, C.array[k * cs + 2] = col.b;
         }
@@ -537,8 +565,8 @@ export class Felling {
   }
 
   // A stump where a tree was felled, or a snag where one burnt (saved: see stumpsJSON).
-  #stump(key, type, matrix, cut, burnt = false) {
-    const geometry = burnt ? (cut < 900 ? clipGeometry(woodOnly(treeGeometry(type, true)), cut, false) : woodOnly(treeGeometry(type, true))) : clipGeometry(treeGeometry(type, true), cut, false);
+  #stump(key, type, matrix, cut, burnt = false, notched = null) {
+    const geometry = notched ? clipGeometry(notched, cut, false) : burnt ? (cut < 900 ? clipGeometry(woodOnly(treeGeometry(type, true)), cut, false) : woodOnly(treeGeometry(type, true))) : clipGeometry(treeGeometry(type, true), cut, false);
     const material = burnt ? (this.charred ??= new MeshLambertMaterial({ vertexColors: true, flatShading: true, color: 0x3a3430 })) : this.trees.material;
     const mesh = new InstancedMesh(geometry, material, 1);
     mesh.setMatrixAt(0, matrix);

@@ -1,6 +1,7 @@
 import { Box3, Matrix4, Ray, BufferAttribute, BufferGeometry, CanvasTexture, Color, Group, Mesh, MeshLambertMaterial, PlaneGeometry, Quaternion, Sprite, SpriteMaterial, SRGBColorSpace, Vector3 } from 'three';
 import { Puffs } from '../render/Puffs.js';
 import { seasonUniforms, withering } from '../render/Seasons.js';
+import { addWind, CROP_WIND } from '../render/wind.js';
 import { Inventory } from './Inventory.js';
 import {
   stallModel, hitchPostModel, troughModel, hayRackModel, anvilModel, bedModel, campfireModel, caughtModel, chestModel, cropModel, dryingRackModel, FENCE_LENGTH, fenceGateDoorModel, fenceGatePostsModel, fenceModel,
@@ -1253,7 +1254,7 @@ export class Structures {
       this.showPlant(s);
     }
     if (s.type === 'plot') {
-      s.cropMesh = new Mesh(undefined, (this.cropMaterial ??= withering(new MeshLambertMaterial({ vertexColors: true, flatShading: true }))));
+      s.cropMesh = new Mesh(undefined, (this.cropMaterial ??= addWind(withering(new MeshLambertMaterial({ vertexColors: true, flatShading: true })), CROP_WIND)));
       s.cropMesh.castShadow = true;
       mesh.add(s.cropMesh);
       this.#showCrop(s);

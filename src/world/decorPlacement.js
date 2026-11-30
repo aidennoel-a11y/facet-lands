@@ -178,7 +178,7 @@ export function placeSeaweed(generator, config, cx, cz, groundHeightAt) {
     const y = groundHeightAt(Math.min(size - 0.01, (i * size) / 4), Math.min(size - 0.01, (j * size) / 4));
     if (y < sea - 0.8) any = true;
   }
-  if (!any) return null;
+  if (!any) return placeLakeWeed(generator, config, cx, cz, groundHeightAt);
   const N = generator.coastNoise, seed = generator.seed ^ 0x5ea9;
   const G = 1.3, n = Math.round(size / G);
   const list = [];
@@ -193,7 +193,7 @@ export function placeSeaweed(generator, config, cx, cz, groundHeightAt) {
       if (!(depth > 0.8 && depth < 30)) continue;
       // (The open sea or a sea inlet: not a mountain lake.)
       oceanAt ??= generator.getOceanness(x0 + size / 2, z0 + size / 2);
-      if (oceanAt < 0.3) return null;
+      if (oceanAt < 0.3) return placeLakeWeed(generator, config, cx, cz, groundHeightAt);
       const wx = x0 + lx, wz = z0 + lz, roll = hash2(gi, gj, seed);
       const rock = generator.getSeaRock(wx, wz);
       let kind = -1;
@@ -218,6 +218,49 @@ export function placeSeaweed(generator, config, cx, cz, groundHeightAt) {
         // (The thick fields' grass stands taller.)
         list.push(kind, lx + ox, yy - 0.04, lz + oz, hash2(gi + c, gj, seed + 3), hash2(gi, gj + c, seed + 4), clumps > 1 ? 1.35 : 1);
       }
+    }
+  }
+  return list.length ? new Float32Array(list) : null;
+}
+
+/**
+ * The weed on the beds of the lakes and ponds (as placeSeaweed's list):
+ * pondweed in patches over the mud and silt from the shallows down to some
+ * ten metres, thick in places, thinning to nothing; a little brown weed
+ * among it. None in the hot springs, nor the crater lakes; less in the cold,
+ * clear alpine lakes. Null if none.
+ */
+function placeLakeWeed(generator, config, cx, cz, groundHeightAt) {
+  const rivers = generator.rivers;
+  if (!rivers) return null;
+  const size = config.chunkSize, x0 = cx * size, z0 = cz * size;
+  // (A quick look first: any lake or pond water in this chunk at all?)
+  let any = false;
+  for (let j = 0; j <= 4 && !any; j++) for (let i = 0; i <= 4 && !any; i++) {
+    const w = rivers.at(x0 + Math.min(size - 0.01, (i * size) / 4), z0 + Math.min(size - 0.01, (j * size) / 4), 6);
+    if (w && (w.pond || w.big) && !w.hot && !w.crater) any = true;
+  }
+  if (!any) return null;
+  const N = generator.coastNoise, seed = generator.seed ^ 0x1a4e;
+  const G = 1.4, n = Math.round(size / G), list = [];
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) {
+      const gi = cx * n + i, gj = cz * n + j, roll = hash2(gi, gj, seed);
+      if (roll > 0.6) continue;
+      const lx = (i + hash2(gi, gj, seed + 1)) * G, lz = (j + hash2(gi, gj, seed + 2)) * G;
+      const wx = x0 + lx, wz = z0 + lz;
+      const w = rivers.at(wx, wz, 0);
+      if (!w || !(w.pond || w.big) || w.hot || w.crater || w.oasis) continue;
+      const y = groundHeightAt(lx, lz);
+      if (!Number.isFinite(y)) continue;
+      const depth = w.level - y;
+      if (!(depth > 0.5 && depth < 11)) continue;
+      // (In patches, a few metres to a few tens across; thinning as it gets deep and dark.)
+      const patch = (N.noise2D(wx * 0.045 + 17, wz * 0.045 - 61) * 0.5 + 0.5) * (1 - smoothstep(6, 11, depth)) * (w.alpine || w.cliffs ? 0.55 : 1);
+      if (roll > 0.6 * smoothstep(0.45, 0.7, patch)) continue;
+      const kind = hash2(gi, gj, seed + 5) < 0.12 ? 2 : 0;
+      const tall = 0.8 + 0.5 * smoothstep(0.6, 0.85, patch);
+      list.push(kind, lx, y - 0.04, lz, hash2(gi, gj, seed + 3), hash2(gi, gj, seed + 4), tall);
     }
   }
   return list.length ? new Float32Array(list) : null;

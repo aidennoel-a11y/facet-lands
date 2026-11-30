@@ -76,7 +76,7 @@ export function describeWind(strength) {
  *   fade      [start, end] distance from the camera over which instances
  *             shrink to nothing (used for grass), or null
  */
-export function addWind(material, { strength = 0.02, speed = 1.2, fade = null, gust = 0, still = null, dangle = false } = {}) {
+export function addWind(material, { strength = 0.02, speed = 1.2, fade = null, gust = 0, still = null, dangle = false, local = 0 } = {}) {
   const f = (n) => n.toFixed(4);
   // (A gust bends it right over downwind, and shows the paler undersides:
   // \`vGust\` for the fragment shader.)
@@ -106,7 +106,7 @@ export function addWind(material, { strength = 0.02, speed = 1.2, fade = null, g
         vGust = 0.0;
         // (Past \`still\`, it stands still: too far off for its swaying to be seen, so not worked out.)
         ${still ? `float wNear = 1.0 - smoothstep(${f(still[0])}, ${f(still[1])}, distance(wOrigin.xz, cameraPosition.xz));\n        if (wNear > 0.0) {` : 'float wNear = 1.0;\n        {'}
-        float wPhase = uWindTime * ${f(speed)} + wOrigin.x * 0.045 + wOrigin.z * 0.037;
+        float wPhase = uWindTime * ${f(speed)} + wOrigin.x * 0.045 + wOrigin.z * 0.037${local ? ` + (position.x * 1.3 + position.z * 0.9) * ${f(local)}` : ''};
         float wBend = windReach(transformed.y) * ${f(strength)} * uWindStrength * wNear;
         ${dangle ? `// (A weeping willow: the tree itself stiffer than most, but its hanging streamers
         // swinging freely in the wind, the more the further down them, each its own way.)
@@ -131,10 +131,14 @@ export function addWind(material, { strength = 0.02, speed = 1.2, fade = null, g
       );
     if (!shader.fragmentShader.includes('varying float vGust;')) shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vGust;');
   };
-  const key = `wind-${strength}-${speed}-${fade}-${gust}-${still}-${dangle}`;
-  material.customProgramCacheKey = () => key;
+  const key = `wind-${strength}-${speed}-${fade}-${gust}-${still}-${dangle}-${local}`;
+  const previousKey = material.customProgramCacheKey?.bind(material);
+  material.customProgramCacheKey = () => (previousKey ? `${previousKey()}|${key}` : key);
   return material;
 }
+
+/** How the crops sway, wheat and corn, planted and wild: each stalk a little its own way. */
+export const CROP_WIND = { strength: 0.09, speed: 1.5, local: 1, still: [60, 90] };
 
 /** Depth material for shadows that sways the same way as the visible mesh. */
 export function windDepthMaterial(options) {

@@ -499,6 +499,7 @@ export class Wildlife {
     this.probe = new Mesh(undefined, this.material); // (for testing a ray against a creature's shape)
     this.animals = []; // every creature: { kind, x, y, z, heading, pitch, roll, scale, alive, health, ... }
     this.herds = [];
+    this.waryOf = new Map(); // herd's home key -> how many times you've attacked it (see #wary)
     this.flocks = [];
     this.wait = 0;
     this.crowCooldown = 0;
@@ -516,6 +517,7 @@ export class Wildlife {
     this.animals = [];
     this.herds = [];
     this.flocks = [];
+    this.waryOf.clear();
     this.homes.clear();
     this.remoteCrowns.clear();
   }
@@ -872,6 +874,9 @@ export class Wildlife {
     else if ((sp.charger?.hurt || (a.boss && sp.charger)) && !a.lame && !a.down && !a.young) this.#charge(a);
     else if (a.herd) {
       this.#alarm(a.herd, at.x, at.z);
+      // (And remembers it: the next time, and for good, the herd keeps further off from you.)
+      a.herd.wary = Math.min(4, (a.herd.wary ?? 0) + 1);
+      if (a.herd.homeKey) this.waryOf.set(a.herd.homeKey, a.herd.wary);
       if (a.lame || a.down) a.hunting = false;
     } else a.fear = 8;
     return outcome;
@@ -949,6 +954,12 @@ export class Wildlife {
 
   carcassesNear(x, z, r) {
     return this.animals.filter((a) => !a.alive && a.state === 'dead' && !a.gone && Math.hypot(a.x - x, a.z - z) < r);
+  }
+
+  /** How much further off one of a herd you've attacked keeps from you: 1 never attacked, up to about 2.8. */
+  #wary(a) {
+    const w = a.herd?.wary ?? 0;
+    return w ? 1 + 0.45 * Math.min(4, w) : 1;
   }
 
   #alarm(herd, x, z) {
@@ -2361,6 +2372,17 @@ export class Wildlife {
    * out on the open grass, rabbits.
    */
   #settle(cx, cz, ctx) {
+    const home = this.#settleAll(cx, cz, ctx);
+    // (Each herd known by where it lives: one you've attacked remembers it, wherever you meet it again. See #wary.)
+    home.herds.forEach((h, i) => {
+      h.homeKey = `${cx},${cz}#${h.kind}#${i}`;
+      const m = this.waryOf.get(h.homeKey);
+      if (m) h.wary = m;
+    });
+    return home;
+  }
+
+  #settleAll(cx, cz, ctx) {
     // (The world's settings: more animals, or fewer; more hunters, or fewer. The same for a chunk each time you come back.)
     const o = this.worldOpts ?? {}, A = o.animals ?? 1, P = o.predators ?? 1;
     const home = this.#settleOnce(cx, cz, ctx, 0);
@@ -3578,6 +3600,14 @@ export class Wildlife {
       // (In the autumn the grazing herds drift south, in the spring back north.)
       const migrate = herd.kind === 'deer' || herd.kind === 'bison' || herd.kind === 'sheep' ? ((ctx.autumn ?? 0) - (ctx.spring ?? 0)) * 30 : 0;
       if (lead) herd.goal = this.#herdGoal(herd, lead, SPECIES[herd.kind], ctx, migrate) ?? { x: lead.x + Math.sin(a) * d * 0.4, z: lead.z + Math.cos(a) * d * 0.4 };
+      // (A herd you've hunted grazes on away from you, if you're anywhere near: never drifting your way.)
+      const cam = ctx.camera.position, sp = SPECIES[herd.kind];
+      if (herd.wary && lead && Math.hypot(cam.x - lead.x, cam.z - lead.z) < (sp?.calm ?? 100) * (1 + 0.45 * herd.wary)) {
+        const away = Math.atan2(lead.x - cam.x, lead.z - cam.z) + rnd(-0.6, 0.6);
+        herd.way = away;
+        herd.goal = this.#herdGoal(herd, lead, sp, ctx, 0) ?? { x: lead.x + Math.sin(away) * 30, z: lead.z + Math.cos(away) * 30 };
+        herd.goalWait = rnd(10, 20);
+      }
       if (herd.den && lead) { const k = herd.kind === 'hippo' ? 4 : 12; herd.goal = { x: herd.den.x + rnd(-k, k), z: herd.den.z + rnd(-k, k) }; } // (a pack keeps near its den; hippos to their pond)
     }
     // Where it is (its middle): the members keep together.
@@ -3783,7 +3813,7 @@ export class Wildlife {
     const stance = (!onFoot ? 1 : p.crouch ? (p.moving ? 0.45 : 0.3) * (1 - 0.05 * (p.sneak ?? 0)) : p.sprint ? 1.5 : p.moving ? 1 : 0.6) * (onFoot && p.quiet && p.moving ? 0.85 : 1); // (soft boots: your steps quieter)
     // (In tall grass you're half hidden: crouched in it, nearly.)
     const cover = onFoot ? (p.cover ?? 0) * (p.crouch ? 1 : 0.6) : 0;
-    const reach = sp.flee * stance * (1 - 0.55 * cover) * (onFoot && p.camo && p.crouch ? 0.6 : 1) * (t.above > 25 ? 0.5 : 1) * (onFoot ? this.#scent(a, ctx) : 1);
+    const reach = sp.flee * stance * (1 - 0.55 * cover) * (onFoot && p.camo && p.crouch ? 0.6 : 1) * (t.above > 25 ? 0.5 : 1) * (onFoot ? this.#scent(a, ctx) : 1) * this.#wary(a);
     if (a.boss) this.#bossMind(a, sp, t, ctx);
     if (sp.predator?.ambush) this.#ambush(a, sp, t, dt, ctx);
     else if (sp.predator && !a.young) this.#stalk(a, sp, t, dt, ctx);
@@ -3967,6 +3997,18 @@ export class Wildlife {
       // Running from you: the way that's open (see #escape), with the herd.
       const from = herd?.fear ?? a.fearFrom ?? ctx.camera.position;
       want = this.#escape(a, sp, from, ctx);
+      if (herd) {
+        // (Not all turning at once, as if on a string: each sees the herd turn and follows a moment
+        // after, the ones further out later, so a turn ripples through the herd; and each weaves a
+        // little its own way as it runs.)
+        const fresh = a.fleeHeading === undefined || herd.fleeTime > (a.splayLast ?? 0) + 1;
+        if (fresh || this.time >= (a.fleeLook ?? 0)) {
+          const out = herd.mid ? Math.hypot(a.x - herd.mid.x, a.z - herd.mid.z) : 0;
+          a.fleeLook = this.time + (fresh ? 0 : rnd(0.2, 0.75) + Math.min(0.8, out * 0.04));
+          a.fleeHeading = want;
+        }
+        want = a.fleeHeading + 0.14 * Math.sin(this.time * (0.7 + 0.25 * Math.sin(a.phase * 3.1)) + a.phase * 5);
+      }
       if (herd?.mid) {
         // (Each its own way a little, fanning out as they bolt; now and then
         // one or a few break off altogether and run their own way, picked
@@ -3985,7 +4027,7 @@ export class Wildlife {
       a.state = 'flee';
       a.detour = null;
       // (Only well clear of you, a long way off, do they settle again.)
-      if (t.d > sp.calm * 3 && herd) herd.fleeTime = Math.min(herd.fleeTime, 0.5);
+      if (t.d > sp.calm * 3 * this.#wary(a) && herd) herd.fleeTime = Math.min(herd.fleeTime, 0.5);
       if (t.d > sp.calm * 3 && !herd) a.fear = Math.min(a.fear, 0.5);
     } else if (lured) {
       want = Math.atan2(p.x - a.x, p.z - a.z);
@@ -4018,7 +4060,7 @@ export class Wildlife {
       // You coming near catch its eye: it stops, head up, and watches you
       // a while (a rabbit sits up), then goes back to what it was doing.
       a.alertCool = Math.max(0, a.alertCool - dt);
-      if (t.d < sp.flee * (ctx.tame ? 1.3 : 1.8) * (1 - 0.55 * (onFoot ? (p.cover ?? 0) : 0)) && a.alertCool <= 0 && a.state !== 'alert' && a.state !== 'rest') {
+      if (t.d < sp.flee * (ctx.tame ? 1.3 : 1.8) * this.#wary(a) * (1 - 0.55 * (onFoot ? (p.cover ?? 0) : 0)) && a.alertCool <= 0 && a.state !== 'alert' && a.state !== 'rest') {
         a.state = 'alert';
         a.timer = rnd(2.5, 6);
         a.alertCool = rnd(15, 35);

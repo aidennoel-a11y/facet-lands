@@ -169,6 +169,40 @@ export function rockCandidates(generator, config, cx, cz) {
       });
     }
   }
+  // The beds of the cold mountain lakes: strewn thick with smooth, rounded,
+  // water-worn stones, cobbles to boulders, more of them in the shallows
+  // round the shore where the ice and the waves have rolled them in.
+  {
+    let alpine = false;
+    for (let j = 0; j <= 4 && !alpine; j++) for (let i = 0; i <= 4 && !alpine; i++) {
+      const w = generator.rivers.at(x0 + Math.min(chunkSize - 0.01, (i * chunkSize) / 4), z0 + Math.min(chunkSize - 0.01, (j * chunkSize) / 4), 8);
+      if (w && w.pond && (w.alpine || w.cliffs)) alpine = true;
+    }
+    if (alpine) {
+      const G = 2.6, n = Math.round(chunkSize / G), s2 = seed + 900;
+      for (let j = 0; j < n; j++) {
+        for (let i = 0; i < n; i++) {
+          const gi = cx * n + i, gj = cz * n + j, roll = hash2(gi, gj, s2);
+          const lx = (i + hash2(gi, gj, s2 + 1)) * G, lz = (j + hash2(gi, gj, s2 + 2)) * G;
+          const wx = x0 + lx, wz = z0 + lz;
+          const w = generator.rivers.at(wx, wz, 0);
+          if (!w || !w.pond || !(w.alpine || w.cliffs)) continue;
+          // (How far in from its shore: thickest in the shallows, thinner out in the deep middle.)
+          const inFrom = w.water - w.d;
+          if (inFrom < 0.3 || roll > 0.85 - 0.45 * smoothstep(6, 22, inFrom)) continue;
+          const e = 0.6, gx = (generator.getBaseHeight(wx + e, wz) - generator.getBaseHeight(wx - e, wz)) / (2 * e), gz = (generator.getBaseHeight(wx, wz + e) - generator.getBaseHeight(wx, wz - e)) / (2 * e);
+          const big = hash2(gi, gj, s2 + 3);
+          const size = big < 0.08 ? 1.2 + 1.4 * hash2(gi, gj, s2 + 4) : 0.25 + 0.6 * hash2(gi, gj, s2 + 4) * hash2(gi + 1, gj, s2 + 5) + 0.15;
+          list.push({
+            lx, lz, wx, wz, jitter: generator.getColorJitter(wx, wz), boulder: big < 0.08, slope: Math.min(0.6, Math.hypot(gx, gz)),
+            sx: size * (0.9 + 0.35 * hash2(gi, gj, s2 + 6)), sy: size * (0.75 + 0.2 * hash2(gi, gj, s2 + 7)), sz: size * (0.9 + 0.35 * hash2(gi, gj, s2 + 8)), surf: false,
+            rx: (hash2(gi, gj, s2 + 9) - 0.5) * 0.2, ry: hash2(gi, gj, s2 + 10) * Math.PI * 2, rz: (hash2(gi, gj, s2 + 11) - 0.5) * 0.2,
+            shape: 4 * ROCK_SHAPE_COUNT + Math.floor(hash2(gi, gj, s2 + 12) * ROCK_SHAPE_COUNT),
+          });
+        }
+      }
+    }
+  }
   // (The rainforest's boulders that a great fallen trunk lies across: see leanLogs.)
   for (const b of leanSites(generator, config, cx, cz)) {
     list.push({ lx: b.bx - x0, lz: b.bz - z0, wx: b.bx, wz: b.bz, jitter: generator.getColorJitter(b.bx, b.bz), boulder: true, slope: b.slope, sx: b.sx, sy: b.sy, sz: b.sz, surf: false, rx: 0.04, ry: b.ry, rz: -0.03, shape: Math.floor(hash2(Math.round(b.bx), Math.round(b.bz), seed + 50) * ROCK_SHAPE_COUNT), lean: true });

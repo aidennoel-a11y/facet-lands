@@ -2,6 +2,7 @@ import { Color, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLamb
 import { hash2 } from '../noise/random.js';
 import { Inventory } from './Inventory.js';
 import { withering, seasonUniforms } from '../render/Seasons.js';
+import { addWind, CROP_WIND } from '../render/wind.js';
 import { ITEMS } from './items.js';
 import * as M from './models.js';
 import { coalModel, goldOreModel, mountainOreModel, swordModel, arrowModel, axeModel, boltModel, bowModel, crossbowModel, hoeModel, sickleModel, shearsModel, fishModel, flintModel, ironBarModel, ironModel, logModel, meatModel, pickaxeModel, potModel, rockModel, rodModel, skinModel, spearModel, harpoonModel, stickModel, waterskinModel } from './models.js';
@@ -282,7 +283,7 @@ export class GroundItems {
     group.userData.key = `${cx},${cz}`;
     for (const [id, list] of Object.entries(found)) {
       if (!list.length) continue;
-      const mesh = new InstancedMesh(this.model(id, id === 'iron' ? 'boulder' : ORE_NODES.has(id) ? 'node' : ''), WILD_CROPS[id] ? (this.cropMaterial ??= withering(new MeshLambertMaterial({ vertexColors: true, flatShading: true }))) : this.material, list.length);
+      const mesh = new InstancedMesh(this.model(id, id === 'iron' ? 'boulder' : ORE_NODES.has(id) ? 'node' : ''), WILD_CROPS[id] ? (this.cropMaterial ??= addWind(withering(new MeshLambertMaterial({ vertexColors: true, flatShading: true })), CROP_WIND)) : this.material, list.length);
       mesh.name = id;
       list.forEach((it, k) => {
         // (Wild crops: each patch its own size, and sunk a little where the ground slopes.)

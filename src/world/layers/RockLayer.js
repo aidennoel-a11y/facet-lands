@@ -87,7 +87,37 @@ const SCORIA_SHAPES = [
   rockGeometry(404, 'ico', SCORIA),
   rockGeometry(505, 'dodeca', SCORIA),
 ];
-const ALL_SHAPES = [...ROCK_SHAPES, ...SAND_SHAPES, ...BASALT_SHAPES, ...SCORIA_SHAPES];
+/**
+ * And smooth, rounded, water-worn stones, cobbles and boulders, as on the
+ * bed of a cold mountain lake: a finer, rounder body, only a little
+ * irregular, pale and dark grey and the odd warm one.
+ */
+const WORN = [0x9a978f, 0x86837c, 0xa8a49a, 0x75726c, 0x8f8a7e, 0xa39684];
+function wornGeometry(seed) {
+  const rand = mulberry32(seed);
+  const g = new IcosahedronGeometry(1, 1);
+  g.deleteAttribute('uv');
+  const pos = g.attributes.position;
+  const offsets = new Map();
+  const sq = 0.7 + rand() * 0.25; // (flattened, as worn stones are)
+  for (let i = 0; i < pos.count; i++) {
+    const key = `${pos.getX(i).toFixed(3)},${pos.getY(i).toFixed(3)},${pos.getZ(i).toFixed(3)}`;
+    if (!offsets.has(key)) offsets.set(key, 0.94 + rand() * 0.12);
+    const s = offsets.get(key);
+    pos.setXYZ(i, pos.getX(i) * s, Math.max(pos.getY(i) * s * sq, -0.5 * sq), pos.getZ(i) * s);
+  }
+  g.computeVertexNormals();
+  const colors = new Float32Array(pos.count * 3);
+  const base = new Color(WORN[Math.floor(rand() * WORN.length)]), c = new Color();
+  for (let f = 0; f < pos.count; f += 3) {
+    c.copy(base).multiplyScalar(0.93 + rand() * 0.12);
+    for (let k = 0; k < 3; k++) colors.set([c.r, c.g, c.b], (f + k) * 3);
+  }
+  g.setAttribute('color', new BufferAttribute(colors, 3));
+  return g;
+}
+const WORN_SHAPES = [wornGeometry(611), wornGeometry(722), wornGeometry(833), wornGeometry(944), wornGeometry(1055)];
+const ALL_SHAPES = [...ROCK_SHAPES, ...SAND_SHAPES, ...BASALT_SHAPES, ...SCORIA_SHAPES, ...WORN_SHAPES];
 
 function smoothstep(a, b, x) {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
