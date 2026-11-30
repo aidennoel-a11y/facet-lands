@@ -1741,7 +1741,10 @@ export class Wildlife {
       const cam = c.camera.position, dx = a.x - cam.x, dz = a.z - cam.z, d = Math.max(Math.abs(dx), Math.abs(dz));
       const busy = (SPECIES[a.kind].bird && !SPECIES[a.kind].climber) || a.hunting || a.charging > 0 || a.ridden || a.led || a.leap || a.stalking || (a.boss && d < 150) || !a.alive && a.rag;
       const behind = d > 30 && c.forward && dx * c.forward.x + dz * c.forward.z < -0.2 * Math.hypot(dx, dz);
-      const every = busy || d < 60 && !behind ? 0 : d < 150 && !behind ? 1 / 30 : 0.1;
+      // (Within 150 m, every frame while it's on the move (standing, grazing, 30 times a second past
+      // 60 m); out to 250 m, 30 times a second; further, 10. Behind you, out of sight: one step less.)
+      const moving = (a.speed ?? 0) > 0.15;
+      const every = busy || (d < 60 && !behind) ? 0 : d < 150 ? (behind ? (moving ? 1 / 30 : 0.1) : moving ? 0 : 1 / 30) : d < 250 ? (behind ? 0.1 : 1 / 30) : 0.1;
       if (a.owed < every) {
         if (prof) prof.skipped = (prof.skipped ?? 0) + 1;
         continue;
@@ -2438,9 +2441,10 @@ export class Wildlife {
       if (p.y < ctx.seaLevel + 1) continue;
       const w = wildWeights(g, p.x, p.z, {});
       if (((w.temperate > 0.6 && g.getPlainness(p.x, p.z) > 0.3) || w.savanna > 0.6) && g.getMountainness(p.x, p.z) < 0.3) {
-        if (rand() < 0.14) {
+        // (Fewer out on the savanna, where the elephants and the rest graze too: not so crowded.)
+        if (rand() < (w.savanna > 0.6 ? 0.06 : 0.14)) {
           const from = this.animals.length;
-          const herd = this.#group('bison', p, 7 + Math.floor(rand() * 10), rand() < 0.2);
+          const herd = this.#group('bison', p, (w.savanna > 0.6 ? 5 : 7) + Math.floor(rand() * (w.savanna > 0.6 ? 6 : 10)), rand() < 0.2);
           if (herd) home.herds.push(herd);
           own(from);
         }
@@ -2831,8 +2835,8 @@ export class Wildlife {
         } else if (r < 0.11) {
           const herd = this.#spawnHerd('hyena', p, 3 + Math.floor(rand() * 4));
           if (herd) home.herds.push(herd);
-        } else if (r < 0.17) {
-          const herd = this.#spawnHerd('elephant', p, 3 + Math.floor(rand() * 5));
+        } else if (r < 0.145) {
+          const herd = this.#spawnHerd('elephant', p, 3 + Math.floor(rand() * 3));
           if (herd) {
             this.#addYoung(herd, 1 + Math.floor(rand() * 2), 0.45);
             home.herds.push(herd);
@@ -3111,7 +3115,7 @@ export class Wildlife {
     if (f && f.mesa > 0.35 && f.mesaHeight > 17 * f.mesa && !/goat/i.test(kind)) return null;
     const herd = { kind, goal: { x: s.x, z: s.z }, goalWait: rnd(15, 40), members: [], fear: null, fleeTime: 0 };
     for (let k = 0; k < n; k++) {
-      const a = rnd(0, TAU), d = rnd(1, kind === 'bison' ? 16 : 9);
+      const a = rnd(0, TAU), d = kind === 'elephant' ? rnd(5, 24) : rnd(1, kind === 'bison' ? 16 : 9); // (elephants well spread out over their grazing)
       this.#spawnWalker(kind, s.x + Math.sin(a) * d, s.z + Math.cos(a) * d, herd);
     }
     if (!herd.members.length) return null;
@@ -3138,7 +3142,7 @@ export class Wildlife {
       if (w && w.level - y > 0.1 && !SPECIES[kind].water) return null;
       if (this.#trueSlope(x, z, this.ctx) > sp.grade) return null; // (not on a slope too steep for it)
     }
-    const spread = kind === 'bison' ? 12 : 7;
+    const spread = kind === 'elephant' ? 20 : kind === 'bison' ? 12 : 7;
     const a = {
       kind, x, z, y, heading: rnd(0, TAU), pitch: 0, roll: 0, speed: 0,
       scale: (sp.size ?? 1) * (kind === 'bison' ? rnd(0.9, 1.1) : rnd(0.85, 1.1)) * (o.young ?? 1),
@@ -3627,18 +3631,23 @@ export class Wildlife {
    * creature blocked by water or a bank turns along it, the way that's
    * actually clear, rather than at random, perhaps into more of the same.)
    */
-  #openWay(a, sp, ctx, want, reach = 7) {
+  #openWay(a, sp, ctx, want, reach = 20) {
+    // (Looking a good way ahead, 20 m: the way nearest where it wants to go that's clear all along;
+    // failing that, the one that's clear furthest, so it heads for the open rather than the next dead end.)
+    let best = null, bestFar = 0;
     for (let k = 0; k <= 16; k++) {
       const h = want + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (Math.PI / 8);
       const sx = Math.sin(h), sz = Math.cos(h);
-      let ok = true;
-      for (let d = 2; d <= reach && ok; d += 2.5) {
+      let far = 0;
+      for (let d = 2; d <= reach; d += 2.5) {
         const x = a.x + sx * d, z = a.z + sz * d;
-        if (this.#footing(a, sp, x, z, ctx) !== 1 || this.#slope(x, z, ctx) > sp.grade * 1.1) ok = false;
+        if (this.#footing(a, sp, x, z, ctx) !== 1 || this.#slope(x, z, ctx) > sp.grade * 1.1) break;
+        far = d;
       }
-      if (ok) return h;
+      if (far >= reach - 2.5) return h;
+      if (far > bestFar + 2) (bestFar = far), (best = h);
     }
-    return null;
+    return bestFar >= 4.5 ? best : null;
   }
 
   /**
@@ -4337,7 +4346,8 @@ export class Wildlife {
         else if (!a.detour) {
           // (Round it, the way that's clear: along the bank, round the foot of the slope.)
           const open = this.#openWay(a, sp, ctx, a.heading);
-          a.detour = { heading: open ?? a.heading + (Math.random() < 0.5 ? 1 : -1) * rnd(1.4, 2.2), time: rnd(1.5, 3) };
+          // (Kept to long enough to get well along it.)
+          a.detour = { heading: open ?? a.heading + (Math.random() < 0.5 ? 1 : -1) * rnd(1.4, 2.2), time: open !== null ? Math.min(6, Math.max(2, 12 / Math.max(1, a.speed || sp.walk))) : rnd(1.5, 3) };
         }
         a.speed *= Math.max(0, 1 - dt * 3);
         if (herd && herd.fleeTime <= 0 && !fleeing) herd.goal = { x: a.x - sx * 20, z: a.z - sz * 20 };
@@ -4354,7 +4364,7 @@ export class Wildlife {
     if (a.stuckFor > 3) {
       a.stuckFor = 0;
       if (herd && herd.fleeTime <= 0 && !fleeing) herd.goalWait = 0;
-      const open = this.#openWay(a, sp, ctx, a.heading + Math.PI, 9);
+      const open = this.#openWay(a, sp, ctx, a.heading + Math.PI);
       if (open !== null) a.detour = { heading: open, time: rnd(2, 4) };
     }
     a.cycle = (a.cycle ?? Math.random()) + moved / a.strideLen;
