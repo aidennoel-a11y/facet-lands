@@ -718,7 +718,7 @@ export class Game {
         const g = this.chunks.groundHeightAt(x, z);
         if (!Number.isFinite(g) || y > g) continue;
         const what = this.#groundStuff(x, z);
-        if (what) found.push({ kind: 'scoop', distance: d, id: what, text: what === 'salt' ? 'Scrape up salt' : 'Scoop up sand' });
+        if (what) found.push({ kind: 'scoop', distance: d, id: what, text: what === 'salt' ? 'Scrape up salt' : what === 'sulphur' ? 'Scrape up sulphur' : 'Scoop up sand' });
         break;
       }
     }
@@ -933,6 +933,9 @@ export class Game {
     const g = this.generator();
     const w = g.getBiomeWeights(x, z, {});
     if ((w.saltFlat ?? 0) > 0.45) return 'salt';
+    // (Sulphur: yellow crusts on the bare volcanic ground, in patches, and round the hot springs.)
+    if ((w.volcanic ?? 0) > 0.55 && Math.sin(x * 0.11 + Math.sin(z * 0.07) * 3) * Math.sin(z * 0.13 + x * 0.02) > 0.55) return 'sulphur';
+    for (const [dx, dz] of [[3, 0], [-3, 0], [0, 3], [0, -3]]) if (this.waterAt(x + dx, z + dz)?.hot && !this.waterAt(x, z)) return 'sulphur';
     const h = g.getHeight(x, z), sea = this.config.seaLevel;
     if ((w.desert ?? 0) > 0.55 || ((g.getOceanness?.(x, z) ?? 0) > 0.35 && h < sea + 2.5 && h > sea - 0.5)) return 'sand';
     return null;
@@ -2590,6 +2593,7 @@ export class Game {
     const i = this.hotbar.index;
     const s = this.inventory.slots[i];
     if (SPEARS.has(s?.id) && this.cooldown <= 0) return this.#throw(i, ray);
+    if (s?.id === 'powderCharge' && this.cooldown <= 0) return this.#lightCharge(i, ray);
     this.interact(ray);
   }
 
@@ -3050,6 +3054,193 @@ export class Game {
     }
     for (const g of this.ghosts) if (g.done) this.scene.remove(g.mesh);
     this.ghosts = this.ghosts.filter((g) => !g.done);
+  }
+
+  // --- Black powder ------------------------------------------------------------------
+
+  // A powder charge: its fuse lit and thrown (right-click). It rolls to a
+  // stop and, four seconds after it was lit, goes off (see #blast).
+  #lightCharge(i, ray) {
+    const st = this.inventory.slots[i];
+    if (!st) return;
+    const { origin, direction } = this.#ray(ray);
+    const w = this.waterAt(origin.x, origin.z);
+    if (w && origin.y < w.level + 0.2) return this.hotbar?.flash('The fuse won\'t light under water');
+    this.inventory.remove('powderCharge', 1);
+    this.#animate('throw', 0.5);
+    this.cooldown = 0.8;
+    this.sound?.call('hiss', 0, 0.5);
+    const mesh = new Mesh(this.items.model('powderCharge'), this.items.material);
+    const spark = new Mesh((this.sparkGeo ??= new OctahedronGeometry(0.05, 0)), (this.sparkMat ??= new MeshBasicMaterial({ color: 0xffc040 })));
+    spark.position.set(0.05, 0.38, 0);
+    mesh.add(spark);
+    const pos = origin.clone().addScaledVector(direction, 0.6);
+    mesh.position.copy(pos);
+    this.scene.add(mesh);
+    const vel = direction.clone().multiplyScalar(14);
+    vel.y += 2.5;
+    (this.lit ??= []).push({ mesh, spark, pos, vel, fuse: 4, spin: rnd(-6, 6) });
+    this.hotbar?.flash('The fuse is lit: get clear!');
+  }
+
+  #charges(dt) {
+    if (!this.lit?.length) return;
+    for (const c of this.lit) {
+      c.fuse -= dt;
+      c.spark.visible = Math.random() < 0.8;
+      c.spark.scale.setScalar(0.6 + Math.random() * 0.9);
+      if (!c.rest) {
+        c.vel.y -= 9.8 * dt;
+        c.pos.addScaledVector(c.vel, dt);
+        c.mesh.rotation.x += c.spin * dt;
+        const g = this.groundAt(c.pos.x, c.pos.z, c.pos.y + 1);
+        if (Number.isFinite(g) && c.pos.y < g) {
+          c.pos.y = g;
+          // (A bounce, smaller each time; then it rolls to a stop.)
+          if (Math.abs(c.vel.y) > 2) (c.vel.y *= -0.3), c.vel.x *= 0.6, c.vel.z *= 0.6, this.sound?.call('thunk', 0, 0.25);
+          else {
+            c.vel.y = 0;
+            c.vel.x *= Math.max(0, 1 - 4 * dt);
+            c.vel.z *= Math.max(0, 1 - 4 * dt);
+            if (Math.hypot(c.vel.x, c.vel.z) < 0.2) c.rest = true;
+          }
+        }
+        // (Into the water: the fuse is out, and the powder's spoilt.)
+        const w = this.waterAt(c.pos.x, c.pos.z);
+        if (w && c.pos.y < w.level - 0.1) {
+          this.traces?.splash(c.pos.x, w.level, c.pos.z, 4, 1, 0.5);
+          this.sound?.call('hiss', 0, 0.3);
+          c.fuse = Infinity;
+          c.dead = true;
+        }
+        c.mesh.position.copy(c.pos);
+      }
+      if (c.fuse <= 0) {
+        c.dead = true;
+        this.#blast(c.pos.clone());
+      }
+    }
+    for (const c of this.lit) if (c.dead) this.scene.remove(c.mesh);
+    this.lit = this.lit.filter((c) => !c.dead);
+    this.#blastFx(dt);
+  }
+
+  /**
+   * Black powder going off at `p`: everything near it hurt (you too), the
+   * animals round about scattered, boulders and ore veins broken up (their
+   * stone and ore thrown out), the trees close by brought down, the ground
+   * scorched, dry grass maybe set alight. `power` 1 is one charge.
+   */
+  #blast(p, power = 1) {
+    const R = 6 * power, cam = this.camera.position;
+    const d = Math.hypot(p.x - cam.x, p.y - cam.y, p.z - cam.z);
+    this.sound?.thunder?.(Math.max(40, d * 3), Math.max(-1, Math.min(1, (p.x - cam.x) / Math.max(1, d))));
+    this.sound?.call('crack', 0, Math.min(1, 12 / (d + 4)));
+    this.shake = Math.min(1.5, Math.max(this.shake ?? 0, 1.3 * (1 - d / 60)));
+    this.wildlife.startle?.(p.x, p.z, 140);
+    this.onFright?.(p.x, p.y, p.z, 1.5);
+    // The flash and the fireball, and the smoke after.
+    this.#blastShow(p, power);
+    // The beasts close by.
+    for (const a of this.wildlife.animals) {
+      if (!a.alive || a.tame && a.inPen) continue;
+      const ad = Math.hypot(a.x - p.x, (a.y ?? p.y) - p.y, a.z - p.z);
+      if (ad > R * 1.4) continue;
+      const f = 1 - ad / (R * 1.4);
+      const outcome = this.wildlife.wound(a, { from: p, sharp: (a.boss ? 4 : 7) * f * f * power + 0.5 });
+      if (a.boss && a.alive) this.#bossFight(a);
+      if (outcome === 'dead' || !a.alive) this.#report?.(a, 'dead', false);
+    }
+    // You.
+    if (d < R * 1.5) this.hurt(75 * power * (1 - d / (R * 1.5)) ** 1.5, 'your own black powder');
+    // Boulders: broken up and gone, their stone thrown out.
+    const C = this.config.chunkSize, ccx = Math.floor(p.x / C), ccz = Math.floor(p.z / C);
+    let broke = 0;
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+      const list = this.rocks?.boulders.get(`${ccx + dx},${ccz + dz}`);
+      if (!list) continue;
+      const hits = [];
+      for (let k = 0; k < list.length; k += 7) {
+        const [bx, bz, by, hx, hy, hz] = list.slice(k, k + 6);
+        const size = Math.max(hx, hy, hz);
+        if (Math.hypot(bx - p.x, bz - p.z) - size > R * 0.75 || Math.abs(by - p.y) > R) continue;
+        hits.push({ x: bx, y: by + hy * 0.5, z: bz, size, key: this.rocks.keyOf?.(bx, bz) });
+      }
+      for (const b of hits) {
+        if (!b.key || !this.rocks.removeKey?.(b.key)) continue;
+        broke++;
+        this.felling.burst(b, b.size);
+        this.#give('rock', 2 + Math.min(4, Math.floor(b.size * 1.5)), b);
+        if (Math.random() < 0.35) this.#give('flint', 1, b);
+      }
+    }
+    // Ore veins: broken out, ore and all.
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+      for (const src of [this.items.chunks?.get(`${ccx + dx},${ccz + dz}`), this.items.caves?.get(`${ccx + dx},${ccz + dz}`)]) {
+        for (const it of src?.items ?? []) {
+          if (it.gone || !it.node || Math.hypot(it.x - p.x, it.y - p.y, it.z - p.z) > R * 0.7) continue;
+          this.items.take({ kind: 'ground', item: it, id: it.id, distance: 0 });
+          const at = { x: it.x, y: it.y + 0.4, z: it.z };
+          this.#give(it.id, 2, at);
+          this.#give('rock', 1, at);
+          broke++;
+        }
+      }
+    }
+    // The trees close by: down they come, away from the blast.
+    const seen = new Set(), o = new Vector3(p.x, p.y + 0.8, p.z), wind = this.wind?.() ?? { x: 0, z: 0 };
+    for (let k = 0; k < 20; k++) {
+      const a = (k / 20) * Math.PI * 2, dir = new Vector3(Math.cos(a), 0, Math.sin(a));
+      const t = this.trees.pick(o, dir, R * 0.6);
+      if (!t || t.bush || seen.has(t.key)) continue;
+      seen.add(t.key);
+      if (this.felling.chop(t, o, t.y + 0.5, wind, 999) === 'fell') this.stats.add('trees');
+    }
+    // The ground scorched; dry grass or brush may catch.
+    if (Math.random() < 0.3) this.ignite?.(p.x, p.y, p.z);
+    if (broke || seen.size) this.dirty = true;
+    this.cracks?.clear?.();
+  }
+
+  #blastShow(p, power) {
+    const fx = (this.blasts ??= []);
+    const ball = new Mesh((this.blastGeo ??= new OctahedronGeometry(1, 2)), new MeshBasicMaterial({ color: 0xffb040, transparent: true, opacity: 0.95, depthWrite: false }));
+    ball.position.set(p.x, p.y + 0.6, p.z);
+    this.scene.add(ball);
+    fx.push({ mesh: ball, t: 0, life: 0.45, grow: 4.2 * power, fade: true, fire: true });
+    for (let k = 0; k < 7; k++) {
+      const m = new Mesh(this.blastGeo, new MeshLambertMaterial({ color: 0x5a5652, transparent: true, opacity: 0.7, depthWrite: false }));
+      m.position.set(p.x + rnd(-1.5, 1.5), p.y + 0.8 + rnd(0, 1.2), p.z + rnd(-1.5, 1.5));
+      this.scene.add(m);
+      fx.push({ mesh: m, t: -k * 0.04, life: 4 + rnd(0, 2), grow: (2 + rnd(0, 1.5)) * power, rise: rnd(0.8, 2), fade: true });
+    }
+    // (A black scorch on the ground, a while.)
+    const g = this.groundAt(p.x, p.z, p.y + 1);
+    const scorch = new Mesh((this.scorchGeo ??= new CylinderGeometry(1, 1, 0.04, 10)), new MeshBasicMaterial({ color: 0x1a1612, transparent: true, opacity: 0.7, depthWrite: false }));
+    scorch.position.set(p.x, (Number.isFinite(g) ? g : p.y) + 0.05, p.z);
+    scorch.scale.set(2.6 * power, 1, 2.6 * power);
+    this.scene.add(scorch);
+    fx.push({ mesh: scorch, t: 0, life: 90, grow: 0, fade: true, still: true });
+    this.felling.burst({ x: p.x, y: p.y + 0.3, z: p.z }, 1.4 * power, 0x4a4036);
+  }
+
+  #blastFx(dt) {
+    if (!this.blasts?.length) return;
+    for (const b of this.blasts) {
+      b.t += dt;
+      if (b.t < 0) continue;
+      const k = Math.min(1, b.t / b.life);
+      if (!b.still) {
+        const s = b.fire ? 0.3 + b.grow * Math.sqrt(k) : 0.5 + b.grow * (1 - (1 - k) ** 3);
+        b.mesh.scale.setScalar(s);
+        if (b.rise) b.mesh.position.y += b.rise * dt * (1 - k);
+      }
+      if (b.fade) b.mesh.material.opacity = (b.fire ? 0.95 : b.still ? 0.7 : 0.7) * (b.still ? Math.min(1, (1 - k) * 4) : 1 - k);
+      if (b.fire) b.mesh.material.color.setHSL(0.09 - 0.06 * k, 1, 0.6 - 0.35 * k);
+      if (k >= 1) b.done = true;
+    }
+    for (const b of this.blasts) if (b.done) this.scene.remove(b.mesh), b.mesh.material.dispose();
+    this.blasts = this.blasts.filter((b) => !b.done);
   }
 
   #throw(i, ray) {
@@ -3945,6 +4136,7 @@ export class Game {
       this.onFright?.(x, y, z, Math.min(1.5, 0.5 + size / 14)); // (the birds in the trees round it up and away: see BirdBurst)
     });
     this.#flyAll(dt);
+    this.#charges(dt);
     globalThis.__prof?.mark('  g: flyAll');
     this.#flyGhosts(dt);
     globalThis.__prof?.mark('  g: flyGhosts');

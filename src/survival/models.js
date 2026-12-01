@@ -1459,6 +1459,17 @@ export const caveLampModel = () =>
     .add(new TorusGeometry(0.06, 0.008, 3, 8), 0x8a949e, [0, 0.06, 0], [Math.PI / 2, 0, 0])
     .build();
 export const guanoModel = () => sack(281, 0x7a6a50, 0x4a4030);
+export const saltpetreModel = () => sack(283, 0xd8d0bc, 0xf0ece0);
+export const blackPowderModel = () => sack(287, 0x8a7a60, 0x2a2826);
+/** A powder charge: black powder packed in a ball of leather, bound, and its fuse. */
+export function powderChargeModel() {
+  return R(293)
+    .add(new IcosahedronGeometry(0.13, 1), 0x6a4a30, [0, 0.13, 0], [0, 0, 0], [1, 0.92, 1], 0.03)
+    .add(new TorusGeometry(0.13, 0.015, 4, 10), 0x8a6440, [0, 0.13, 0], [Math.PI / 2, 0, 0])
+    .add(new TorusGeometry(0.13, 0.015, 4, 10), 0x8a6440, [0, 0.13, 0], [0, 0, 0])
+    .add(new CylinderGeometry(0.012, 0.012, 0.14, 4), 0xc8b080, [0.03, 0.31, 0], [0, 0, -0.35])
+    .build();
+}
 
 /** Anything else: a cloth parcel tied up with cord (never a round lump). */
 export const parcelModel = (colour = 0x9a8a6a) =>

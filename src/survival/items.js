@@ -32,6 +32,10 @@ export const ITEMS = {
   feather: { name: 'Feather', weight: 0.01, group: 'Materials' },
   rope: { name: 'Rope', weight: 0.6, place: 'rope', group: 'Materials' }, // (thrown down a cliff from its top, to climb)
   charcoal: { name: 'Charcoal', weight: 0.3, group: 'Materials' },
+  sulphur: { name: 'Sulphur', weight: 0.3, group: 'Materials' }, // (scraped up round the hot springs and on volcanic ground)
+  saltpetre: { name: 'Saltpetre', weight: 0.3, group: 'Materials' }, // (bat guano steeped and boiled down by a fire)
+  blackPowder: { name: 'Black powder', weight: 0.2, group: 'Materials' }, // (charcoal, saltpetre and sulphur, ground together)
+  powderCharge: { name: 'Powder charge', weight: 0.8, group: 'Tools' }, // (right-click: lit and thrown; see Game.#lightCharge)
   steelBar: { name: 'Steel bar', weight: 2, group: 'Materials' },
   // (Up high in the mountains: coal, and the dark ore steel is made from.
   // On the mesa tops: gold.)
@@ -476,6 +480,9 @@ export const RECIPES = [
   { id: 'coop', needs: { log: 3, stick: 6, wheat: 2 }, note: 'Tame turkeys and ducks (lure them with wheat, seeds or corn in your hand) that live near it lay eggs, and drop feathers: Q to collect' },
   { id: 'leanTo', needs: { stick: 8, vine: 4 }, note: 'A quick shelter: poles and leafy boughs. Under it you keep out of the rain, and sleep dry' },
   { id: 'waterFilter', needs: { stick: 3, sand: 3, charcoal: 2, vine: 1 }, note: 'Sand and charcoal: Q at it with a waterskin of still water and it comes out clean (no boiling)' },
+  { id: 'saltpetre', needs: { guano: 2 }, at: 'fire', note: 'Bat guano steeped in water and boiled down by a fire: white crystals of saltpetre (guano is found in caves, under the bats)' },
+  { id: 'blackPowder', needs: { charcoal: 2, saltpetre: 1, sulphur: 1 }, makes: 3, at: 'bench', bench: 1, note: 'Ground together at a workbench: black powder. Sulphur is scraped up round hot springs and on volcanic ground' },
+  { id: 'powderCharge', needs: { blackPowder: 2, deerSkin: 1, vine: 1 }, makes: 2, at: 'bench', bench: 1, note: 'Powder packed in leather with a fuse. Right-click: lit and thrown (four seconds). Breaks rock and ore, brings trees down, and hurts anything near, you too' },
   { id: 'saltedMeat', needs: { rawMeat: 2, salt: 1 }, makes: 2, note: 'Meat cured in salt: keeps a year (thirsty food, though)' },
   { id: 'saltedFish', needs: { rawFish: 2, salt: 1 }, makes: 2, note: 'Fish cured in salt: keeps a year' },
   { id: 'tanningRack', needs: { stick: 4, vine: 2 }, note: 'Stretch raw hides and furs on it: leather and tanned fur' },
@@ -602,7 +609,7 @@ export const TIERS = [
   { id: 'stone', name: 'Stone', tag: 'From the start', ids: ['glider', 'skis', 'axe', 'pickaxe', 'spear', 'sickle', 'torch', 'coalTorch', 'caveLamp', 'silkRope', 'bow', 'arrow', 'strawHat', 'fishingRod', 'bandage', 'campfire', 'flintSteel', 'hoe', 'rope', 'stake', 'flag', 'snare', 'fineFlintSteel', 'leanTo', 'strawBed'] },
   { id: 'camp', name: 'Camp', tag: 'Set down a campfire', unlock: 'campfire', ids: ['workbench', 'carpenterBench', 'gatehouse', 'fireplace', 'lanternPost', 'flowerBed', 'stall', 'hitchPost', 'trough', 'hayRack', 'dock', 'ditch', 'barnWall', 'barnWindow', 'barnDoor', 'barnRoof', 'redDye', 'whiteDye', 'blackDye', 'greenDye', 'yellowDye', 'glowDye', 'glowTonic', 'appleSapling', 'berryCutting', 'sapling', 'waterskin', 'waterFilter', 'logBridge', 'ropeBridge', 'chair', 'table', 'shelf', 'trophyRack', 'coop', 'sign', 'ladder', 'beeBox', 'candle', 'pail', 'cheese', 'boots', 'furBoots', 'gloves', 'furHat', 'longbow', 'fireArrow', 'quiver', 'backpack', 'saddlebags', 'repairBench', 'saltedMeat', 'saltedFish', 'dryingRack', 'tanningRack', 'coat', 'armour', 'leatherCap', 'camoCloak', 'furCloak', 'chest', 'bed', 'furnace', 'fence', 'fenceGate', 'wall', 'gate', 'roof', 'raft', 'grindstone', 'dough', 'stoneFloor', 'stoneWall', 'stoneStairs', 'stoneFence', 'chimney', 'chimneyWall', 'slateRoof', 'cellar', 'fishTrap', 'smokingRack', 'woodWindow', 'stoneWindow', 'logWall', 'logFloor', 'logStairs', 'logRoof', 'flatRoof', 'step', 'bedroll', 'logWindow', 'logDoor', 'stoneDoor', 'treePlatform', 'treeDeck', 'stiltFloor', 'rug', 'banner', 'gable', 'hatchFloor', 'seedPumpkin', 'greenhouse'] },
   { id: 'bronze', name: 'Bronze', tag: 'Smelt copper ore in a furnace, then tin with two copper bars: bronze', unlock: 'bronzeBar', ids: ['bronzeAxe', 'bronzePickaxe', 'bronzeSpear', 'bronzeSword', 'bronzeArmour', 'bronzeHelmet', 'armourStand', 'weaponRack', 'painting'] },
-  { id: 'iron', name: 'Iron', tag: 'Smelt iron ore into a bar in a furnace', unlock: 'ironBar', ids: ['steelAxe', 'steelPickaxe', 'steelSpear', 'harpoon', 'pot', 'shears', 'saddle', 'anvil', 'masterBench', 'lantern', 'canoe', 'sailboat', 'climbingPicks', 'waterMill', 'windmill', 'fineDough'] },
+  { id: 'iron', name: 'Iron', tag: 'Smelt iron ore into a bar in a furnace', unlock: 'ironBar', ids: ['saltpetre', 'blackPowder', 'powderCharge', 'steelAxe', 'steelPickaxe', 'steelSpear', 'harpoon', 'pot', 'shears', 'saddle', 'anvil', 'masterBench', 'lantern', 'canoe', 'sailboat', 'climbingPicks', 'waterMill', 'windmill', 'fineDough'] },
   { id: 'steel', name: 'Steel', tag: 'Smelt mountain iron ore with coal in a furnace (both from high in the mountains)', unlock: 'steelBar', ids: ['forgedAxe', 'forgedPickaxe', 'forgedSpear', 'sword', 'steelArmour', 'chainmail', 'steelHelmet', 'crossbow', 'bolt', 'woodFloor', 'plankWall', 'plankStairs', 'shingleRoof', 'cutStoneWall', 'cutStoneFloor', 'cutStairs', 'tileRoof', 'fancyBed', 'plankWindow', 'plankDoor', 'cutWindow', 'cutDoor', 'stoneRoad', 'zipLine', 'starBlade', 'starPickaxe'] },
   { id: 'trophy', name: 'Trophies', tag: 'Bring down one of the great beasts', unlock: 'trophy', ids: ['scarArmour', 'lionArmour', 'tigerArmour', 'crocArmour', 'fangSword', 'antlerBow', 'tuskPickaxe', 'poisonArrow', 'poisonBolt', 'greatSaddle', 'hideRoof', 'paleCloak', 'caveCloak'] },
 ];
@@ -726,6 +733,10 @@ export const ICONS = {
   pelt: `<path d="M6 8l20 0 1 7-3 3 2 7-6 3H12l-6-3 2-7-3-3z" fill="#9a7a58"/><path d="M11 11h10l-1 12h-8z" fill="#c4a47a"/><path d="M8 10l3 3M24 10l-3 3M9 20l3-2M22 20l-3-2" stroke="#6a5038" stroke-width="1.4"/>`,
   feather: `<path d="M24 4C12 8 7 17 7 27l2 1c2-9 7-16 15-24z" fill="#e8e0d0"/><path d="M8 28L22 7" stroke="#8a7a6a" stroke-width="1"/><path d="M12 18l-3-1M15 14l-3-2M18 10l-2-2" stroke="#b8ae9e"/>`,
   rope: `<circle cx="16" cy="16" r="10" fill="none" stroke="#b89a60" stroke-width="3.2"/><circle cx="16" cy="16" r="5.5" fill="none" stroke="#a0844e" stroke-width="3"/><path d="M24 22l5 6" stroke="#b89a60" stroke-width="3" stroke-linecap="round"/>`,
+  sulphur: `<path d="M6 22l5-9 6 2 7-5 3 9-6 6-10 1z" fill="#d8c020"/><path d="M11 13l6 2-3 6z" fill="#f4e050"/><path d="M17 15l7-5 1 6z" fill="#b8a018"/>`,
+  saltpetre: `<path d="M7 24l3-10 6-4 7 3 3 8-5 6-9 1z" fill="#ece8dc"/><path d="M10 14l6-4 2 7z" fill="#ffffff"/><path d="M18 17l5-4 3 8z" fill="#cfcabc"/>`,
+  blackPowder: `<path d="M5 24c2-8 8-12 11-12s9 4 11 12z" fill="#2a2826"/><path d="M10 22c2-5 5-7 6-7s4 2 6 7z" fill="#46423e"/><circle cx="13" cy="20" r="1" fill="#6a6560"/><circle cx="19" cy="21" r="1" fill="#6a6560"/>`,
+  powderCharge: `<circle cx="15" cy="19" r="9" fill="#6a4a30"/><path d="M8 15c3-4 11-4 14 0" fill="none" stroke="#8a6440" stroke-width="2"/><path d="M15 10c1-3 4-5 7-5" fill="none" stroke="#c8b080" stroke-width="1.6"/><path d="M22 5l2-2 1 3 2 0-2 2z" fill="#ffb040"/>`,
   charcoal: `<path d="M6 20l4-8 7-2 6 5-1 8-9 3z" fill="#2a2624"/><path d="M10 12l7-2 6 5-7 1z" fill="#4a4440"/><path d="M13 20l3-1 1 2zM18 17l2 0-1 2z" fill="#6a6058"/>`,
   steelBar: `<path d="M4 20l6-8h18l-6 8z" fill="#e4eaf0"/><path d="M4 20h18v4H4z" fill="#a8b4c0"/><path d="M22 20l6-8v4l-6 8z" fill="#8a96a4"/><path d="M9 16h10" stroke="#ffffff" stroke-width="1.2"/>`,
   seedWheat: `<path d="M8 22c2-2 4-2 5 0-1 2-3 2-5 0zM15 18c2-2 4-2 5 0-1 2-3 2-5 0zM18 25c2-2 4-2 5 0-1 2-3 2-5 0zM10 13c2-2 4-2 5 0-1 2-3 2-5 0z" fill="#d8b464"/>`,
