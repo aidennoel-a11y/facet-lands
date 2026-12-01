@@ -330,12 +330,16 @@ export class GroundItems {
         it.size = glow ? it.size * (id === 'crystal' ? 0.8 : 1.2) : ORE_NODES.has(id) ? 0.85 + (it.size % 0.4) : it.size;
         it.node = ORE_NODES.has(id);
         mesh.setMatrixAt(k, m4.compose(p.set(it.x - x0, it.y - 0.05, it.z - z0), q.setFromAxisAngle(up, it.turn), s.setScalar(it.size)));
-        if (glow) mesh.setColorAt(k, tint.set(id === 'crystal' ? [0x7fe0ff, 0xc08aff, 0x9affd8][Math.floor(it.turn * 10) % 3] : [0x7affc8, 0x8ad8ff][Math.floor(it.turn * 10) % 2]));
+        if (glow) mesh.setColorAt(k, tint.set((it.tint = id === 'crystal' ? [0x7fe0ff, 0xc08aff, 0x9affd8][Math.floor(it.turn * 10) % 3] : [0x7affc8, 0x8ad8ff][Math.floor(it.turn * 10) % 2])));
         all.push(it);
       });
       mesh.computeBoundingSphere();
       mesh.receiveShadow = true;
       mesh.userData.caveDetail = true; // (drawn only once you're inside: see CaveLayer)
+      mesh.userData.items = items;
+      mesh.userData.glow = glow;
+      mesh.userData.x0 = x0;
+      mesh.userData.z0 = z0;
       parent.add(mesh);
       meshes.push(mesh);
     }
@@ -380,8 +384,9 @@ export class GroundItems {
       for (const it of items ?? []) {
         if (it.key !== key || it.gone) continue;
         it.gone = true;
-        it.mesh.setMatrixAt(it.index, hidden);
+        if (it.index >= 0) it.mesh.setMatrixAt(it.index, hidden); // (one not drawn just now: see packCave)
         it.mesh.instanceMatrix.needsUpdate = true;
+        this.packAt = 0;
         return;
       }
     }
@@ -520,9 +525,43 @@ export class GroundItems {
     const it = target.item;
     it.gone = true;
     this.taken.add(it.key);
-    it.mesh.setMatrixAt(it.index, hidden);
+    if (it.index >= 0) it.mesh.setMatrixAt(it.index, hidden);
     it.mesh.instanceMatrix.needsUpdate = true;
+    this.packAt = 0; // (packed again at once, without it)
     return Inventory.stack(it.id, 1);
+  }
+
+  /**
+   * What lies on the cave floors: only what could be made out from (x, y,
+   * z) drawn, packed to the front of each mesh (the ore and the rest within
+   * `reach`; what glows, crystals and glowcaps, further, within `glowReach`).
+   * Every half second or so is plenty. (Within reach of your hand it's
+   * always drawn, and keeps its place in its mesh till it's taken.)
+   */
+  packCave(x, y, z, reach, glowReach) {
+    const now = performance.now();
+    if (now < (this.packAt ?? 0)) return;
+    this.packAt = now + 400;
+    for (const { meshes } of this.caves.values()) {
+      for (const mesh of meshes) {
+        const { items, glow, x0, z0 } = mesh.userData, r = glow ? glowReach : reach;
+        if (!items) continue;
+        let n = 0;
+        for (const it of items) {
+          if (it.gone || Math.hypot(it.x - x, it.y - y, it.z - z) > r) {
+            it.index = -1;
+            continue;
+          }
+          it.index = n;
+          mesh.setMatrixAt(n, m4.compose(p.set(it.x - x0, it.y - 0.05, it.z - z0), q.setFromAxisAngle(up, it.turn), s.setScalar(it.size)));
+          if (glow) mesh.setColorAt(n, tint.set(it.tint));
+          n++;
+        }
+        mesh.count = n;
+        mesh.instanceMatrix.needsUpdate = true;
+        if (glow && mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      }
+    }
   }
 
   /** Puts a taken stack back where it was (there was no room for it). */
@@ -538,7 +577,7 @@ export class GroundItems {
     const C = this.config.chunkSize;
     const inCave = it.key.startsWith('cave:');
     const ox = Math.floor(it.x / C) * C, oz = Math.floor(it.z / C) * C;
-    it.mesh.setMatrixAt(it.index, m4.compose(p.set(it.x - ox, it.y - (inCave ? 0.05 : 0), it.z - oz), q.setFromAxisAngle(up, it.turn), s.setScalar(it.size ?? 1)));
+    if (it.index >= 0) it.mesh.setMatrixAt(it.index, m4.compose(p.set(it.x - ox, it.y - (inCave ? 0.05 : 0), it.z - oz), q.setFromAxisAngle(up, it.turn), s.setScalar(it.size ?? 1)));
     it.mesh.instanceMatrix.needsUpdate = true;
   }
 

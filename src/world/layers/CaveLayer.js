@@ -1,5 +1,5 @@
 import { boundsOf } from '../../render/cullBounds.js';
-import { BoxGeometry, BufferAttribute, CircleGeometry, Color, DoubleSide, Euler, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, OctahedronGeometry, PlaneGeometry, Quaternion, ShaderChunk, Sphere, Vector3 } from 'three';
+import { Box3, BoxGeometry, BufferAttribute, BufferGeometry, CircleGeometry, Color, DoubleSide, Euler, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, OctahedronGeometry, PlaneGeometry, Quaternion, ShaderChunk, Sphere, Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { bonesModel } from '../../survival/models.js';
 import { salamander as salamanderModel } from '../../wildlife/models.js';
@@ -15,7 +15,45 @@ import { caveQueueFocus } from '../caves/CaveSystem.js';
 /** Night vision (testing): 1 lifts the cave darkening completely. */
 export const caveNightVision = { value: 0 };
 /** Where you are, and whether underground: which caves are wanted (see the layer's update; set by main). */
-export const caveFocus = { under: false, atMouth: false, x: 0, z: 0 };
+export const caveFocus = { under: false, atMouth: false, x: 0, y: 0, z: 0, fogFar: Infinity };
+
+/**
+ * A chunk's geometry in its four quarters (see caveMesher.sectioned), each
+ * a geometry of its own sharing the attributes, drawing its range of them;
+ * worked out once, kept with it (and let go with it: see CaveSystem). Null
+ * for one not cut into quarters.
+ */
+function quarters(g) {
+  const s = g?.userData.sections;
+  if (!s) return null;
+  return (g.userData.quarters ??= [0, 1, 2, 3].map((q) => {
+    const a = s.starts[q], b = s.starts[q + 1];
+    if (b <= a) return null;
+    const sub = new BufferGeometry();
+    for (const [k, v] of Object.entries(g.attributes)) sub.setAttribute(k, v);
+    sub.setDrawRange(a, b - a);
+    const bb = s.bounds.subarray(q * 6, q * 6 + 6);
+    sub.boundingBox = new Box3(new Vector3(bb[0], bb[1], bb[2]), new Vector3(bb[3], bb[4], bb[5]));
+    sub.boundingSphere = sub.boundingBox.getBoundingSphere(new Sphere());
+    return sub;
+  }));
+}
+// How far a mesh's box (world) is from (x, y, z): 0 inside it.
+const boxAway = (b, x, y, z) => Math.hypot(Math.max(0, b.min.x - x, x - b.max.x), Math.max(0, b.min.y - y, y - b.max.y), Math.max(0, b.min.z - z, z - b.max.z));
+// (Its world box: the geometry's own (or its instances'), moved to its chunk; worked out once.)
+const worldBox = (mesh) => {
+  if (mesh.userData.worldBox !== undefined) return mesh.userData.worldBox;
+  const c = mesh.userData.ringChunk ??= chunkOf(mesh);
+  const sphere = mesh.isInstancedMesh ? mesh.boundingSphere ?? (mesh.computeBoundingSphere(), mesh.boundingSphere) : mesh.geometry.boundingSphere ?? (mesh.geometry.computeBoundingSphere(), mesh.geometry.boundingSphere);
+  if (!c || !sphere) return (mesh.userData.worldBox = null);
+  const box = mesh.geometry.boundingBox && !mesh.isInstancedMesh ? mesh.geometry.boundingBox.clone() : new Box3().setFromCenterAndSize(sphere.center, new Vector3().setScalar(sphere.radius * 2));
+  box.translate(new Vector3(c[0] * 128 + mesh.position.x, mesh.position.y, c[1] * 128 + mesh.position.z));
+  return (mesh.userData.worldBox = box);
+};
+// How close a quarter of rock must be for its fine facets (beyond, the plain rock: the facets can't be made out in the dark that far off).
+const FINE_ROCK = 42;
+// (And the ferns and moss: beyond this, in the dark, they're nothing.)
+const PLANTS_REACH = 75;
 let caveRescue = null; // (see CaveSystem.rescue)
 /** The time, for the water's shimmer and the fish (see updateCaveLife). */
 export const caveTime = { value: 0 };
@@ -139,7 +177,12 @@ const shown = (mesh) => {
   const c = mesh.userData.ringChunk ??= chunkOf(mesh);
   if (!c) return true;
   const ring = Math.max(Math.abs(c[0] - eyeChunk[0]), Math.abs(c[1] - eyeChunk[1]));
-  return ring <= (FAR_DETAILS.has(mesh.name) ? 2 : 1);
+  if (ring > (FAR_DETAILS.has(mesh.name) ? 2 : 1)) return false;
+  // (Not if it's all out in the dark haze, past where anything can be made out; the ferns and moss nearer still.)
+  const box = worldBox(mesh);
+  if (!box) return true;
+  const d = boxAway(box, caveFocus.x, caveFocus.y, caveFocus.z);
+  return d < (mesh.name === 'cave plants' ? Math.min(PLANTS_REACH, caveFocus.fogFar) : caveFocus.fogFar + 10);
 };
 const detail = (mesh) => {
   details.add(mesh);
@@ -237,9 +280,25 @@ export function cutShroomKey(key) {
     const g = set.list.find((o) => o.key === key);
     if (!g || g.cut) continue;
     g.cut = true;
-    g.mesh.setMatrixAt(g.index, dm.makeScale(0, 0, 0));
+    if (g.index >= 0) g.mesh.setMatrixAt(g.index, dm.makeScale(0, 0, 0));
     g.mesh.instanceMatrix.needsUpdate = true;
     set.caves?.clearObstacle?.(g.x, g.z);
+  }
+}
+
+// A chunk's giant mushrooms within `reach` of (x, y, z), drawn; the rest (and those cut down) left out of their meshes.
+function packShrooms(set, x, y, z, reach) {
+  for (const { mesh, gs } of set.groups) {
+    let n = 0;
+    for (const g of gs) {
+      if (g.cut || Math.hypot(g.x - x, g.y + g.height / 2 - y, g.z - z) - g.height > reach) {
+        g.index = -1;
+        continue;
+      }
+      g.index = n;
+      mesh.setMatrixAt(n++, dm.compose(dp.set(g.x - set.x0, g.y - 0.3, g.z - set.z0), dq.setFromAxisAngle(UPV, g.turn), ds.setScalar(g.height)));
+    }
+    if (mesh.count !== n || n) (mesh.count = n), (mesh.instanceMatrix.needsUpdate = true);
   }
 }
 
@@ -299,7 +358,7 @@ export function fellShroom(hit, scene, away) {
   if (g.cut) return [];
   g.cut = true;
   shroomsCut.add(g.key);
-  g.mesh.setMatrixAt(g.index, dm.makeScale(0, 0, 0));
+  if (g.index >= 0) g.mesh.setMatrixAt(g.index, dm.makeScale(0, 0, 0));
   g.mesh.instanceMatrix.needsUpdate = true;
   hit.set.caves?.clearObstacle?.(g.x, g.z);
   const shroom = shroomOf(g.s);
@@ -394,8 +453,17 @@ export function updateCaveLife(time, eye = null, seen = null) {
     const size = 128;
     eyeChunk = eye ? [Math.floor(eye.x / size), Math.floor(eye.z / size)] : null;
     for (const m of details) m.visible = shown(m);
+    // (The giant mushrooms: only those that could be made out, packed to the front of their meshes.)
+    if (eye) for (const set of shroomSets) if (set.groups && Math.abs(set.cx - eye.x) < 400 && Math.abs(set.cz - eye.z) < 400) packShrooms(set, eye.x, eye.y, eye.z, caveFocus.fogFar + 10);
     for (const m of rocks) {
       const c = (m.userData.ringChunk ??= chunkOf(m));
+      if (m.userData.quarter) {
+        // (A quarter of a chunk's rock: finely faceted only close to; none at all out in the haze.)
+        const d = boxAway(worldBox(m), caveFocus.x, caveFocus.y, caveFocus.z);
+        m.geometry = d < FINE_ROCK ? m.userData.near : m.userData.far;
+        m.visible = d < caveFocus.fogFar + 10;
+        continue;
+      }
       const near = !eyeChunk || !c || Math.max(Math.abs(c[0] - eyeChunk[0]), Math.abs(c[1] - eyeChunk[1])) <= 1;
       m.geometry = near ? m.userData.near : m.userData.far;
     }
@@ -702,7 +770,26 @@ export function createCaveLayer(config) {
       const entry = caves.chunk(cx, cz, true);
       caves.whenReady(entry, (data) => {
         if (group.userData.disposed) return;
-        if (data.rock) {
+        const nearQ = quarters(data.rock), farQ = quarters(data.rockFar);
+        if (nearQ && farQ) {
+          // The rock, a quarter of the chunk at a time (see updateCaveLife: fine close to, plain further off).
+          for (let q = 0; q < 4; q++) {
+            if (!nearQ[q] || !farQ[q]) continue;
+            const rock = new Mesh(farQ[q], material);
+            rock.name = 'cave rock';
+            rock.castShadow = false;
+            rock.receiveShadow = true;
+            rock.userData.solid = true;
+            rock.userData.near = nearQ[q];
+            rock.userData.far = farQ[q];
+            rock.userData.quarter = true;
+            // (Its box: the fine rock's, a little rougher than the plain.)
+            rock.userData.worldBox = nearQ[q].boundingBox.clone().union(farQ[q].boundingBox).translate(new Vector3(cx * size, 0, cz * size));
+            rocks.add(rock);
+            group.add(rock);
+          }
+          ringWait = 0;
+        } else if (data.rock) {
           const rock = new Mesh(data.rock, material);
           rock.name = 'cave rock';
           rock.castShadow = false; // (underground: the land over it already shades it from the sun)
@@ -753,17 +840,20 @@ export function createCaveLayer(config) {
           l.name = 'cave lava';
           group.add(detail(l));
         }
-        if (data.deco) {
-          const stones = new Mesh(data.deco, material);
+        // (The stalagmites and the plants, a quarter of the chunk at a time: each drawn only when it could be seen.)
+        for (const q of quarters(data.deco) ?? (data.deco ? [data.deco] : [])) {
+          if (!q) continue;
+          const stones = new Mesh(q, material);
           stones.name = 'cave stalagmites';
           stones.castShadow = false;
           stones.receiveShadow = true;
           stones.userData.solid = true;
           group.add(detail(stones));
         }
-        if (data.plants) {
+        for (const q of quarters(data.plants) ?? (data.plants ? [data.plants] : [])) {
+          if (!q) continue;
           // (Ferns and moss: you walk through them, and nothing stops on them.)
-          const plants = new Mesh(data.plants, material);
+          const plants = new Mesh(q, material);
           plants.name = 'cave plants';
           plants.receiveShadow = true;
           group.add(detail(plants));
@@ -798,7 +888,8 @@ export function createCaveLayer(config) {
           }
           // (Those cut down in an earlier visit: out of the way.)
           for (const g of list) if (g.cut) caves.clearObstacle?.(g.x, g.z);
-          const set = { list, cx: (cx + 0.5) * size, cz: (cz + 0.5) * size, material, caves };
+          const set = { list, cx: (cx + 0.5) * size, cz: (cz + 0.5) * size, material, caves, x0: cx * size, z0: cz * size, groups: [] };
+          for (const gs of byKey.values()) set.groups.push({ mesh: gs[0].mesh, gs });
           shroomSets.add(set);
           group.userData.shroomSet = set;
         }

@@ -332,7 +332,11 @@ export function meshChunk(grid, field, out = {}) {
   const glows = new Grow();
   // (And the same rock plainer, each triangle left whole: for the chunks
   // further off, where the fine facets can't be made out: see CaveLayer.)
-  const far = { positions: new Grow(), colors: new Grow(), glows: new Grow(), sky: new Grow() };
+  const far = { positions: new Grow(), colors: new Grow(), glows: new Grow(), sky: new Grow(), quarter: new Grow(1 << 12) };
+  // (Each triangle's quarter of the chunk, by where the whole one's middle lies: the fine and the
+  // plain the same, so a quarter drawn finely still meets its neighbour drawn plainly. See sectioned.)
+  const quarter = new Grow(1 << 14), halfSpan = ((n - 1) * cell) / 2;
+  const parents = []; // (the marching cubes' triangles, before they're split finer: see below)
   const color = new Color();
   // The lava's glow on the rock round a lava lake: strongest just over the
   // lava, fading up the walls and away from its shore, smooth from corner
@@ -536,71 +540,110 @@ export function meshChunk(grid, field, out = {}) {
             }
             corner[q * 3] = px, corner[q * 3 + 1] = py, corner[q * 3 + 2] = pz;
           }
-          // Finer facets: every triangle split in four (every one, or a split
-          // side would leave a crack beside an unsplit one), the new corners (the
-          // middles of its sides) pushed in or out a little, so the rock is
-          // rough and craggy close to. (The push depends only on where the
-          // middle is, so the triangle beside it, sharing that side, moves
-          // it the same way: no gaps.)
-          // (The six corners of the four smaller triangles: the light on each
-          // worked out once, not again for each triangle it's a corner of.)
-          const A = [corner[0], corner[1], corner[2]], B = [corner[3], corner[4], corner[5]], Cc = [corner[6], corner[7], corner[8]];
-          const mid = (P, Q, rimmed) => {
-            const m = [(P[0] + Q[0]) / 2, (P[1] + Q[1]) / 2, (P[2] + Q[2]) / 2];
-            if (rimmed) return m;
-            const wx = x0 + m[0], wz = z0 + m[2];
-            const k = 0.32;
-            m[0] += (hash2(Math.round(wx * 4), Math.round(m[1] * 4 + wz * 3), seed + 11) - 0.5) * 2 * k;
-            m[1] += (hash2(Math.round(wz * 4), Math.round(m[1] * 4 - wx * 3), seed + 12) - 0.5) * 2 * k;
-            m[2] += (hash2(Math.round(m[1] * 4), Math.round(wx * 3 + wz * 4), seed + 13) - 0.5) * 2 * k;
-            return m;
-          };
-          // (A side lying along the chunk's own side is left straight: the
-          // chunk beside it may be drawn plainer, its triangles whole, and
-          // they must still meet without a gap.)
-          const side = (a, b) => rim[a] || rim[b] || (onX[a] && onX[b]) || (onZ[a] && onZ[b]);
-          const AB = mid(A, B, side(0, 1)), BC = mid(B, Cc, side(1, 2)), CA = mid(Cc, A, side(2, 0));
-          const V = [A, B, Cc, AB, BC, CA];
-          for (let i = 0; i < 6; i++) {
-            const v = V[i];
-            if (v[1] < -60) {
-              const l = lavaGlow(x0 + v[0], v[1], z0 + v[2]);
-              (vG[i * 3] = gr + 0.5 * l), (vG[i * 3 + 1] = gg + 0.16 * l), (vG[i * 3 + 2] = gb + 0.03 * l);
-            } else (vG[i * 3] = gr), (vG[i * 3 + 1] = gg), (vG[i * 3 + 2] = gb);
-            vS[i] = entrances.length ? CaveField.skyLight(entrances, x0 + v[0], v[1], z0 + v[2]) : 0.03;
-          }
-          const emit = (ia, ib, ic, shade, to = null) => {
-            const P = to ? to.positions : positions, C = to ? to.colors : colors, G = to ? to.glows : glows, S = to ? to.sky : sky;
-            const a = V[ia];
-            let b = V[ib], c = V[ic];
-            // (The nudges can turn a small thin triangle inside out, facing
-            // into the rock, where it's drawn from behind: not at all. Turned
-            // back round, it faces the air again.)
-            const u1 = b[0] - a[0], u2 = b[1] - a[1], u3 = b[2] - a[2], v1 = c[0] - a[0], v2 = c[1] - a[1], v3 = c[2] - a[2];
-            if ((u2 * v3 - u3 * v2) * nx + (u3 * v1 - u1 * v3) * nyv + (u1 * v2 - u2 * v1) * nz < 0) {
-              (b = V[ic]), (c = V[ib]);
-              const t = ib;
-              (ib = ic), (ic = t);
-            }
-            const r = color.r * shade, g = color.g * shade, bl = color.b * shade;
-            let n = P.need(9), o = P.a;
-            (o[n] = a[0]), (o[n + 1] = a[1]), (o[n + 2] = a[2]), (o[n + 3] = b[0]), (o[n + 4] = b[1]), (o[n + 5] = b[2]), (o[n + 6] = c[0]), (o[n + 7] = c[1]), (o[n + 8] = c[2]);
-            (n = C.need(9)), (o = C.a);
-            for (let k = 0; k < 9; k += 3) (o[n + k] = r), (o[n + k + 1] = g), (o[n + k + 2] = bl);
-            (n = G.need(9)), (o = G.a);
-            for (let k = 0, i = ia; k < 9; k += 3, i = k === 3 ? ib : ic) (o[n + k] = vG[i * 3]), (o[n + k + 1] = vG[i * 3 + 1]), (o[n + k + 2] = vG[i * 3 + 2]);
-            (n = S.need(3)), (o = S.a);
-            (o[n] = vS[ia]), (o[n + 1] = vS[ib]), (o[n + 2] = vS[ic]);
-          };
-          const sh = (n) => 0.92 + hash2(Math.round(wx * 3 + n), Math.round(cy * 3 - n), seed + 14) * 0.16;
-          emit(0, 3, 5, sh(1));
-          emit(3, 1, 4, sh(2));
-          emit(5, 4, 2, sh(3));
-          emit(3, 4, 5, sh(4));
-          emit(0, 1, 2, sh(0), far);
+          // (Kept, to be split up and drawn once all of them are known: see below.)
+          parents.push({
+            A: [corner[0], corner[1], corner[2]], B: [corner[3], corner[4], corner[5]], C: [corner[6], corner[7], corner[8]],
+            rim: [rim[0], rim[1], rim[2]], onX: [onX[0], onX[1], onX[2]], onZ: [onZ[0], onZ[1], onZ[2]],
+            r: color.r, g: color.g, b: color.b, gr, gg, gb, nx, ny: nyv, nz, wx, cy,
+            q: (cxL >= halfSpan ? 1 : 0) + (czL >= halfSpan ? 2 : 0),
+          });
         }
       }
     }
+  }
+  // Which sides lie between two quarters of the chunk (see sectioned): a
+  // triangle each side of it, in different quarters. Like the chunk's own
+  // sides, those are left straight, so a quarter drawn finely meets its
+  // neighbour drawn plainly without a crack.
+  const sideKey = (P, Q) => {
+    const a = `${Math.round(P[0] * 512)},${Math.round(P[1] * 512)},${Math.round(P[2] * 512)}`, b = `${Math.round(Q[0] * 512)},${Math.round(Q[1] * 512)},${Math.round(Q[2] * 512)}`;
+    return a < b ? `${a}|${b}` : `${b}|${a}`;
+  };
+  const sideQuarters = new Map();
+  // (Only near the lines between the quarters can a triangle have one beside it in another quarter:
+  // no triangle's more than a few metres across.)
+  const nearLine = (t) => [t.A, t.B, t.C].some((P) => Math.abs(P[0] - halfSpan) < 9 || Math.abs(P[2] - halfSpan) < 9);
+  for (const t of parents) {
+    if (!(t.edge = nearLine(t))) continue;
+    for (const [P, Q] of [[t.A, t.B], [t.B, t.C], [t.C, t.A]]) {
+      const k = sideKey(P, Q);
+      sideQuarters.set(k, (sideQuarters.get(k) ?? 0) | (1 << t.q));
+    }
+  }
+  let near = false; // (whether the triangle being split is by those lines)
+  const between = (P, Q) => {
+    if (!near) return false;
+    const m = sideQuarters.get(sideKey(P, Q)) ?? 0;
+    return (m & (m - 1)) !== 0; // (more than one quarter's)
+  };
+  for (const t of parents) {
+    const { A, B, rim, onX, onZ, gr, gg, gb, nx, ny: nyv, nz, wx, cy, q } = t, Cc = t.C;
+    color.setRGB(t.r, t.g, t.b);
+    near = t.edge;
+    // Finer facets: every triangle split in four (every one, or a split
+    // side would leave a crack beside an unsplit one), the new corners (the
+    // middles of its sides) pushed in or out a little, so the rock is
+    // rough and craggy close to. (The push depends only on where the
+    // middle is, so the triangle beside it, sharing that side, moves
+    // it the same way: no gaps.)
+    // (The six corners of the four smaller triangles: the light on each
+    // worked out once, not again for each triangle it's a corner of.)
+    const mid = (P, Q, rimmed) => {
+      const m = [(P[0] + Q[0]) / 2, (P[1] + Q[1]) / 2, (P[2] + Q[2]) / 2];
+      if (rimmed) return m;
+      const wx = x0 + m[0], wz = z0 + m[2];
+      const k = 0.32;
+      m[0] += (hash2(Math.round(wx * 4), Math.round(m[1] * 4 + wz * 3), seed + 11) - 0.5) * 2 * k;
+      m[1] += (hash2(Math.round(wz * 4), Math.round(m[1] * 4 - wx * 3), seed + 12) - 0.5) * 2 * k;
+      m[2] += (hash2(Math.round(m[1] * 4), Math.round(wx * 3 + wz * 4), seed + 13) - 0.5) * 2 * k;
+      return m;
+    };
+    // (A side lying along the chunk's own side is left straight: the
+    // chunk beside it may be drawn plainer, its triangles whole, and
+    // they must still meet without a gap.)
+    const side = (a, b) => rim[a] || rim[b] || (onX[a] && onX[b]) || (onZ[a] && onZ[b]);
+    const AB = mid(A, B, side(0, 1) || between(A, B)), BC = mid(B, Cc, side(1, 2) || between(B, Cc)), CA = mid(Cc, A, side(2, 0) || between(Cc, A));
+    const V = [A, B, Cc, AB, BC, CA];
+    for (let i = 0; i < 6; i++) {
+      const v = V[i];
+      if (v[1] < -60) {
+        const l = lavaGlow(x0 + v[0], v[1], z0 + v[2]);
+        (vG[i * 3] = gr + 0.5 * l), (vG[i * 3 + 1] = gg + 0.16 * l), (vG[i * 3 + 2] = gb + 0.03 * l);
+      } else (vG[i * 3] = gr), (vG[i * 3 + 1] = gg), (vG[i * 3 + 2] = gb);
+      vS[i] = entrances.length ? CaveField.skyLight(entrances, x0 + v[0], v[1], z0 + v[2]) : 0.03;
+    }
+    const emit = (ia, ib, ic, shade, to = null) => {
+      const P = to ? to.positions : positions, C = to ? to.colors : colors, G = to ? to.glows : glows, S = to ? to.sky : sky;
+      const a = V[ia];
+      let b = V[ib], c = V[ic];
+      // (The nudges can turn a small thin triangle inside out, facing
+      // into the rock, where it's drawn from behind: not at all. Turned
+      // back round, it faces the air again.)
+      const u1 = b[0] - a[0], u2 = b[1] - a[1], u3 = b[2] - a[2], v1 = c[0] - a[0], v2 = c[1] - a[1], v3 = c[2] - a[2];
+      if ((u2 * v3 - u3 * v2) * nx + (u3 * v1 - u1 * v3) * nyv + (u1 * v2 - u2 * v1) * nz < 0) {
+        (b = V[ic]), (c = V[ib]);
+        const t = ib;
+        (ib = ic), (ic = t);
+      }
+      const r = color.r * shade, g = color.g * shade, bl = color.b * shade;
+      let n = P.need(9), o = P.a;
+      (o[n] = a[0]), (o[n + 1] = a[1]), (o[n + 2] = a[2]), (o[n + 3] = b[0]), (o[n + 4] = b[1]), (o[n + 5] = b[2]), (o[n + 6] = c[0]), (o[n + 7] = c[1]), (o[n + 8] = c[2]);
+      (n = C.need(9)), (o = C.a);
+      for (let k = 0; k < 9; k += 3) (o[n + k] = r), (o[n + k + 1] = g), (o[n + k + 2] = bl);
+      (n = G.need(9)), (o = G.a);
+      for (let k = 0, i = ia; k < 9; k += 3, i = k === 3 ? ib : ic) (o[n + k] = vG[i * 3]), (o[n + k + 1] = vG[i * 3 + 1]), (o[n + k + 2] = vG[i * 3 + 2]);
+      (n = S.need(3)), (o = S.a);
+      (o[n] = vS[ia]), (o[n + 1] = vS[ib]), (o[n + 2] = vS[ic]);
+    };
+    const sh = (n) => 0.92 + hash2(Math.round(wx * 3 + n), Math.round(cy * 3 - n), seed + 14) * 0.16;
+    emit(0, 3, 5, sh(1));
+    emit(3, 1, 4, sh(2));
+    emit(5, 4, 2, sh(3));
+    emit(3, 4, 5, sh(4));
+    emit(0, 1, 2, sh(0), far);
+    const qn = quarter.need(4);
+    quarter.a.fill(q, qn, qn + 4);
+    far.quarter.a[far.quarter.need(1)] = q;
   }
   if (!positions.length) return null;
   const geometry = new BufferGeometry();
@@ -610,12 +653,14 @@ export function meshChunk(grid, field, out = {}) {
   geometry.setAttribute('glow', new BufferAttribute(glows.out(), 3));
   geometry.computeVertexNormals();
   geometry.computeBoundingSphere();
+  geometry.userData.quarter = quarter.out();
   const plain = new BufferGeometry();
   plain.setAttribute('position', new BufferAttribute(far.positions.out(), 3));
   plain.setAttribute('color', new BufferAttribute(far.colors.out(), 3));
   plain.setAttribute('skyLight', new BufferAttribute(far.sky.out(), 1));
   plain.setAttribute('glow', new BufferAttribute(far.glows.out(), 3));
   plain.computeVertexNormals();
+  plain.userData.quarter = far.quarter.out();
   out.far = plain;
   return geometry;
 }
@@ -1537,13 +1582,14 @@ export function buildChunkData(field, cx, cz, chunkSize) {
   }
   bakeGlow([rock, rock ? plain.far : null, deco.geometry, deco.plants], glowing, grid.x0, grid.z0);
   const pack = (g) =>
-    g && {
+    g &&
+    sectioned({
       position: g.attributes.position.array,
       normal: g.attributes.normal.array,
       color: g.attributes.color.array,
       skyLight: g.attributes.skyLight.array,
       glow: g.attributes.glow.array,
-    };
+    }, chunkSize, g.userData.quarter);
   const { values, x0, z0, cell, n, ny, yMin } = grid;
   const { labels, portals } = cavePortals(grid);
   return {
@@ -1571,6 +1617,50 @@ export function buildChunkData(field, cx, cz, chunkSize) {
     water: liquid.water ?? null,
     lava: liquid.lava ?? null,
   };
+}
+
+/**
+ * A chunk's triangles sorted into its four quarters (by where each one's
+ * middle lies), so each quarter can be drawn, or not, and finely or
+ * plainly, by how far off it is (see CaveLayer): `sections`, the vertex
+ * each quarter starts at (and the end), and `bounds`, each quarter's box
+ * [min x, y, z, max x, y, z] (chunk-local). Positions are chunk-local.
+ */
+export function sectioned(part, size, given = null) {
+  const pos = part.position, nTri = pos.length / 9, half = size / 2;
+  const which = new Uint8Array(nTri), counts = [0, 0, 0, 0];
+  for (let t = 0; t < nTri; t++) {
+    let q;
+    if (given && given.length === nTri) q = given[t];
+    else {
+      const o = t * 9, cx = (pos[o] + pos[o + 3] + pos[o + 6]) / 3, cz = (pos[o + 2] + pos[o + 5] + pos[o + 8]) / 3;
+      q = (cx >= half ? 1 : 0) + (cz >= half ? 2 : 0);
+    }
+    which[t] = q;
+    counts[q]++;
+  }
+  const start = [0, counts[0], counts[0] + counts[1], counts[0] + counts[1] + counts[2]];
+  const at = start.slice();
+  const order = new Uint32Array(nTri);
+  for (let t = 0; t < nTri; t++) order[at[which[t]]++] = t;
+  const out = { sections: new Int32Array([...start, nTri].map((v) => v * 3)), bounds: new Float32Array(24) };
+  for (const [key, arr] of Object.entries(part)) {
+    const per = arr.length / (nTri * 3), stride = per * 3, next = new arr.constructor(arr.length);
+    for (let i = 0; i < nTri; i++) next.set(arr.subarray(order[i] * stride, order[i] * stride + stride), i * stride);
+    out[key] = next;
+  }
+  const b = out.bounds, p = out.position;
+  for (let q = 0; q < 4; q++) {
+    b.set([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity], q * 6);
+    for (let v = start[q] * 3; v < (q < 3 ? start[q + 1] : nTri) * 3; v++) {
+      for (let k = 0; k < 3; k++) {
+        const c = p[v * 3 + k];
+        if (c < b[q * 6 + k]) b[q * 6 + k] = c;
+        if (c > b[q * 6 + 3 + k]) b[q * 6 + 3 + k] = c;
+      }
+    }
+  }
+  return out;
 }
 
 /** The ArrayBuffers inside a buildChunkData() result, for transferring. */

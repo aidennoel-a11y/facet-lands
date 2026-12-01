@@ -2530,7 +2530,9 @@ function updateVisibility() {
   chunks.setVisibility(surface, underground || nearMouth ? 'all' : 'mouths', p);
   // (Deep in, only the caves you could see into from where you are: see
   // CaveSystem.visibleChunks. Looked at again a few times a second.)
-  if (!surface) {
+  // (Just inside a mouth too: what's beyond it you see down the tunnels from where you
+  // stand, not through the rock. Standing out in the open air, it can't tell: all of them.)
+  if (underground) {
     const now = performance.now();
     if (now >= caveSight.next) (caveSight.next = now + 150), chunks.setCaveSet(generator.caves.visibleChunks(p));
   } else chunks.setCaveSet(null);
@@ -2552,6 +2554,8 @@ function updateVisibility() {
   caveFocus.atMouth = mouths.some((e) => Math.hypot(e.mouth.x - p.x, e.mouth.y - p.y, e.mouth.z - p.z) < 14);
   chunks.underground = underground && !nearMouth; // (the surface not loaded further while you're down there: see ChunkManager)
   caveFocus.x = p.x;
+  caveFocus.y = p.y;
+  caveFocus.fogFar = scene.fog?.far ?? Infinity; // (what's all out in the haze isn't drawn: see CaveLayer)
   caveFocus.z = p.z;
 
   // Underground, a short dark haze replaces the sky: caves fade into darkness
@@ -3693,6 +3697,8 @@ function tick(now) {
   }
   flashFloods.update(dt, { eye: camera.position, arid: aridHere.v, storm: weather.storm, rain: localRain, height: (x, z) => { const h = chunks.groundHeightAt(x, z); return Number.isFinite(h) ? h : generator.getHeight(x, z); }, sound, flash: (t) => game.hotbar?.flash(t), sheltered });
   lavaBubbles.update(dt, sheltered ? camera.position : null, caveGlowLights, sound, (x, z) => panTowards(camera, x, z));
+  // (The ore and the rest on the cave floors: only what could be made out from here drawn. See GroundItems.packCave.)
+  if (sheltered) game.items.packCave(camera.position.x, camera.position.y, camera.position.z, 70, scene.fog?.far ?? 400);
   updateCaveLife(now / 1000, sheltered ? camera.position : null, (x, y, z) => generator.caves.clearLine(camera.position.x, camera.position.y, camera.position.z, x, y, z));
   // The spiders in the dark, round you when you're down in the caves.
   // The landmarks near you (found, the first time you come to one), and the old mines' timbers.

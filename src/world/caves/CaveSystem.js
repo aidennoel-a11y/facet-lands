@@ -103,6 +103,8 @@ function toGeometry(part) {
   g.setAttribute('skyLight', new BufferAttribute(part.skyLight, 1));
   if (part.glow) g.setAttribute('glow', new BufferAttribute(part.glow, 3));
   g.computeBoundingSphere();
+  // (Its four quarters: see caveMesher.sectioned, and CaveLayer, which draws each by how far off it is.)
+  if (part.sections) g.userData.sections = { starts: part.sections, bounds: part.bounds };
   return g;
 }
 
@@ -326,10 +328,11 @@ export class CaveSystem {
     for (const [key, entry] of this.cache) {
       if (this.cache.size <= MAX_CACHED) break;
       if (entry.users > 0) continue;
-      entry.rock?.dispose();
-      entry.rockFar?.dispose();
-      entry.deco?.dispose();
-      entry.plants?.dispose();
+      // (And their quarters, drawn in their place: see CaveLayer.quarters.)
+      for (const g of [entry.rock, entry.rockFar, entry.deco, entry.plants]) {
+        for (const q of g?.userData.quarters ?? []) q?.dispose();
+        g?.dispose();
+      }
       entry.water?.dispose();
       entry.lava?.dispose();
       this.cache.delete(key);
