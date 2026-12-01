@@ -44,7 +44,7 @@ export class BiomeMap {
     this.wrecks = wrecks; // ((x, z, r) => the shipwrecks to mark, round there: testing)
     this.landmarks = landmarks; // ((x, z, r) => the landmarks to mark: { x, z, name, found })
     this.more = more; // (() => whether the ruins aren't all worked out yet: drawn again in a moment)
-    this.keep = keep; // (() => { x, z, r } where the Lost Keep is marked, or null)
+    this.keep = keep; // (() => { x, z, r } where the Royal Keep is marked, or null)
     this.fog = fog; // (() => { explored, size } in survival, or null: see mapFog)
     this.ruins = ruins; // ((x, z, r) => the ruins to mark, round there)
     this.task = task;
@@ -75,7 +75,7 @@ export class BiomeMap {
       Object.assign(this.show, JSON.parse(localStorage.getItem('facet-lands:mapShow') ?? '{}'));
     } catch {}
     const shows = this.root.querySelector('.shows');
-    for (const [key, name] of [['ruins', 'Ruins'], ['keep', 'Lost Keep'], ['landmarks', 'Landmarks'], ['wrecks', 'Wrecks']]) {
+    for (const [key, name] of [['ruins', 'Ruins'], ['keep', 'Royal Keep'], ['landmarks', 'Landmarks'], ['wrecks', 'Wrecks']]) {
       const l = document.createElement('label');
       l.innerHTML = `<input type="checkbox"${this.show[key] ? ' checked' : ''}> ${name}`;
       l.querySelector('input').addEventListener('change', (e) => {
@@ -353,7 +353,7 @@ export class BiomeMap {
       ctx.fill();
       ctx.stroke();
       ctx.font = 'bold 11px system-ui';
-      ctx.fillText('The Lost Keep', kx + 9, ky + 4);
+      ctx.fillText('The Royal Keep', kx + 9, ky + 4);
     }
     for (const r of found) {
       if (r.keep) continue;

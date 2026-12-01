@@ -106,7 +106,7 @@ const KINDS = {
   bedroll: { make: bedrollModel, box: [0.5, 1.0], tall: 0.2, bed: true, tilt: true },
   strawBed: { make: strawBedModel, box: [0.55, 1.0], tall: 0.3, bed: true, tilt: true },
   fancyBed: { make: fancyBedModel, box: [0.8, 1.15], tall: 0.8, bed: true },
-  // (The Lost Keep's altar: not built, found. See Game.#offer.)
+  // (The Royal Keep's altar: not built, found. See Game.#offer.)
   keepAltar: { make: altarModel, box: [1.0, 0.7], tall: 1.1 },
   // (A mural in a ruin, of a great beast and where it roams: not built, found. See Game.#readMural.)
   mural: { make: muralModel, box: [0.95, 0.25], tall: 2.3 },

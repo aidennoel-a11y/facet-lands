@@ -59,7 +59,7 @@ export const ACHIEVEMENTS = [
   { id: 'lm_hotPools', name: 'The Hot Pools', what: 'Find the steaming pools on white terraces' },
   { id: 'lm_greatSinkhole', name: 'The Great Sinkhole', what: 'Find where the ground fell away' },
   { id: 'landmarks', name: 'Wayfarer', what: 'Find all nine kinds of landmark' },
-  { id: 'keep', name: 'The end of the long road', what: 'Set every trophy in the altar of the Lost Keep' },
+  { id: 'keep', name: 'The end of the long road', what: 'Set every trophy in the altar of the Royal Keep' },
 ];
 
 export class Progress {

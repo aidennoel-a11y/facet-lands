@@ -274,6 +274,9 @@ export const BOSSES = {
   shadow: { kind: 'tiger', name: 'The Striped Shadow', title: 'the dark hunter of the jungle', biomes: ['jungle'], scale: 1.45, coat: [0.55, 0.42, 0.48], eyes: 0x50ff90, cry: 'jaguar', moves: ['prowl', 'pounce', 'maul'], tough: 5, bite: 44, every: 2.1, prime: 'tigerPelt', haul: { rawMeat: 12, fur: 5 } },
   rattler: { kind: 'snake', name: 'The Old Rattler', title: 'the red serpent of the badlands', biomes: ['desert', 'badlands'], scale: 4.6, coat: [1.15, 0.62, 0.42], eyes: 0xffe840, cry: 'bossSnake', moves: ['spit', 'strike', 'whip'], tough: 18, bite: 30, prime: 'venomSac', primeCount: 3, haul: { rawMeat: 4 } },
   ironhide: { kind: 'boar', name: 'Ironhide', title: 'the iron boar of the fire country', biomes: ['volcanic'], scale: 1.75, coat: [0.5, 0.56, 0.74], eyes: 0xff3010, cry: 'bossBoar', moves: ['stampede', 'uproot'], armour: true, chain: 1, run: 1.7, tough: 5, hit: 45, prime: 'boarTusk', haul: { rawMeat: 14, hide: 4 } },
+  // The Royal Keep's own wardens (no lair out in the wild: see #keepGarrison).
+  warden: { kind: 'grizzly', name: 'The Warden', title: 'the black beast at the royal gate', keep: true, scale: 2.0, coat: [0.32, 0.28, 0.3], eyes: 0xff2010, cry: 'bossBear', moves: ['roar', 'slam', 'maul'], combo: true, tough: 7, bite: 48, every: 2.2, prime: 'steelBar', primeCount: 3, haul: { rawMeat: 16, fur: 6 } },
+  blackHound: { kind: 'wolf', name: 'The Black Hound', title: 'the hunter of the royal town', keep: true, scale: 1.7, coat: [0.3, 0.28, 0.32], eyes: 0xff4020, cry: 'bossWolf', moves: ['dash', 'pounce', 'maul'], swipes: 2, summon: { kind: 'wolf', n: 3, at: [0.6, 0.3], say: 'The Black Hound bays, and the hounds of the town answer' }, tough: 6, bite: 34, every: 1.8, pack: 4, prime: 'goldBar', primeCount: 3, haul: { rawMeat: 6, fur: 4 } },
   caveBear: { kind: 'grizzly', name: 'The Cave Bear', title: 'the old dark under the mountain', cave: true, scale: 1.9, coat: [0.4, 0.4, 0.5], eyes: 0xd0b0ff, cry: 'bossBear', moves: ['slam', 'rockfall', 'maul'], tough: 6, bite: 45, every: 2.4, prime: 'caveBearPelt', haul: { rawMeat: 15, fur: 6 } },
 };
 /**
@@ -3040,6 +3043,65 @@ export class Wildlife {
         const a = this.#spawnBoss(lair, ctx);
         if (a) this.bossLive.set(lair.key, a);
       }
+    }
+    this.#keepGarrison(ctx);
+  }
+
+  /**
+   * The Royal Keep's keepers: in its town, until the altar's every socket
+   * is filled, the Warden at the castle gate and the Black Hound and its
+   * pack in the streets (great beasts both, that rise again as the others
+   * do), and beasts gone savage, black-coated and red-eyed: packs of hounds
+   * at their dens in the streets, bears in the ruined houses. Come inside
+   * the town wall and they come for you.
+   */
+  #keepGarrison(ctx) {
+    const k = ctx.keep?.();
+    if (!k || ctx.keepWon) return;
+    const c = ctx.camera.position, d = Math.hypot(k.x - c.x, k.z - c.z);
+    if (d > 420) return;
+    const ca = Math.cos(k.rot), sa = Math.sin(k.rot);
+    const at = (u, v) => ({ x: k.x + ca * u + sa * v, z: k.z - sa * u + ca * v }); // (the Keep's own frame: see RuinLayer)
+    // The two wardens.
+    for (const [id, u, v] of [['warden', -30, 0], ['blackHound', 38, -30]]) {
+      const key = `keep:${id}`;
+      if (this.bossLive.has(key)) continue;
+      const died = this.bossDeaths[key];
+      if (died !== undefined && (ctx.worldDay ?? 0) - died < BOSS_RESPAWN_DAYS) continue;
+      const p = at(u, v);
+      const a = this.#spawnBoss({ key, boss: id, x: p.x, z: p.z }, ctx);
+      if (a) this.bossLive.set(key, a);
+    }
+    // The rest: raised once as you come near, again a day after they're all down.
+    const g = (this.garrison ??= { list: [], cleared: -Infinity });
+    g.list = g.list.filter((a) => !a.gone && a.alive && this.animals.includes(a));
+    if (!g.list.length && !g.raised && (ctx.worldDay ?? 0) - g.cleared > 1) {
+      g.raised = true;
+      const savage = (a) => {
+        a.coat = new Color().setRGB(0.36, 0.32, 0.34);
+        a.scale *= 1.25;
+        a.health = (a.health ?? 100) * 1.8;
+        a.maxHealth = a.health;
+        a.aggressive = true;
+        a.keeper = true;
+        g.list.push(a);
+      };
+      for (const [u, v] of [[-50, -28], [20, 48], [48, 20]]) {
+        const p = at(u, v), herd = this.#spawnHerd('wolf', { x: p.x, z: p.z, y: ctx.ground(p.x, p.z) }, 3 + Math.floor(rnd(0, 2)));
+        if (!herd) continue;
+        herd.den = { x: p.x, z: p.z };
+        herd.keepers = true;
+        herd.members.forEach(savage);
+      }
+      for (const [u, v] of [[-40, 40], [0, -46], [44, -8]]) {
+        const p = at(u, v), a = this.#spawnWalker(rnd(0, 1) < 0.5 ? 'grizzly' : 'blackBear', p.x, p.z, null);
+        if (a) (a.home = { x: p.x, z: p.z }), savage(a);
+      }
+    }
+    if (g.raised && !g.list.length) (g.raised = false), (g.cleared = ctx.worldDay ?? 0), this.onKeepCleared?.();
+    // Inside the town wall: they come for you.
+    if (d < 70) for (const a of [...g.list, ...[...this.bossLive.values()].filter((b) => b.boss?.keep)]) {
+      if (!a.hunting && Math.hypot(a.x - c.x, a.z - c.z) < 55) this.#enrage(a), (a.hunting = true), (a.notice = 9);
     }
   }
 

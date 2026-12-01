@@ -160,8 +160,8 @@ export class Hud {
       </section>
       <div class="ghost-bar" hidden>A ghost: unseen, untouching. <b>Tab</b> follow a friend · <b>Enter</b> done watching</div>
       <section class="death won" hidden>
-        <h2>The heart of the Lost Keep</h2>
-        <p>Every great beast brought down, their trophies set in the altar at the top of the Lost Keep: you have reached the end of the long road.</p>
+        <h2>The heart of the Royal Keep</h2>
+        <p>Every great beast brought down, their trophies set in the altar at the top of the Royal Keep: you have reached the end of the long road.</p>
         <p class="won-days"></p>
         <button type="button" class="won-on">Go on exploring</button>
       </section>`;
@@ -676,7 +676,7 @@ export class Hud {
     this.el('.death').hidden = false;
   }
 
-  /** The end of the long road: the Lost Keep's heart reached. */
+  /** The end of the long road: the Royal Keep's heart reached. */
   won({ days, bosses }) {
     this.el('.won-days').textContent = `${days} ${days === 1 ? 'day' : 'days'} in the wild, ${bosses} great ${bosses === 1 ? 'beast' : 'beasts'} brought down.`;
     this.el('.won').hidden = false;

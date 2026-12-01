@@ -846,7 +846,7 @@ chunks.addLayer(ruins);
 // (No trees growing up through them: each stands in its own clearing.)
 const LANDMARK_CLEAR = { elderTree: 26, stoneArch: 34, crystalLake: 40, standingStones: 16, sunkenForest: 46, petrifiedLog: 20, boneField: 18, hotPools: 22, greatSinkhole: 60, glacier: 95 };
 trees.keepOut = (x0, z0, x1, z1) => [
-  ...ruins.sitesNear((x0 + x1) / 2, (z0 + z1) / 2, Math.hypot(x1 - x0, z1 - z0) / 2 + 30, generator).map((s) => [s.x, s.z, s.size + 3]),
+  ...ruins.sitesNear((x0 + x1) / 2, (z0 + z1) / 2, Math.hypot(x1 - x0, z1 - z0) / 2 + 80, generator).map((s) => [s.x, s.z, s.keep ? 72 : s.size + 3]), // (the Royal Keep's town round it too)
   // (And none along a tornado's track, till the woods grow back over it: see wreck.)
   ...stormTrack(x0, z0, x1, z1),
   // (Nor in a landmark's hollow or about it: each stands in its own clearing.)
@@ -1937,6 +1937,8 @@ game.landHeightAt = (x, z) => chunks.groundHeightAt(x, z); // (for the view from
 game.snowDepthAt = (x, z) => snowBlanket.depthAt(x, z); // (for skis: see Game)
 wildlife.onBoss = (type, a, text) => game.bossEvent(type, a, text);
 wildlife.onTerritory = (l) => game.enterTerritory(l);
+wildlife.onKeepCleared = () => game.hotbar?.flash('The royal town falls quiet: its keepers are down, for now');
+const keepOf = () => ruins.keep(generator); // (where the Royal Keep stands: its keepers see to it, see Wildlife.#keepGarrison)
 game.onSnow = () => controls.mode === 'walk' && !sheltered && stepSurface(camera.position.x, camera.position.z) === 'snow'; // (where there's snow to pack a pot with) // (a stone road laid: the grass gone under it)
 // (The sea's and the lakes' waves under a boat: see WaterLayer.waveAt.)
 game.waveAt = (x, z) => water.waveAt(x, z, WORLD.seaLevel - chunks.groundHeightAt(x, z), generator.getOceanness(x, z)); // (trees carried round in a tornado: see Felling.liftUp)
@@ -2129,7 +2131,7 @@ const bigMap = new BiomeMap({
     return { x: camera.position.x, z: camera.position.z, heading: Math.atan2(dir.x, -dir.z) };
   },
   fog: () => (game.mode === 'survival' ? { explored: game.explored, size: WORLD.chunkSize } : null),
-  // (The Lost Keep: where the old maps put it, or, testing, where it is.)
+  // (The Royal Keep: where the old maps put it, or, testing, where it is.)
   keep: () => (game.mode === 'testing' ? { ...ruins.keep(generator), r: 0 } : game.keep?.mark ?? null),
   // (Testing: the ruins marked on it too.)
   // (A few new places worked out each time it's drawn: it fills in over a moment, never freezing. In survival, only those you've been to.)
@@ -3326,7 +3328,7 @@ const LOAD_LINES = [
   'Lighting the volcanoes. Carefully…',
   'Tip: a cave is a fine roof on a rainy night.',
   'Tip: cooked meat is much kinder to your stomach.',
-  'Tip: the Lost Keep wants a relic from every boss.',
+  'Tip: the Royal Keep wants a relic from every boss.',
   'Tip: rabbits are fast, but they do run in circles.',
   'Tip: a sickle cuts grass. A tornado does too, but less politely.',
   'Tip: follow the river and you’ll find the sea.',
@@ -3759,7 +3761,7 @@ function tick(now) {
     waterAt: (x, z) => waterAt(x, z),
     splash: (x, y, z, size = 1) => traces.splash(x, y, z, 6, 1.2 * size, 0.6 * size),
     bleed,
-    fires: game.fearLights(), wildfires: tornadoes.now?.strength > 0 ? [...fires.zones(), { x: tornadoes.now.x, z: tornadoes.now.z, r: tornadoes.now.r * 6 + 150 }] : fires.zones(), caches: () => game.caches(), raid: (c) => game.raid(c), forceDoor: (x, z, kind) => game.forceDoor(x, z, kind), worldDay: dayNight.day + dayNight.hour / 24,
+    fires: game.fearLights(), wildfires: tornadoes.now?.strength > 0 ? [...fires.zones(), { x: tornadoes.now.x, z: tornadoes.now.z, r: tornadoes.now.r * 6 + 150 }] : fires.zones(), caches: () => game.caches(), raid: (c) => game.raid(c), forceDoor: (x, z, kind) => game.forceDoor(x, z, kind), worldDay: dayNight.day + dayNight.hour / 24, keep: keepOf, keepWon: !!game.keep?.won || game.mode === 'creative',
     autumn: seasonUniforms.uAutumn.value,
     step: (a, x, z, running) => {
       const [shape, size] = ANIMAL_PRINTS[a.kind] ?? [PRINT.hoof, 0.12];

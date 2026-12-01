@@ -73,7 +73,7 @@ export const RUIN_KINDS = ['stronghold', 'watchtower', 'gatehouse', 'temple', 'h
 const RUIN_SIZE = [18, 9, 13, 12, 16, 10, 24, 18, 9, 20, 34];
 
 /**
- * The Lost Keep: one in each world, very far out (15 to 20 km from its
+ * The Royal Keep: one in each world, very far out (15 to 20 km from its
  * middle, where you start), on open, dry, fairly level ground (the first of
  * a ring of places round that the land will take). A great castle, its
  * walls whole and too high to climb; in the middle, the great keep, a stair
@@ -642,7 +642,7 @@ function buildRuin(site, generator, x0, z0, parts, solids, onChest, gateParts = 
       break;
     }
     case 10: {
-      // The Lost Keep: a curtain wall, whole and high, round a great court;
+      // The Royal Keep: a curtain wall, whole and high, round a great court;
       // towers at its corners and either side of its gate; the great keep
       // tower in the middle, a stair winding up round it to its top, and the
       // altar up there.
@@ -705,6 +705,77 @@ function buildRuin(site, generator, x0, z0, parts, solids, onChest, gateParts = 
       // Up on the top: the altar, wanting the trophies of the great beasts (see Game.#offer).
       chest(1.5, 0, keepTop, 'altar', false, { altar: true, rot: rot });
       chest(S - 3, S - 3, ground(S - 3, S - 3), 'court', true);
+
+      // The royal town round the castle: an outer wall (lower, breached in
+      // one place), its own gate on the road in, between towers; streets of
+      // cottages, some still roofed; a market square by a well. (Its
+      // keepers, beasts and worse: see Wildlife.#keepGarrison.)
+      {
+        const T = 66, TW = 4.8, pts = [];
+        for (let k = 0; k < 8; k++) {
+          const a = ((k + 0.5) / 8) * Math.PI * 2;
+          pts.push([Math.cos(a) * T, Math.sin(a) * T]);
+        }
+        for (let k = 0; k < 8; k++) {
+          const [u1, v1] = pts[k], [u2, v2] = pts[(k + 1) % 8], p0 = rand() * 10;
+          const breach = k === 6;
+          const h = (t) => (breach && t > 0.35 && t < 0.5 ? 0.5 : TW - 0.6 * Math.max(0, Math.sin(t * 13 + p0)));
+          wallRun(u1, v1, u2, v2, 1.2, h, { mossy: 0.3, gaps: k === 3 ? [[0.44, 0.56, 0, TW + 1]] : [] });
+          if (k % 2 === 0) tower(u1 - 2.5, v1 - 2.5, 5, 8 + rand() * 1.5, false);
+        }
+        // (The town gate: towers either side, the road through.)
+        const gu = -T * Math.cos(Math.PI / 8);
+        tower(gu - 2.5, 3.3, 5, 9.5, false);
+        tower(gu - 2.5, -8.3, 5, 9.5, false);
+        arch(gu, 0, ground(gu, 0) + 3.6, 2.9);
+        cobbles(gu - 6, -S - 26, -1.8, 1.8, 0.3);
+        cobbles(-S - 4, S + 4, S + 3, S + 6, 0.45); // (a lane round behind the castle)
+        // The market square, by the road: a well, and stalls.
+        const mu = -44, mv = 12;
+        cobbles(mu - 8, mu + 8, mv - 7, mv + 7, 0.25);
+        for (let k = 0; k < 10; k++) {
+          const a = (k / 10) * Math.PI * 2, u = mu + Math.cos(a) * 1.15, v = mv + Math.sin(a) * 1.15;
+          block(u, v, ground(u, v) + 0.3, 0.7, 1.0, 0.45, stone(), [0, -a + Math.PI / 2, 0]);
+        }
+        solid(mu, mv, 1.4, 1.4, ground(mu, mv) - 0.2, ground(mu, mv) + 0.8);
+        block(mu, mv, ground(mu, mv) + 0.79, 1.7, 0.02, 1.7, 0x1c2a30);
+        for (const [su, sv] of [[mu - 5, mv - 4.5], [mu + 5, mv - 4.5], [mu - 5, mv + 4.5], [mu + 5, mv + 4.5]]) {
+          const g0 = ground(su, sv);
+          for (const [du, dv] of [[-1.1, -0.7], [1.1, -0.7], [-1.1, 0.7], [1.1, 0.7]]) block(su + du, sv + dv, g0 + 1.0, 0.16, 2.0, 0.16, 0x6a4c34);
+          block(su, sv, g0 + 0.85, 2.4, 0.12, 1.5, 0x7a5a3c); // (its counter)
+          block(su, sv, g0 + 2.05, 2.7, 0.08, 1.9, [0x9a3a2a, 0x3a5a7a, 0xb88a3a][Math.floor(rand() * 3)], [0.12, 0, 0]); // (its awning)
+          solid(su, sv, 1.2, 0.75, g0, g0 + 1.0);
+        }
+        chest(mu + 5, mv + 4.5, ground(mu + 5, mv + 4.5) + 0.9, 'market', false, { keep: true });
+        // Its cottages, in streets: some still roofed, some fallen in.
+        let n = 0;
+        for (let gu2 = -58; gu2 <= 58; gu2 += 11) {
+          for (let gv = -58; gv <= 58; gv += 10) {
+            const u = gu2 + (rand() - 0.5) * 2.4, v = gv + (rand() - 0.5) * 2.4, r = Math.hypot(u, v);
+            if (r < 36 || r > 55) continue; // (clear of the castle's moat of open ground, and the town wall)
+            if (u < -20 && Math.abs(v) < 6) continue; // (the road)
+            if (u > mu - 11 && u < mu + 11 && v > mv - 10 && v < mv + 10) continue; // (the square)
+            if (rand() < 0.18) continue;
+            const a = 4.6 + rand() * 2.4, b = 4 + rand() * 1.4, u0 = u - a / 2, v0 = v - b / 2;
+            const roofed = rand() < 0.55, H = roofed ? 2.7 : 0;
+            const doorSide = v > 0 ? 0 : 2; // (its door to the street on the castle's side)
+            wallLoop([[u0, v0], [u0 + a, v0], [u0 + a, v0 + b], [u0, v0 + b]], 0.5, roofed ? () => H : ruined(2 + rand(), 0.72), (k) => (k === doorSide ? { gaps: [[0.38, 0.6, 0, 2.1]], mossy: 0.25 } : k === 1 ? { gaps: [[0.4, 0.6, 1.1, 1.9]], mossy: 0.25 } : { mossy: 0.25 }));
+            if (roofed) {
+              // (A pitched roof along it, of old slate or of thatch.)
+              const g0 = Math.max(ground(u0, v0), ground(u0 + a, v0), ground(u0, v0 + b), ground(u0 + a, v0 + b));
+              const rise = 1.7, half = b / 2 + 0.35, slope = Math.atan2(rise, half), len = Math.hypot(half, rise) + 0.1;
+              const roof = rand() < 0.5 ? 0x5a5258 : 0x8a7044;
+              block(u, v - half / 2, g0 + H + rise / 2, a + 0.6, 0.22, len, roof, [-slope, 0, 0]);
+              block(u, v + half / 2, g0 + H + rise / 2, a + 0.6, 0.22, len, roof, [slope, 0, 0]);
+              // (Its gable ends: stone, stepped up under the ridge.)
+              for (const gu3 of [u0, u0 + a]) for (let k = 0; k < 3; k++) block(gu3, v, g0 + H + 0.3 + k * 0.55, 0.5, 0.55, b * (1 - (k + 0.5) / 3.4), stone());
+            }
+            if (n % 3 === 0) chest(u0 + a - 1, v0 + b - 1, ground(u0 + a - 1, v0 + b - 1), `town${n}`, n % 6 === 0, { keep: true });
+            n++;
+          }
+        }
+        rubble(26, 34, 62);
+      }
 
       // A hall in the court: walls whole, a flat stone roof, a doorway in
       // its side facing the keep (at `doorV`), high windows; gives its floor.
@@ -923,7 +994,7 @@ export function createRuinLayer(config) {
       // here, a long wait; left till the builders have, and tried again.)
       if (budget && s && generator.rivers?.coveredAt && !generator.rivers.coveredAt(s.x, s.z)) return (layer.more = true), null;
       const keep = keepSite(generator, config.seaLevel);
-      // (None crowding the Lost Keep.)
+      // (None crowding the Royal Keep.)
       fits.set(key, s && Math.hypot(s.x - keep.x, s.z - keep.z) > 160 && ruinFits(s, generator, config.seaLevel) ? s : null);
     }
     return fits.get(key);
@@ -950,15 +1021,15 @@ export function createRuinLayer(config) {
     name: 'ruins',
     material,
     onChest: null, // ({ key, x, y, z, rot, best }) => a chest's place, when its ruin's built near you
-    keepOpen: false, // (the Lost Keep's gate: see openKeep)
+    keepOpen: false, // (the Royal Keep's gate: see openKeep)
 
-    /** The Lost Keep's sealed gate opened (or shut again: a new world). */
+    /** The Royal Keep's sealed gate opened (or shut again: a new world). */
     openKeep(open) {
       layer.keepOpen = open;
       for (const g of gates) g.visible = !open;
     },
 
-    /** Where the Lost Keep is. */
+    /** Where the Royal Keep is. */
     keep(generator) {
       return keepSite(generator, config.seaLevel);
     },

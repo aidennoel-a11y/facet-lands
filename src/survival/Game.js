@@ -216,7 +216,7 @@ export class Game {
     this.crownOut = false;
     this.ruinsSeen = new Set(); // (the ruins you've been to)
     this.explored = new Set(); // ("cx,cz": the chunks you've been near, the 5 x 5 round you: all the survival map shows)
-    // The Lost Keep: its gate opened (all the trophies set in its altar), its heart reached, what the old maps have told of it.
+    // The Royal Keep: its gate opened (all the trophies set in its altar), its heart reached, what the old maps have told of it.
     this.keep = { open: false, won: false, clues: 0, mark: null };
     this.territories = [];
     this.guide = { step: 0, ambitions: [] };
@@ -793,11 +793,11 @@ export class Game {
     const done = s.jobs?.some((j) => j.done);
     if (done) return `Take what's ready`;
     switch (s.type) {
-      case 'chest': return s.ruinKey === 'keep:heart' ? 'The heart of the Lost Keep: open it' : 'Open the chest';
+      case 'chest': return s.ruinKey === 'keep:heart' ? 'The heart of the Royal Keep: open it' : 'Open the chest';
       case 'mural': return s.read ? `A mural of ${s.read}` : 'An old mural of a great beast: look closer';
       case 'keepAltar': {
         const n = s.offered.length;
-        return n >= RELICS.length ? 'The altar of the Lost Keep: every trophy set' : `The altar of the Lost Keep: ${n} of ${RELICS.length} trophies set (Q: set those you carry)`;
+        return n >= RELICS.length ? 'The altar of the Royal Keep: every trophy set' : `The altar of the Royal Keep: ${n} of ${RELICS.length} trophies set (Q: set those you carry)`;
       }
       case 'cellar': return 'Open the root cellar';
       case 'shelf': return 'Open the shelves';
@@ -5341,7 +5341,7 @@ export class Game {
     for (const ch of String(c.key)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
     const rand = mulberry32(h >>> 0);
     if (c.altar) {
-      // The Lost Keep's altar (see #offer).
+      // The Royal Keep's altar (see #offer).
       const s = this.structures.build({ type: 'keepAltar', x: c.x, y: c.y, z: c.z, rot: c.rot, tilt: null }, { ruinKey: c.key, offered: [] });
       s.ruinKey = c.key;
       this.dirty = true;
@@ -5411,7 +5411,7 @@ export class Game {
       return;
     }
     if (c.heart) {
-      // The heart of the Lost Keep: the best of everything.
+      // The heart of the Royal Keep: the best of everything.
       const contents = [['goldBar', 6], ['steelBar', 6], ['oldSword', 1], ['crystal', 6], ['forgedPickaxe', 1], ['steelArmour', 1], ['smokedMeat', 6], ['coalTorch', 6]].map(([id, n]) => Inventory.stack(id, n));
       const s = this.structures.build({ type: 'chest', x: c.x, y: c.y, z: c.z, rot: c.rot, tilt: null }, { contents, ruinKey: c.key });
       s.ruinKey = c.key;
@@ -5426,7 +5426,7 @@ export class Game {
     const s = this.structures.build({ type: 'chest', x: c.x, y: c.y, z: c.z, rot: c.rot, tilt: null }, { contents, ruinKey: c.key });
     s.ruinKey = c.key;
     // (In many of the old places, a mural beside it: a great beast, and where it roams. See #readMural.)
-    if (!c.keep && hashOf(c.x * 0.37 + c.z * 0.71) < 0.65) {
+    if (!c.keep && !String(c.key).startsWith('keep') && hashOf(c.x * 0.37 + c.z * 0.71) < 0.65) {
       const side = c.rot + Math.PI / 2, mx = c.x + Math.cos(side) * 2.4, mz = c.z - Math.sin(side) * 2.4;
       const m = this.structures.build({ type: 'mural', x: mx, y: this.groundAt?.(mx, mz) ?? c.y, z: mz, rot: c.rot, tilt: null }, { ruinKey: `mural:${c.key}` });
       m.ruinKey = `mural:${c.key}`;
@@ -5471,7 +5471,7 @@ export class Game {
   }
 
   /**
-   * At the Lost Keep's altar: every trophy you carry that's still wanted is
+   * At the Royal Keep's altar: every trophy you carry that's still wanted is
    * set in its socket. With the last of them, the sealed gate opens.
    */
   #offer(s) {
@@ -5493,12 +5493,12 @@ export class Game {
     this.sound?.call('treefall', 0, 1);
     const bx = Math.cos(s.rot), bz = -Math.sin(s.rot);
     this.ruinChest({ key: 'keep:heart', heart: true, x: s.x + bx * 1.8, y: s.y, z: s.z + bz * 1.8, rot: s.rot });
-    this.hud.toast('The heart of the Lost Keep');
+    this.hud.toast('The heart of the Royal Keep');
     this.#won();
     return this.hotbar?.flash('The stones blaze up one by one, and a chest rises beside the altar');
   }
 
-  // Every trophy set at the top of the Lost Keep: the end of the long road (play goes on).
+  // Every trophy set at the top of the Royal Keep: the end of the long road (play goes on).
   #won() {
     if (this.keep.won) return;
     this.keep.won = true;
@@ -5522,7 +5522,7 @@ export class Game {
     this.cooldown = 0.6;
     this.sound?.call('pickup', 0, 0.4);
     this.dirty = true;
-    // And in its corner, in another hand, where the Lost Keep lies: rough
+    // And in its corner, in another hand, where the Royal Keep lies: rough
     // at first, closer with every old map read.
     const keep = this.keepAt?.();
     let more = '';
@@ -5530,7 +5530,7 @@ export class Game {
       this.keep.clues = (this.keep.clues ?? 0) + 1;
       const r2 = [700, 300, 0][Math.min(2, this.keep.clues - 1)], a2 = hashOf(this.keep.clues) * Math.PI * 2;
       this.keep.mark = { x: keep.x + Math.cos(a2) * r2 * 0.6, z: keep.z + Math.sin(a2) * r2 * 0.6, r: r2 };
-      more = r2 ? ` In its corner, in an older hand, the Lost Keep, somewhere within ${r2} m of a mark` : ' In its corner, the Lost Keep, marked plain';
+      more = r2 ? ` In its corner, in an older hand, the Royal Keep, somewhere within ${r2} m of a mark` : ' In its corner, the Royal Keep, marked plain';
     }
     return this.hotbar?.flash(`The map marks ruins ${d > 1000 ? `${(d / 1000).toFixed(1)} km` : `${Math.round(d / 10) * 10} m`} to the ${way} (on your map).${more}`);
   }

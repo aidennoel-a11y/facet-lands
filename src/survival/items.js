@@ -160,7 +160,7 @@ export const ITEMS = {
   // (Found only in the ruins: a knight's blade, old but keen; and maps that show where other ruins lie.)
   oldSword: { name: "Old knight's sword", tool: true, durability: 300, weight: 1.7, sharp: 3.5, group: 'Tools' },
   oldMap: { name: 'Old map', weight: 0.05, group: 'Tools' },
-  kingsCrown: { name: "The last king's crown", weight: 1.2, group: 'Materials' }, // (from his head, on his throne in the Lost Keep)
+  kingsCrown: { name: "The last king's crown", weight: 1.2, group: 'Materials' }, // (from his head, on his throne in the Royal Keep)
   starBlade: { name: 'Star-metal blade', tool: true, durability: 700, weight: 1.4, sharp: 5, group: 'Tools' }, // (forged of the meteor's metal: keener than any)
   starPickaxe: { name: 'Star-metal pickaxe', tool: true, durability: 800, weight: 1.8, group: 'Tools' },
   fangSword: { name: 'Fang sword', tool: true, durability: 360, weight: 1.6, sharp: 4, group: 'Tools' }, // (Greymane's fang set in its hilt: the keenest blade)
@@ -614,7 +614,7 @@ export const TIERS = [
   { id: 'trophy', name: 'Trophies', tag: 'Bring down one of the great beasts', unlock: 'trophy', ids: ['scarArmour', 'lionArmour', 'tigerArmour', 'crocArmour', 'fangSword', 'antlerBow', 'tuskPickaxe', 'poisonArrow', 'poisonBolt', 'greatSaddle', 'hideRoof', 'paleCloak', 'caveCloak'] },
 ];
 /**
- * The Lost Keep's altar wants one of each great beast's trophy: all of
+ * The Royal Keep's altar wants one of each great beast's trophy: all of
  * them, the Broodmother's heart with the rest (see Game.#offer).
  */
 export const RELICS = ['grizzlyPelt', 'alphaFang', 'paleFur', 'greatAntlers', 'greatHide', 'crocHide', 'lionPelt', 'tigerPelt', 'venomSac', 'boarTusk', 'caveBearPelt', 'broodHeart'];

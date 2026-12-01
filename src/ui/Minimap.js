@@ -156,7 +156,7 @@ export class Minimap {
       let x = (m.x - position.x) / s, z = (m.z - position.z) / s;
       const d = Math.hypot(x, z);
       if (m.kind === 'keep') {
-        // The Lost Keep: a ring where the old maps put it (a mark at the edge, if it's off the map), a gold tower in it.
+        // The Royal Keep: a ring where the old maps put it (a mark at the edge, if it's off the map), a gold tower in it.
         const far = d > edge;
         if (far) (x *= edge / d), (z *= edge / d);
         ctx.save();

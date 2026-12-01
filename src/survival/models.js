@@ -2298,7 +2298,7 @@ export function houseDoorModel(style) {
 }
 
 /**
- * The altar before the Lost Keep's gate: a carved block of stone with
+ * The altar before the Royal Keep's gate: a carved block of stone with
  * twelve sockets round its top, one for each great beast's trophy (see
  * altarStoneModel: what shows in a socket once it's set).
  */
@@ -2750,7 +2750,7 @@ export function hatchLidModel() {
   return b.build();
 }
 
-/** The last king's crown, from the Lost Keep: a band of old gold, its points, a red stone at the front. */
+/** The last king's crown, from the Royal Keep: a band of old gold, its points, a red stone at the front. */
 export function crownModel() {
   const P = new Parts(97);
   P.add(new CylinderGeometry(0.13, 0.12, 0.07, 10, 1, true), 0xd8a838, [0, 0.035, 0]);
