@@ -258,7 +258,10 @@ export class Clouds {
       d.cover += (here.cover - d.cover) * k;
       d.rain += (here.rain - d.rain) * k;
       d.storm += (here.storm - d.storm) * k;
-      d.overcast = Math.min(1, Math.max(0, (d.cover - 0.5) / 0.45));
+      // (Swelling, darkening and sinking into an overcast slowly, over a couple of minutes, as real
+      // cloud thickens: not in the half-minute the weather it carries takes to change.)
+      const overTarget = Math.min(1, Math.max(0, (d.cover - 0.5) / 0.45));
+      d.overcast = d.form === undefined || d.snapForm ? overTarget : d.overcast + Math.sign(overTarget - d.overcast) * Math.min(Math.abs(overTarget - d.overcast), dt / 120);
       // Form or dissolve with the cover, and swell as it thickens.
       // (How many of them the sky's regime allows (see SkyLayers.skyRegime): fewer under a mackerel
       // sky or a sheet of cirrus, few early and late on a fair day; all of them under a grey sky.)

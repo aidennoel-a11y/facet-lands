@@ -146,11 +146,12 @@ function towerGeometry(rand) {
 // Nimbostratus: a broad, flat, lumpy-bottomed slab of grey rain cloud.
 function deckGeometry(rand) {
   const parts = [];
-  for (let j = -2; j <= 2; j++) {
-    for (let i = -2; i <= 2; i++) {
-      const g = puff(150 + rand() * 60, rand, 0.25);
-      g.scale(1, 0.28, 1);
-      g.translate(i * 190 + (rand() - 0.5) * 60, (rand() - 0.5) * 12, j * 190 + (rand() - 0.5) * 60);
+  // (Many soft rounded billows run together, not a few great slabs.)
+  for (let j = -3; j <= 3; j++) {
+    for (let i = -3; i <= 3; i++) {
+      const g = puff(85 + rand() * 35, rand, 0.3, 1);
+      g.scale(1, 0.32, 1);
+      g.translate(i * 135 + (rand() - 0.5) * 50, (rand() - 0.5) * 14, j * 135 + (rand() - 0.5) * 50);
       parts.push(g);
     }
   }
@@ -160,8 +161,8 @@ function deckGeometry(rand) {
 }
 
 // Fading out towards the layer's edge (no fog up there), hazed into the sky's colour with distance.
-function skyMaterial({ opacity = 1, fadeFrom, fadeTo, near = 0 }) {
-  const m = new MeshLambertMaterial({ vertexColors: true, flatShading: true, transparent: true, opacity, depthWrite: opacity >= 0.99, fog: false });
+function skyMaterial({ opacity = 1, fadeFrom, fadeTo, near = 0, flat = true }) {
+  const m = new MeshLambertMaterial({ vertexColors: true, flatShading: flat, transparent: true, opacity, depthWrite: opacity >= 0.99, fog: false });
   m.userData.haze = { value: new Color(0xb8c8dc) };
   m.onBeforeCompile = (shader) => {
     shader.uniforms.uHaze = m.userData.haze;
@@ -179,7 +180,7 @@ function skyMaterial({ opacity = 1, fadeFrom, fadeTo, near = 0 }) {
       .replace('#include <common>', '#include <common>\nvarying float vFade;\nvarying float vHaze;\nuniform vec3 uHaze;')
       .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.rgb = mix(gl_FragColor.rgb, uHaze, 0.55 * vHaze);\ngl_FragColor.a *= vFade;\nif (gl_FragColor.a < 0.01) discard;');
   };
-  m.customProgramCacheKey = () => `skylayer-${opacity}-${fadeFrom}-${fadeTo}-${near}`;
+  m.customProgramCacheKey = () => `skylayer-${opacity}-${fadeFrom}-${fadeTo}-${near}-${flat}`;
   return m;
 }
 
@@ -198,7 +199,7 @@ export class SkyLayers {
     this.layers = {};
     for (const [name, L] of Object.entries(LAYERS)) {
       const shapes = Array.from({ length: L.shapes }, () => L.make(rand));
-      const material = addForming(skyMaterial({ opacity: L.opacity, fadeFrom: L.range * 0.32, fadeTo: L.range * 0.5, near: L.near ?? 0 }));
+      const material = addForming(skyMaterial({ opacity: L.opacity, fadeFrom: L.range * 0.32, fadeTo: L.range * 0.5, near: L.near ?? 0, flat: name !== 'deck' }));
       const meshes = shapes.map((g, k) => {
         const m = new InstancedMesh(g, material, Math.ceil(L.count / shapes.length));
         m.userData.form = formAttribute(g, Math.ceil(L.count / shapes.length)); // (each cloud's formed-ness: see cloudForm)
@@ -256,7 +257,7 @@ export class SkyLayers {
           // (A thunderhead stands where the storm is: upwind, the storm on its way; downwind, the one gone by.)
           const upwind = -((p.x - focus.x) * wind.x + (p.z - focus.z) * wind.z) / wl;
           sky?.weather?.at ? sky.weather.at(upwind / drift, this.weatherAt) : Object.assign(this.weatherAt, { storm });
-          a = smoothstep(0.2, 0.55, this.weatherAt.storm);
+          a = 0.55 * smoothstep(0.2, 0.55, this.weatherAt.storm); // (a few at a time, not a crowd)
         }
         // (Forming and dissolving slowly, in order of rank, as the weather calls for more or fewer.)
         const target = Math.min(1, Math.max(0, (a - d.rank * 0.85) / 0.15));
@@ -350,8 +351,11 @@ export function skyRegime(sky, cover, storm, rain) {
     } else if (next === 'storm') {
       // (A storm: the cumulus heaping up; the anvils' cirrus out ahead of it.)
       out.name = 'storm coming';
+      // (The rest of the sky clearing out of its way: no mackerel sky, no cirrus; only the cumulus
+      // heaping up, and its thunderheads standing on the horizon.)
       out.low = Math.max(out.low, smoothstep(0.2, 0.7, f));
-      out.cirrus = Math.max(out.cirrus, 0.4 * smoothstep(0.1, 0.5, f));
+      out.cirrus *= 1 - smoothstep(0, 0.35, f);
+      out.alto *= 1 - smoothstep(0, 0.35, f);
     } else if (wetter(next) < wetter(kind)) {
       // (Clearing: the deck breaking up first.)
       out.deck *= 1 - smoothstep(0.4, 1, f);
