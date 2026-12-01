@@ -78,7 +78,7 @@ export class Hotbar {
         button.innerHTML = html;
         button.dataset.html = html;
       }
-      button.setAttribute('aria-label', s ? `${i + 1}: ${ITEMS[s.id].name}${s.count > 1 ? ` (${s.count})` : ''}` : `${i + 1}: empty`);
+      button.setAttribute('aria-label', s ? `${i + 1}: ${ITEMS[s.id].name}${s.wrapped ? ', bound grip' : ''}${s.honed > 0 ? ', honed' : ''}${s.count > 1 ? ` (${s.count})` : ''}` : `${i + 1}: empty`);
     });
   }
 
@@ -104,7 +104,7 @@ export class Hotbar {
     this.index = i;
     this.slots.forEach((s, k) => s.setAttribute('aria-pressed', String(k === i)));
     const item = this.selected;
-    if (!quiet) this.flash(item ? ITEMS[item.id].name : 'Empty hand');
+    if (!quiet) this.flash(item ? `${ITEMS[item.id].name}${item.wrapped ? ' (bound grip)' : ''}${item.honed > 0 ? ' (honed)' : ''}` : 'Empty hand');
     this.onSelect?.(item);
   }
 }

@@ -115,6 +115,9 @@ export class Inventory {
   wear(i, amount = 1) {
     const s = this.slots[i];
     if (!s || s.dur === undefined) return false;
+    // (A grip bound in leather: a third of the wear it would have had spared. A honed edge: fine a while.)
+    if (s.wrapped && Math.random() < 1 / 3) amount = 0;
+    if (s.honed > 0) s.honed = Math.max(0, s.honed - 1);
     s.dur -= amount;
     if (s.dur <= 0) {
       this.slots[i] = null;

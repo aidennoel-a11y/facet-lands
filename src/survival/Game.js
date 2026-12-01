@@ -809,7 +809,7 @@ export class Game {
       case 'banner': return 'Change the banner\'s design (hold a paint to colour it)';
       case 'rug': return 'A rug (Shift+Q: take it up)';
       case 'chair': return 'Sit and rest';
-      case 'repairBench': return held && ITEMS[held.id]?.durability ? `Mend the ${ITEMS[held.id].name.toLowerCase()}` : 'The repair bench: Q with a worn tool in hand';
+      case 'repairBench': return held && ITEMS[held.id]?.durability ? (held.dur >= ITEMS[held.id].durability && ITEMS[held.id].tool && !held.wrapped ? `Bind the ${ITEMS[held.id].name.toLowerCase()}'s grip in leather` : `Mend the ${ITEMS[held.id].name.toLowerCase()}`) : 'The repair bench: Q with a worn tool in hand';
       case 'waterMill':
       case 'windmill': {
         const need = this.structures.siteNeeds(s);
@@ -861,7 +861,7 @@ export class Game {
       case 'rope': return 'Climb the rope';
       case 'ladder': return 'Climb the ladder (Shift+Q: take it down)';
       case 'anvil': return 'Forge at the anvil';
-      case 'grindstone': return 'Click it with a worn blade to grind it keen';
+      case 'grindstone': return 'Click it with a worn blade to grind it keen, or a keen one to hone it finer';
       case 'tanningRack': return s.jobs.length ? `Tanning: ${Math.round(100 - (s.jobs[0].left / s.jobs[0].total) * 100)}%` : 'Stretch a raw hide or fur on it (click with it)';
       case 'bed':
       case 'bedroll':
@@ -1551,7 +1551,17 @@ export class Game {
   #repair() {
     const i = this.hotbar.index, s = this.inventory.slots[i], item = s && ITEMS[s.id];
     if (!item?.durability) return this.hotbar?.flash('Hold a worn tool, weapon or armour and Q at the bench to mend it');
-    if (s.dur >= item.durability) return this.hotbar?.flash('It needs no mending');
+    // (A tool or weapon as good as new, and leather to hand: its grip bound in leather, and it lasts half as long again.)
+    if (s.dur >= item.durability) {
+      if (s.wrapped || !item.tool) return this.hotbar?.flash(s.wrapped ? 'It needs no mending, and its grip is bound already' : 'It needs no mending');
+      if (!this.inventory.count('deerSkin')) return this.hotbar?.flash('It needs no mending. With leather (tanned hide) you could bind its grip: it would last half as long again');
+      this.inventory.remove('deerSkin', 1);
+      s.wrapped = true;
+      this.inventory.changed();
+      this.sound?.call('rustle', 0, 0.5);
+      this.skill?.('crafting', 2);
+      return this.hotbar?.flash(`${item.name}: its grip bound in leather. It will last half as long again`);
+    }
     const r = RECIPES.find((x) => x.id === s.id);
     const worn = 1 - s.dur / item.durability;
     const cost = Object.entries(r?.needs ?? { stick: 1 }).map(([k, n]) => [k, Math.max(1, Math.round(n * 0.45 * worn * (1 - 0.05 * this.skillLevel('crafting'))))]);
@@ -1688,7 +1698,7 @@ export class Game {
       if (plotAt?.type === 'plot') return this.hotbar?.flash(this.#structureText(plotAt));
       return this.#dig(i);
     }
-    if (AXES[s.id]) return this.#axe(i, origin, direction, AXES[s.id] * (1 + 0.06 * this.skillLevel('woodcutting')));
+    if (AXES[s.id]) return this.#axe(i, origin, direction, AXES[s.id] * (1 + 0.06 * this.skillLevel('woodcutting')) * (s.honed > 0 ? 1.33 : 1));
     if (PICKS[s.id]) return this.#mine(i, origin, direction, PICKS[s.id] * (1 + 0.06 * this.skillLevel('mining')));
     if (SPEARS.has(s.id)) return this.#stab(i, origin, direction);
     if (SWORDS.has(s.id)) return this.#stab(i, origin, direction, true);
@@ -2053,8 +2063,11 @@ export class Game {
       return say(`Tin and copper in the furnace: two bronze bars soon${at.lit ? '' : ' (light it)'}`);
     }
     if (at.type === 'furnace' && s.id === 'iron') {
+      // (A wood fire's not hot enough for iron: it wants charcoal, charred from sticks in this same furnace.)
+      if (!this.inventory.count('charcoal')) return say('Iron wants charcoal to smelt it, a wood fire\'s not hot enough: char sticks in the furnace first');
       if (!this.structures.work(at, { id: 'iron', count: 1 }, Inventory.stack('ironBar', 1), TIMES.smelt)) return say('The furnace is full');
       take();
+      this.inventory.remove('charcoal', 1);
       this.cooldown = 0.3;
       return say(at.lit ? 'Iron ore in the furnace: it will be a bar in half a minute' : 'Iron ore in the furnace: light it');
     }
@@ -2087,10 +2100,13 @@ export class Game {
     if (at.type === 'furnace' && s.id === 'ironBar') return say('Steel is made from the dark ore high in the mountains, smelted with coal from up there');
     // Steel: the mountains' dark ore, smelted with their coal.
     if (at.type === 'furnace' && s.id === 'mountainOre') {
-      if (!this.inventory.count('coal')) return say('Mountain ore wants coal with it to make steel: look for black seams in the rock up high');
+      // (Coal from up high, or, if you've none, twice as much charcoal: a lot of wood burnt.)
+      const coal = this.inventory.count('coal') > 0, char = this.inventory.count('charcoal') >= 2;
+      if (!coal && !char) return say('Mountain ore wants coal with it to make steel (black seams in the rock up high), or two charcoal');
       if (!this.structures.work(at, { id: 'mountainOre', count: 1 }, Inventory.stack('steelBar', 1), TIMES.steel)) return say('The furnace is full');
       take();
-      this.inventory.remove('coal', 1);
+      if (coal) this.inventory.remove('coal', 1);
+      else this.inventory.remove('charcoal', 2);
       this.cooldown = 0.3;
       return say(at.lit ? 'Mountain ore and coal in the furnace: steel in under a minute' : 'Mountain ore and coal in the furnace: light it');
     }
@@ -2177,8 +2193,18 @@ export class Game {
   // times at most: after that it's worn too thin.
   #grind(i, s) {
     const item = ITEMS[s.id];
+    // (Keen already: honed finer still on the stone, an edge that bites deeper a good while: see honed.)
+    if (item.durability && s.dur >= item.durability) {
+      if ((s.honed ?? 0) > 10) return this.hotbar?.flash('It is honed fine already');
+      s.honed = 40;
+      this.inventory.changed();
+      this.#animate('use', 0.5);
+      this.cooldown = 0.8;
+      this.sound?.call('grind', 0, 0.7);
+      return this.hotbar?.flash(`${item.name} honed: it bites a third deeper for the next forty blows`);
+    }
     if ((s.ground ?? 0) >= GRINDS) return this.hotbar?.flash(`${item.name}: ground down too thin to grind again`);
-    if (!item.durability || s.dur >= item.durability) return this.hotbar?.flash('It is keen already');
+    if (!item.durability) return this.hotbar?.flash('It is keen already');
     s.dur = item.durability;
     s.ground = (s.ground ?? 0) + 1;
     this.inventory.changed();
@@ -2873,7 +2899,7 @@ export class Game {
 
   #strike(i, hit, from = this.camera.position) {
     const a = hit.animal;
-    const sharp = ITEMS[this.inventory.slots[i]?.id]?.sharp ?? 1;
+    const sharp = (ITEMS[this.inventory.slots[i]?.id]?.sharp ?? 1) * (this.inventory.slots[i]?.honed > 0 ? 1.33 : 1);
     if (hit.spider) {
       this.inventory.wear(i, 1);
       return this.#hitSpider(hit, sharp, from);
