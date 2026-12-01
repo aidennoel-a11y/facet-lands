@@ -22,7 +22,7 @@ the items marked **New** are new suggestions.
 4. **Reach out**: explore further for better resources (mountain ore,
    gold on mesas, deep caves), landmarks, ruins and wrecks.
 5. **Face the great beasts**: their trophies open the last tier and the
-   Lost Keep's altar.
+   Royal Keep's altar.
 6. **Live long**: permadeath. The score is the days of this life.
 
 ## Every way to play now
@@ -39,7 +39,7 @@ the items marked **New** are new suggestions.
 | Fishing | Rods, fish traps, ice and sea; pearls and wrecks under water |
 | Riding and getting around | Tamed horses, rafts and boats, glider, skis, zip lines, mine carts |
 | Exploring | Dozens of biomes, landmarks, caves (four kinds, deep halls and rivers), ruins, wrecks, the map that fills in, lookouts |
-| Great beasts | A boss for most biomes, plus the cave bear and the brood mother; trophies; the Lost Keep's altar and heart |
+| Great beasts | A boss for most biomes, plus the cave bear and the brood mother; trophies; the Royal Keep's altar and heart |
 | Weather and seasons | Fronts, storms, tornadoes, dust storms, wildfires, floods, eruptions, avalanches, winter snow |
 | Getting better | Seven skills to level 10; achievements |
 | Together | Online worlds, shared map, chat, everyone on the map |
@@ -107,3 +107,25 @@ the items marked **New** are new suggestions.
 
 Ahead of all of these: the frame rate on an ordinary laptop (see the Steam
 notes in [IDEAS.md](IDEAS.md)). Everything above matters less if the game stutters.
+
+## Done (Dec 2026)
+
+The goal now: survive a harsh land, bring down the great beasts, and take
+the Royal Keep.
+
+- **The first week**: the next of eleven first steps shown at the top of
+  the screen; three ambitions for each life, with rewards (listed under K);
+  the morning card says what to do today (`src/survival/Guide.js`).
+- **The pressure curve**: hunger, thirst, harm and the beasts' boldness
+  start gentle and rise over the first weeks to a little harder than
+  before (`pressure` in `src/settings.js`).
+- **Raids**: from about the fourth night, hunters may come for your food
+  stores, finding a way round and forcing doors.
+- **Hunting the great beasts**: murals in ruins mark a beast's ground on
+  the map; bone heaps ring each lair, with word when you walk into one.
+- **Black powder**: sulphur, saltpetre and charcoal into powder charges,
+  thrown with a fuse.
+- **Processes that build on each other**: iron wants charcoal; steel takes
+  coal or charcoal; leather binds a tool's grip; the grindstone hones.
+- **The Royal Keep**: a walled royal town round the castle, held by the
+  Warden, the Black Hound and savage beasts until the altar is filled.
