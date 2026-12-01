@@ -1,4 +1,4 @@
-import { difficulty } from '../settings.js';
+import { difficulty, pressure } from '../settings.js';
 import { mulberry32 } from '../noise/random.js';
 import { keyOf } from '../keys.js';
 import { BoxGeometry, BufferGeometry, CylinderGeometry, Float32BufferAttribute, Group, InstancedMesh, Line, LineBasicMaterial, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, OctahedronGeometry, Quaternion, Vector3 } from 'three';
@@ -217,6 +217,7 @@ export class Game {
     this.explored = new Set(); // ("cx,cz": the chunks you've been near, the 5 x 5 round you: all the survival map shows)
     // The Lost Keep: its gate opened (all the trophies set in its altar), its heart reached, what the old maps have told of it.
     this.keep = { open: false, won: false, clues: 0, mark: null };
+    this.territories = [];
     this.waypoint = null; // (where an old map showed ruins: { x, z, key })
     this.cooldown = 0;
     this.pending = []; // blows landing a moment after the swing: { time, fn }
@@ -342,6 +343,7 @@ export class Game {
     this.journal = { places: new Map(saved?.journal?.places ?? []), animals: new Map(saved?.journal?.animals ?? []) };
     this.landmarkHints = new Set(saved?.landmarks?.hints ?? []); // (those the standing stones showed you)
     this.keep = { open: false, won: false, clues: 0, mark: null, ...(saved?.keep ?? {}) };
+    this.territories = saved?.territories ?? []; // (the great beasts' grounds marked on your map: see #readMural)
     this.onKeep?.(this.keep.open);
     this.waypoint = saved?.ruins?.waypoint ?? null;
     this.structures.load(saved?.structures ?? []);
@@ -394,6 +396,7 @@ export class Game {
       landmarks: { found: [...this.landmarksFound], hints: [...this.landmarkHints] },
       journal: { places: [...this.journal.places], animals: [...this.journal.animals] },
       keep: this.keep,
+      territories: this.territories,
       player: this.survival.alive ? { inventory: this.inventory.toJSON(), stats: this.survival.toJSON(), record: this.record.toJSON(), numbers: this.stats.toJSON(), spawn: this.spawn, age: Math.round(this.age * 1000) / 1000 } : null,
     };
     this.stats.saveTotals();
@@ -692,7 +695,7 @@ export class Game {
     globalThis.__prof?.mark('  t: built');
     if (built) {
       const s = built.structure;
-      found.push({ kind: 'structure', distance: built.distance, structure: s, text: down ? `Take down the ${ITEMS[s.type].name.toLowerCase()}` : this.#structureText(s, held) });
+      found.push({ kind: 'structure', distance: built.distance, structure: s, text: down ? `Take down the ${(ITEMS[s.type]?.name ?? (s.type === 'mural' ? 'mural' : 'altar')).toLowerCase()}` : this.#structureText(s, held) });
     }
     globalThis.__prof?.mark('  t: before water');
     const water = this.underwater ? null : this.#waterAlong(origin, direction, reach);
@@ -786,6 +789,7 @@ export class Game {
     if (done) return `Take what's ready`;
     switch (s.type) {
       case 'chest': return s.ruinKey === 'keep:heart' ? 'The heart of the Lost Keep: open it' : 'Open the chest';
+      case 'mural': return s.read ? `A mural of ${s.read}` : 'An old mural of a great beast: look closer';
       case 'keepAltar': {
         const n = s.offered.length;
         return n >= RELICS.length ? 'The altar of the Lost Keep: every trophy set' : `The altar of the Lost Keep: ${n} of ${RELICS.length} trophies set (Q: set those you carry)`;
@@ -1196,6 +1200,7 @@ export class Game {
 
   #useStructure(s, down) {
     if (down && s.type === 'keepAltar') return this.hotbar?.flash('It is cut from the living rock: it will not move');
+    if (down && s.type === 'mural') return this.hotbar?.flash('The old stone is set deep: it will not move');
     if (down) {
       // Taking it back down.
       if (s.lit) return this.hotbar?.flash('Too hot to take down: let it burn out');
@@ -1240,6 +1245,8 @@ export class Game {
     switch (s.type) {
       case 'keepAltar':
         return this.#offer(s);
+      case 'mural':
+        return this.#readMural(s);
       case 'chest':
         if (s.ruinKey?.startsWith('wreck:')) this.#achieve('wreck');
         if (s.ruinKey?.startsWith('sunken:')) this.#achieve('sunkenWreck');
@@ -4246,7 +4253,7 @@ export class Game {
   /** You've been hurt (by a wolf, a bear, a fall...). */
   hurt(amount, cause, { bite = false } = {}) {
     if (!this.walking || this.sleeping || this.mode === 'creative') return;
-    amount *= difficulty.hurt; // (the difficulty: see settings)
+    amount *= difficulty.hurt * pressure.hurt; // (the difficulty, and the pressure of the days: see settings)
     // (Rolling clear just as it came at you: it misses.)
     if (bite && this.controls.dodging > 0.08) {
       this.hotbar?.flash('You roll clear');
@@ -4443,10 +4450,30 @@ export class Game {
     this.#menu(false);
   }
 
+  /**
+   * The pressure of the wild, rising with the days this life has lasted (see
+   * settings' pressure): the first days gentle (hunger and thirst slower,
+   * blows softer, the hunters slower to notice you, no raids), growing over
+   * two or three weeks to a little harder than the difficulty's own. Survival
+   * only; in creative and testing, as the difficulty has it.
+   */
+  #pressure() {
+    if (this.mode !== 'survival') return Object.assign(pressure, { drain: 1, hurt: 1, wild: 1, raids: 0, level: 1 });
+    const d = this.age ?? 0, r = smoothstep(1, 18, d);
+    Object.assign(pressure, {
+      drain: 0.6 + 0.55 * r,
+      hurt: 0.55 + 0.6 * r,
+      wild: 0.7 + 0.45 * r,
+      raids: smoothstep(3, 6, d) * (0.4 + 0.6 * smoothstep(6, 24, d)), // (from the fourth night or so)
+      level: r,
+    });
+  }
+
   /** Time going by (game days), for how long this life has lasted. */
   passDays(days) {
     if (this.mode === 'survival' && this.survival.alive) this.stats.add('days', days);
     this.worldDays = (this.worldDays ?? 0) + days; // (the world's own days, for what grows back)
+    this.#pressure();
     if (!this.survival.alive || this.mode !== 'survival') return;
     const before = this.age;
     this.age += days;
@@ -4852,6 +4879,21 @@ export class Game {
     return out;
   }
 
+  /** Raiders at your walls: the nearest shut door or gate within a few metres forced open. Returns whether one gave. */
+  forceDoor(x, z, kind) {
+    let best = null, bd = 7;
+    for (const s of this.structures.list) {
+      if (s.open || !this.structures.isDoorLike?.(s)) continue;
+      const d = Math.hypot(s.x - x, s.z - z);
+      if (d < bd) (bd = d), (best = s);
+    }
+    if (!best) return false;
+    this.structures.toggle(best);
+    this.dirty = true;
+    if (Math.hypot(best.x - this.camera.position.x, best.z - this.camera.position.z) < 80) this.hotbar?.flash(`Something has forced your ${ITEMS[best.type]?.name.toLowerCase() ?? 'door'} open!`);
+    return true;
+  }
+
   /** A bear gets into one: the food's gone. Returns whether there was any. */
   raid(c) {
     const s = c.s;
@@ -4874,7 +4916,7 @@ export class Game {
       this.dirty = true;
       if (Math.hypot(c.x - this.camera.position.x, c.z - this.camera.position.z) < 60) {
         this.sound?.call('crash', 0, 0.6);
-        this.hotbar?.flash('A bear is into your stores!');
+        this.hotbar?.flash('Something is into your stores!');
         this.raided = null;
       } else this.raided.seen = false; // (found when you come back by: see #checkRaided)
     }
@@ -5120,7 +5162,49 @@ export class Game {
     if (!contents.length) room(Inventory.stack('arrow', 5));
     const s = this.structures.build({ type: 'chest', x: c.x, y: c.y, z: c.z, rot: c.rot, tilt: null }, { contents, ruinKey: c.key });
     s.ruinKey = c.key;
+    // (In many of the old places, a mural beside it: a great beast, and where it roams. See #readMural.)
+    if (!c.keep && hashOf(c.x * 0.37 + c.z * 0.71) < 0.65) {
+      const side = c.rot + Math.PI / 2, mx = c.x + Math.cos(side) * 2.4, mz = c.z - Math.sin(side) * 2.4;
+      const m = this.structures.build({ type: 'mural', x: mx, y: this.groundAt?.(mx, mz) ?? c.y, z: mz, rot: c.rot, tilt: null }, { ruinKey: `mural:${c.key}` });
+      m.ruinKey = `mural:${c.key}`;
+    }
     this.dirty = true;
+  }
+
+  /**
+   * A mural in a ruin: a great beast painted on the old stone, and the land
+   * round where it roams. Its territory marked on your map (a ring where it
+   * roams: not the very spot), the nearest of them not marked yet that's
+   * still about.
+   */
+  #readMural(s) {
+    if (s.read) return this.hotbar?.flash(`The mural of ${s.read}: its ground is marked on your map (B)`);
+    const lairs = (this.wildlife.lairsNear?.(s.x, s.z, 9000) ?? []).filter((l) => !l.down && !this.territories.some((t) => t.key === l.key));
+    if (!lairs.length) return this.hotbar?.flash('The paint is too faded to make out any more');
+    lairs.sort((a, b) => Math.hypot(a.x - s.x, a.z - s.z) - Math.hypot(b.x - s.x, b.z - s.z));
+    const l = lairs[0];
+    this.#markTerritory(l);
+    s.read = l.name;
+    const d = Math.hypot(l.x - s.x, l.z - s.z);
+    this.sound?.call('pickup', 0, 0.4);
+    this.dirty = true;
+    return this.hotbar?.flash(`A mural of ${l.name}, and the land where it roams, ${d > 1000 ? `${(d / 1000).toFixed(1)} km` : `${Math.round(d / 10) * 10} m`} off: marked on your map (B)`);
+  }
+
+  /** A great beast's territory marked on the map: a ring some 450 m across round its lair (not centred on it). */
+  #markTerritory(l) {
+    if (this.territories.some((t) => t.key === l.key)) return;
+    const a = hashOf(l.x * 0.13 + l.z * 0.29) * Math.PI * 2, r = 230;
+    this.territories.push({ key: l.key, name: l.name, x: Math.round(l.x + Math.cos(a) * r * 0.45), z: Math.round(l.z + Math.sin(a) * r * 0.45), r });
+  }
+
+  /** Come among the signs of a great beast's ground (see Wildlife.onTerritory): word of it, and its ground on the map. */
+  enterTerritory(l) {
+    if (this.mode === 'creative') return;
+    this.#markTerritory(l);
+    this.dirty = true;
+    this.hud.toast?.(`The ground of ${l.name}`);
+    this.hotbar?.flash('Old bones, torn fur, the earth churned: something very big hunts here');
   }
 
   /**
@@ -5192,4 +5276,9 @@ export class Game {
   fireNear() {
     return this.structures.nearestFire(this.camera.position.x, this.camera.position.z);
   }
+}
+
+function smoothstep(a, b, x) {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
 }

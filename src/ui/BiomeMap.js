@@ -37,7 +37,8 @@ const STYLE = `
  * @param teleport  (x, z) => take you there
  */
 export class BiomeMap {
-  constructor({ task, where, teleport, ruins, fog, keep, more, landmarks, wrecks, others, flags }) {
+  constructor({ task, where, teleport, ruins, fog, keep, more, landmarks, wrecks, others, flags, territories }) {
+    this.territories = territories; // (() => the great beasts' grounds marked: { x, z, r, name })
     this.flags = flags; // (() => the flags planted: { x, z, name, colour })
     this.others = others; // (() => the other players online: { x, z, heading, name, colour })
     this.wrecks = wrecks; // ((x, z, r) => the shipwrecks to mark, round there: testing)
@@ -402,6 +403,26 @@ export class BiomeMap {
       ctx.beginPath();
       ctx.moveTo(sx, sy - 1); ctx.lineTo(sx + 1, sy - 7);
       ctx.stroke();
+    }
+    // The great beasts' grounds, from the murals: a red dashed ring and the beast's name.
+    for (const t of this.territories?.() ?? []) {
+      const tx = (t.x - x0) / scale, ty = (t.z - z0) / scale, tr = Math.max(8, t.r / scale);
+      if (tx < -tr || ty < -tr || tx > w + tr || ty > n + tr) continue;
+      ctx.beginPath();
+      ctx.arc(tx, ty, tr, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(200, 40, 30, 0.12)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(210, 50, 40, 0.9)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([5, 4]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.font = 'bold 11px system-ui';
+      ctx.fillStyle = '#ffd8d0';
+      ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+      ctx.lineWidth = 3;
+      ctx.strokeText(t.name, tx - ctx.measureText(t.name).width / 2, ty + 4);
+      ctx.fillText(t.name, tx - ctx.measureText(t.name).width / 2, ty + 4);
     }
     // The landmarks: a gold star and its name (a hollow one, only shown you by the standing stones).
     for (const l of (this.show.landmarks && this.landmarks?.(this.centre.x, this.centre.z, Math.hypot(w, n) * scale * 0.5)) || []) {

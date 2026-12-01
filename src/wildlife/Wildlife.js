@@ -1,5 +1,5 @@
-import { difficulty } from '../settings.js';
-import { AdditiveBlending, BoxGeometry, Color, DynamicDrawUsage, Euler, Frustum, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, OctahedronGeometry, Quaternion, Raycaster, Sphere, Vector3 } from 'three';
+import { difficulty, pressure } from '../settings.js';
+import { AdditiveBlending, BoxGeometry, Color, CylinderGeometry, Group, IcosahedronGeometry, DynamicDrawUsage, Euler, Frustum, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, OctahedronGeometry, Quaternion, Raycaster, Sphere, Vector3 } from 'three';
 import { hash2, mulberry32 } from '../noise/random.js';
 import { chooseGait, footAt, rhythm, solveLeg, stepFeet, strideLength } from './Gait.js';
 import * as Models from './models.js';
@@ -1367,7 +1367,7 @@ export class Wildlife {
     const cubs = a.herd && (a.kind === 'blackBear' || a.kind === 'grizzly') && !a.young && a.herd.members.some((m) => m.young && m.alive);
     // (Lions by day, hyenas but in the dark: lying up, seldom troubled unless you come right up.)
     const idle = (pr.dusk && (ctx.dusk ?? 0) < 0.15 && ctx.day > 0.35) || (pr.night && ctx.day > 0.3);
-    const sight = difficulty.wild * pr.sight * (p.crouch ? (p.camo ? 0.35 : 0.55) : 1) * (0.7 + 0.3 * ctx.day + 0.75 * (ctx.night ?? 0) * (this.#fireAt(p.x, p.z, ctx, 14) ? 0 : 1)) * (1 - 0.55 * (a.forest ?? 0)) * this.#scent(a, ctx) * (idle ? 0.3 : 1);
+    const sight = difficulty.wild * pressure.wild * pr.sight * (p.crouch ? (p.camo ? 0.35 : 0.55) : 1) * (0.7 + 0.3 * ctx.day + 0.75 * (ctx.night ?? 0) * (this.#fireAt(p.x, p.z, ctx, 14) ? 0 : 1)) * (1 - 0.55 * (a.forest ?? 0)) * this.#scent(a, ctx) * (idle ? 0.3 : 1);
     if (t.d < pr.close * (p.crouch ? 0.7 : 1) * (cubs ? 1.6 : 1) * (idle ? 0.5 : 1) || atDen) a.notice = Math.max(a.notice ?? 0, 2.4);
     else if (t.d < sight) a.notice = (a.notice ?? 0) + dt;
     else a.notice = Math.max(0, (a.notice ?? 0) - dt * 0.5);
@@ -2195,7 +2195,7 @@ export class Wildlife {
     this.nightCool = (this.nightCool ?? rnd(10, 30)) - 0.5;
     if (day < 0.25 && this.nightCool <= 0) {
       const blood = (ctx.bloodMoon ?? 0) > 0.3; // (under a blood moon: the hunters out in numbers)
-      this.nightCool = (blood ? rnd(15, 30) : rnd(35, 80)) / (this.worldOpts?.predators ?? 1); // (more or fewer hunters about, as the world's set)
+      this.nightCool = (blood ? rnd(15, 30) : rnd(35, 80)) / (this.worldOpts?.predators ?? 1) / (0.45 + 0.55 * pressure.level); // (more or fewer hunters about, as the world's set; fewer the first nights of a life)
       const near = (kind) => this.animals.some((a) => a.kind === kind && a.alive && Math.hypot(a.x - cx, a.z - cz) < 200);
       const s = spot(140, 260, (x, z) => g.getMountainness(x, z) < 0.6 && wildWeights(g, x, z, {}).desert < 0.5, 10);
       if (s) {
@@ -2209,6 +2209,41 @@ export class Wildlife {
           const a = rnd(0, TAU);
           herd.goal = { x: cx + Math.sin(a) * 45, z: cz + Math.cos(a) * 45 };
           herd.goalWait = 60;
+        }
+      }
+    }
+    // A raid: once a night, from the fourth night or so of a life, and more
+    // likely the longer it's gone on (see settings' pressure), a party of
+    // the night's hunters comes for your stores: wolves in the woods and the
+    // hills, hyenas on the savanna, or a bear. They come from out of sight
+    // straight for the food, forcing a door if your walls are in the way (a
+    // fire burning by it still turns them).
+    if (day < 0.2 && ctx.caches && pressure.raids > 0) {
+      const night = Math.floor((ctx.worldDay ?? 0) + 0.5);
+      if (this.raidNight !== night) {
+        this.raidNight = night;
+        const list = ctx.caches().filter((c) => !c.ground);
+        if (list.length && Math.random() < 0.55 * pressure.raids) this.raidStart = { at: this.time + rnd(20, 150), list };
+      }
+      if (this.raidStart && this.time >= this.raidStart.at) {
+        const { list } = this.raidStart;
+        this.raidStart = null;
+        const c = list[Math.floor(Math.random() * list.length)];
+        const a0 = rnd(0, TAU);
+        for (let k = 0; k < 8; k++) {
+          const a = a0 + k * 0.8, d = rnd(130, 180), x = c.x + Math.sin(a) * d, z = c.z + Math.cos(a) * d;
+          const y = g.getBaseHeight(x, z);
+          if (y < seaLevel + 1) continue;
+          const w = wildWeights(g, x, z, {});
+          const kind = w.savanna > 0.45 ? 'hyena' : Math.random() < 0.25 + 0.15 * (w.pine + w.smoky) ? 'blackBear' : 'wolf';
+          const n = kind === 'blackBear' ? 1 : 2 + Math.round(rnd(0, 1 + 2 * pressure.level));
+          const herd = this.#spawnHerd(kind, { x, z, y }, n);
+          if (!herd) continue;
+          herd.night = true;
+          herd.raiders = true;
+          herd.callWait = rnd(2, 8);
+          for (const m of herd.members) (m.raid = c), (m.raided = false), (m.raider = true);
+          break;
         }
       }
     }
@@ -2995,6 +3030,7 @@ export class Wildlife {
     this.bossLive ??= new Map();
     this.bossDeaths ??= {};
     for (const [key, a] of this.bossLive) if (a.gone || !this.animals.includes(a)) this.bossLive.delete(key);
+    if (this.scene && ((this.signWait = (this.signWait ?? 0) - 1) <= 0)) (this.signWait = 30), this.#territorySigns(ctx);
     const ci = Math.floor(c.x / BOSS_CELL), cj = Math.floor(c.z / BOSS_CELL);
     for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
       for (const lair of this.#lair(ci + di, cj + dj, ctx)) {
@@ -3003,6 +3039,75 @@ export class Wildlife {
         if (died !== undefined && (ctx.worldDay ?? 0) - died < BOSS_RESPAWN_DAYS) continue;
         const a = this.#spawnBoss(lair, ctx);
         if (a) this.bossLive.set(lair.key, a);
+      }
+    }
+  }
+
+  /**
+   * The great beasts' lairs within `r` of (x, z): [{ key, boss, name, x, z,
+   * cave, down }] (`down`: brought down, and not yet risen again).
+   */
+  lairsNear(x, z, r) {
+    const ctx = this.ctx;
+    if (!ctx) return [];
+    const out = [];
+    for (let j = Math.floor((z - r) / BOSS_CELL); j <= Math.floor((z + r) / BOSS_CELL); j++) {
+      for (let i = Math.floor((x - r) / BOSS_CELL); i <= Math.floor((x + r) / BOSS_CELL); i++) {
+        for (const l of this.#lair(i, j, ctx)) {
+          if (Math.hypot(l.x - x, l.z - z) > r) continue;
+          const died = this.bossDeaths?.[l.key];
+          out.push({ ...l, name: BOSSES[l.boss]?.name ?? 'a great beast', down: died !== undefined && (ctx.worldDay ?? 0) - died < BOSS_RESPAWN_DAYS });
+        }
+      }
+    }
+    return out;
+  }
+
+  // Signs that a great beast's territory is near: heaps of old bones,
+  // a skull, scattered round its lair a couple of hundred metres out; and,
+  // the first time you come among them, word of whose ground it is (see
+  // onTerritory).
+  #territorySigns(ctx) {
+    const c = ctx.camera.position;
+    this.signs ??= new Map();
+    for (const [key, g] of this.signs) {
+      if (Math.hypot(g.userData.x - c.x, g.userData.z - c.z) > 900) (this.scene.remove(g), g.traverse((o) => o.geometry?.dispose?.()), this.signs.delete(key));
+    }
+    for (const l of this.lairsNear(c.x, c.z, 650)) {
+      if (l.cave) continue;
+      if (!this.signs.has(l.key)) {
+        const g = new Group();
+        g.userData = { x: l.x, z: l.z };
+        const mat = (this.boneMat ??= new MeshLambertMaterial({ color: 0xe6dccb, flatShading: true }));
+        for (let k = 0; k < 7; k++) {
+          const a = hash2(Math.round(l.x) + k, Math.round(l.z), 0xb0e5) * Math.PI * 2, d = 70 + 150 * hash2(Math.round(l.z) - k, Math.round(l.x), 0xb0e6);
+          const x = l.x + Math.cos(a) * d, z = l.z + Math.sin(a) * d, y = ctx.ground(x, z);
+          if (!(y === y)) continue;
+          const heap = new Group();
+          // (Ribs and long bones, every which way, and a skull among them.)
+          for (let b = 0; b < 6; b++) {
+            const m = new Mesh((this.boneGeo ??= new CylinderGeometry(0.04, 0.05, 0.9, 5)), mat);
+            m.position.set((hash2(k, b, 3) - 0.5) * 1.2, 0.05, (hash2(b, k, 4) - 0.5) * 1.2);
+            m.rotation.set(Math.PI / 2, hash2(k + b, 7, 5) * Math.PI, (hash2(k, b + 9, 6) - 0.5) * 0.4);
+            heap.add(m);
+          }
+          const skull = new Mesh((this.skullGeo ??= new IcosahedronGeometry(0.22, 0)), mat);
+          skull.scale.set(1, 0.8, 1.3);
+          skull.position.set(0.3, 0.15, 0.1);
+          heap.add(skull);
+          heap.position.set(x, y, z);
+          heap.rotation.y = a;
+          g.add(heap);
+        }
+        this.scene.add(g);
+        this.signs.set(l.key, g);
+      }
+      // (Among the signs, and it still roams there: word of whose ground it is.)
+      const d = Math.hypot(l.x - c.x, l.z - c.z);
+      this.territoryTold ??= new Set();
+      if (d < 260 && !l.down && !this.territoryTold.has(l.key)) {
+        this.territoryTold.add(l.key);
+        this.onTerritory?.(l);
       }
     }
   }
@@ -4530,7 +4635,30 @@ export class Wildlife {
     if (ctx.night < 0.3 || !ctx.raid) return (a.raid = null), false;
     const d = Math.hypot(r.x - a.x, r.z - a.z);
     a.raidWant = Math.atan2(r.x - a.x, r.z - a.z);
-    a.raidSpeed = d > 2 ? sp.walk * 1.3 : 0;
+    // (A raiding party finds its way: the route worked out once for them all, round the water and
+    // the steep ground, and followed point by point; worked out again if they're stuck.)
+    if (a.raider && d > 4) {
+      const holder = a.herd ?? a;
+      if (!holder.route || ((a.stuckFor ?? 0) > 2.5 && this.time - (holder.routeAt ?? 0) > 6)) {
+        holder.route = this.#route(a, sp, r, ctx) ?? [];
+        holder.routeAt = this.time;
+        a.stuckFor = 0;
+      }
+      const route = holder.route;
+      a.wp = Math.min(a.wp ?? 0, route.length);
+      // (On to the next point once near this one, or once past it.)
+      while (a.wp < route.length && Math.hypot(route[a.wp].x - a.x, route[a.wp].z - a.z) < 4) a.wp++;
+      if (a.wp < route.length) a.raidWant = Math.atan2(route[a.wp].x - a.x, route[a.wp].z - a.z);
+    }
+    a.raidSpeed = d > 2 ? sp.walk * (a.raider ? 2.2 : 1.3) : 0;
+    // (Walls in the way: it batters at the nearest door or gate till it gives.)
+    if (d > 2 && (a.stuckFor ?? 0) > 1.5 && ctx.forceDoor) {
+      a.batter = (a.batter ?? 0) + 1 / 60;
+      if (a.batter > 4) {
+        a.batter = 0;
+        if (ctx.forceDoor(a.x, a.z, a.kind)) ctx.sound?.call('crash', ctx.pan(a.x, a.z), 0.9);
+      }
+    }
     a.state = d > 2 ? 'walk' : 'graze';
     if (d < 2.2 && !a.raided) {
       a.raided = true;
@@ -4544,6 +4672,93 @@ export class Wildlife {
       return false;
     }
     return true;
+  }
+
+  /**
+   * A way on foot from `a` to `to` for one of its kind, round water too deep
+   * for it and ground too steep: A* over a 6 m grid in a box round the two
+   * (at most a few thousand cells). Returns the points to walk through, or
+   * null if there's no way.
+   */
+  #route(a, sp, to, ctx) {
+    const G = 6, pad = 60;
+    const x0 = Math.min(a.x, to.x) - pad, z0 = Math.min(a.z, to.z) - pad;
+    const nx = Math.min(90, Math.ceil((Math.abs(a.x - to.x) + 2 * pad) / G)), nz = Math.min(90, Math.ceil((Math.abs(a.z - to.z) + 2 * pad) / G));
+    const idx = (i, j) => j * nx + i, cx = (i) => x0 + (i + 0.5) * G, cz = (j) => z0 + (j + 0.5) * G;
+    const ok = new Int8Array(nx * nz).fill(-1), hgt = new Float32Array(nx * nz);
+    const open = (i, j) => {
+      const k = idx(i, j);
+      if (ok[k] < 0) {
+        const x = cx(i), z = cz(j);
+        hgt[k] = ctx.ground(x, z);
+        ok[k] = this.#footing(a, sp, x, z, ctx) === 1 && this.#trueSlope(x, z, ctx) <= sp.grade * 1.1 ? 1 : 0;
+      }
+      return ok[k] === 1;
+    };
+    const cell = (x, z) => [Math.max(0, Math.min(nx - 1, Math.floor((x - x0) / G))), Math.max(0, Math.min(nz - 1, Math.floor((z - z0) / G)))];
+    const [si, sj] = cell(a.x, a.z), [ti, tj] = cell(to.x, to.z);
+    const g = new Float32Array(nx * nz).fill(Infinity), from = new Int32Array(nx * nz).fill(-1), done = new Uint8Array(nx * nz);
+    const heap = [];
+    const push = (k, f) => {
+      heap.push([f, k]);
+      for (let c = heap.length - 1; c > 0; ) {
+        const p = (c - 1) >> 1;
+        if (heap[p][0] <= heap[c][0]) break;
+        [heap[p], heap[c]] = [heap[c], heap[p]];
+        c = p;
+      }
+    };
+    const pop = () => {
+      const top = heap[0], last = heap.pop();
+      if (heap.length) {
+        heap[0] = last;
+        for (let c = 0; ; ) {
+          const l = 2 * c + 1, r = l + 1;
+          let m = c;
+          if (l < heap.length && heap[l][0] < heap[m][0]) m = l;
+          if (r < heap.length && heap[r][0] < heap[m][0]) m = r;
+          if (m === c) break;
+          [heap[m], heap[c]] = [heap[c], heap[m]];
+          c = m;
+        }
+      }
+      return top;
+    };
+    const s0 = idx(si, sj), goal = idx(ti, tj);
+    open(si, sj);
+    g[s0] = 0;
+    push(s0, Math.hypot(ti - si, tj - sj));
+    let found = false, steps = 0;
+    while (heap.length && steps++ < 9000) {
+      const [, k] = pop();
+      if (done[k]) continue;
+      done[k] = 1;
+      if (k === goal) {
+        found = true;
+        break;
+      }
+      const i = k % nx, j = (k / nx) | 0;
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+        if (!di && !dj) continue;
+        const ii = i + di, jj = j + dj;
+        if (ii < 0 || jj < 0 || ii >= nx || jj >= nz) continue;
+        const kk = idx(ii, jj);
+        if (done[kk] || !(open(ii, jj) || kk === goal)) continue;
+        const step = di && dj ? 1.414 : 1;
+        // (No climbing a step too steep between them.)
+        if (Math.abs(hgt[kk] - hgt[k]) > sp.grade * G * step * 1.25 && kk !== goal) continue;
+        const ng = g[k] + step;
+        if (ng < g[kk]) (g[kk] = ng), (from[kk] = k), push(kk, ng + Math.hypot(ti - ii, tj - jj));
+      }
+    }
+    if (!found) return null;
+    const path = [];
+    for (let k = goal; k >= 0 && k !== s0; k = from[k]) path.push({ x: cx(k % nx), z: cz((k / nx) | 0) });
+    path.reverse();
+    // (Thinned out: every third point, and the stores themselves at the end.)
+    const out = path.filter((_, n) => n % 3 === 2);
+    out.push({ x: to.x, z: to.z });
+    return out;
   }
 
   // A duck: paddling about on the water, dabbling now and then; up and

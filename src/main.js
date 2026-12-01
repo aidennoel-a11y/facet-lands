@@ -1936,6 +1936,7 @@ const bossFx = new BossFx(scene);
 game.landHeightAt = (x, z) => chunks.groundHeightAt(x, z); // (for the view from a mountain: see Game)
 game.snowDepthAt = (x, z) => snowBlanket.depthAt(x, z); // (for skis: see Game)
 wildlife.onBoss = (type, a, text) => game.bossEvent(type, a, text);
+wildlife.onTerritory = (l) => game.enterTerritory(l);
 game.onSnow = () => controls.mode === 'walk' && !sheltered && stepSurface(camera.position.x, camera.position.z) === 'snow'; // (where there's snow to pack a pot with) // (a stone road laid: the grass gone under it)
 // (The sea's and the lakes' waves under a boat: see WaterLayer.waveAt.)
 game.waveAt = (x, z) => water.waveAt(x, z, WORLD.seaLevel - chunks.groundHeightAt(x, z), generator.getOceanness(x, z)); // (trees carried round in a tornado: see Felling.liftUp)
@@ -2133,6 +2134,7 @@ const bigMap = new BiomeMap({
   // (Testing: the ruins marked on it too.)
   // (A few new places worked out each time it's drawn: it fills in over a moment, never freezing. In survival, only those you've been to.)
   landmarks: (x, z, r) => game.landmarksForMap(x, z, r),
+  territories: () => game.territories ?? [],
   others: () => othersOnMap(),
   flags: () => flagsOnMap(),
   more: () => game.mode === 'testing' && !!game.landmarkMore, // (testing: the landmarks still being found, drawn again in a moment)
@@ -3757,7 +3759,7 @@ function tick(now) {
     waterAt: (x, z) => waterAt(x, z),
     splash: (x, y, z, size = 1) => traces.splash(x, y, z, 6, 1.2 * size, 0.6 * size),
     bleed,
-    fires: game.fearLights(), wildfires: tornadoes.now?.strength > 0 ? [...fires.zones(), { x: tornadoes.now.x, z: tornadoes.now.z, r: tornadoes.now.r * 6 + 150 }] : fires.zones(), caches: () => game.caches(), raid: (c) => game.raid(c),
+    fires: game.fearLights(), wildfires: tornadoes.now?.strength > 0 ? [...fires.zones(), { x: tornadoes.now.x, z: tornadoes.now.z, r: tornadoes.now.r * 6 + 150 }] : fires.zones(), caches: () => game.caches(), raid: (c) => game.raid(c), forceDoor: (x, z, kind) => game.forceDoor(x, z, kind), worldDay: dayNight.day + dayNight.hour / 24,
     autumn: seasonUniforms.uAutumn.value,
     step: (a, x, z, running) => {
       const [shape, size] = ANIMAL_PRINTS[a.kind] ?? [PRINT.hoof, 0.12];

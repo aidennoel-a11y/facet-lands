@@ -1,4 +1,4 @@
-import { difficulty } from '../settings.js';
+import { difficulty, pressure } from '../settings.js';
 function smoothstep(a, b, x) {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
@@ -161,12 +161,12 @@ export class Survival {
     this.full = Math.max(0, this.full - dt * work);
     this.fresh = Math.max(0, (this.fresh ?? 0) - dt);
     const start = this.fresh > 0 ? 0.25 : 1;
-    this.hunger = Math.max(0, this.hunger - dt * 0.042 * difficulty.drain * work * fever * start * (this.full > 0 ? 0.35 : 1) - (e.jumped ?? 0) * 0.5);
+    this.hunger = Math.max(0, this.hunger - dt * 0.042 * difficulty.drain * pressure.drain * work * fever * start * (this.full > 0 ? 0.35 : 1) - (e.jumped ?? 0) * 0.5);
     // Energy: a day's worth (about 45 minutes awake), faster running, carrying a load.
     this.energy = Math.max(0, this.energy - dt * 0.037 * (e.sprinting ? 2 : 1) * (1 + (e.load ?? 0)));
     // Thirst: faster (half an hour or so), and far faster in the heat.
     const heat = 1 + (e.heat ?? 0) * (0.6 + 0.4 * (e.day ?? 1));
-    this.thirst = Math.max(0, this.thirst - dt * 0.055 * difficulty.drain * heat * fever * start * (e.sprinting ? 2.2 : e.moving ? 1.15 : 1) - (e.jumped ?? 0) * 0.25);
+    this.thirst = Math.max(0, this.thirst - dt * 0.055 * difficulty.drain * pressure.drain * heat * fever * start * (e.sprinting ? 2.2 : e.moving ? 1.15 : 1) - (e.jumped ?? 0) * 0.25);
     // Fever passes; bleeding clots in the end.
     if (this.sick > 0) {
       this.sick = Math.max(0, this.sick - dt);

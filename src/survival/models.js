@@ -2307,6 +2307,37 @@ export function altarModel() {
   void rand;
   return b.build();
 }
+/**
+ * A mural in a ruin: a standing slab of old stone, weathered, and on its
+ * face a painted panel: a great beast in rust-red and ochre, towering over
+ * the little spear-carrying figures of the people who painted it, and
+ * marks beneath (where it roams). See Game.#readMural.
+ */
+export function muralModel() {
+  const b = new Parts(251);
+  b.add(new BoxGeometry(1.9, 2.3, 0.35), 0x7a766e, [0, 1.15, 0], [0, 0, 0], [1, 1, 1], 0.06);
+  b.add(new BoxGeometry(2.1, 0.2, 0.5), 0x625e58, [0, 0.1, 0], [0, 0, 0], [1, 1, 1], 0.03);
+  // (The plastered panel.)
+  b.add(new BoxGeometry(1.55, 1.5, 0.03), 0xc8b48c, [0, 1.3, 0.18], [0, 0, 0], [1, 1, 1], 0.05);
+  const RED = 0x8a3020, OCHRE = 0xb87830, DARK = 0x3a2a20;
+  // (The beast: a great hunched body, head down, legs.)
+  b.add(new BoxGeometry(0.8, 0.38, 0.02), RED, [0.05, 1.45, 0.2], [0, 0, 0.08]);
+  b.add(new BoxGeometry(0.34, 0.26, 0.02), RED, [-0.42, 1.38, 0.2], [0, 0, -0.25]);
+  for (const x of [-0.25, -0.05, 0.2, 0.38]) b.add(new BoxGeometry(0.08, 0.3, 0.02), RED, [x, 1.15, 0.2], [0, 0, (x % 0.2) * 0.6]);
+  b.add(new BoxGeometry(0.06, 0.06, 0.02), OCHRE, [-0.5, 1.42, 0.21]);
+  // (The little people with their spears.)
+  for (const x of [-0.6, -0.45, 0.55]) {
+    b.add(new BoxGeometry(0.05, 0.2, 0.02), DARK, [x, 0.82, 0.2]);
+    b.add(new BoxGeometry(0.06, 0.06, 0.02), DARK, [x, 0.96, 0.2]);
+    b.add(new BoxGeometry(0.015, 0.34, 0.02), DARK, [x + 0.06, 0.9, 0.2], [0, 0, 0.5]);
+  }
+  // (Marks beneath: hills, a river, a ring round where it roams.)
+  b.add(new BoxGeometry(1.1, 0.025, 0.02), OCHRE, [0, 0.7, 0.2]);
+  b.add(new BoxGeometry(0.3, 0.025, 0.02), OCHRE, [0.25, 0.66, 0.2], [0, 0, 0.4]);
+  b.add(new BoxGeometry(0.25, 0.025, 0.02), RED, [-0.2, 0.64, 0.2]);
+  return b.build();
+}
+
 /** Where a socket is on the altar's top. */
 export function altarSocket(k) {
   const per = ALTAR_SOCKETS / 2, row = Math.floor(k / per), i = k % per;

@@ -29,6 +29,15 @@ export const DIFFICULTIES = {
 /** The difficulty now (kept up to date as it's changed). */
 export const difficulty = { ...DIFFICULTIES.normal };
 
+/**
+ * The rising pressure of a long life in the wild (see Game.#pressure): gentle
+ * the first days, growing over two or three weeks to a little harder than the
+ * difficulty's own. Multiplies the difficulty's `drain` (hunger, thirst),
+ * `hurt` (harm taken) and `wild` (how far off hunters notice you); `raids`,
+ * 0..1, how often the night raiders come (none the first days).
+ */
+export const pressure = { drain: 1, hurt: 1, wild: 1, raids: 0, level: 1 };
+
 export function settings() {
   try {
     return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
