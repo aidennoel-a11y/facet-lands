@@ -7,7 +7,6 @@ import { paintCloudShadows } from '../render/cloudShadow.js';
 const WHITE = new Color(0xffffff);
 const BELLY = new Color(0xb9c6d8); // shaded underside
 const STORM = new Color(0x464c56); // dark rain-cloud grey
-const HIDDEN = new Matrix4().makeScale(0, 0, 0);
 const here = { cover: 0, rain: 0, storm: 0 };
 const tint = new Color();
 
@@ -278,7 +277,7 @@ export class Clouds {
         const k = (0.85 + 0.15 * grown) * (1 + 1.1 * d.overcast) * (1 + 0.45 * d.storm); // (a storm's clouds run together into a wall)
         cloud.scale.set(base.x * k, base.y * (0.85 + 0.15 * grown) * (1 + 0.5 * d.overcast), base.z * k);
       }
-      d.mesh.userData.form.array[d.slot] = grown;
+      d.grown = grown;
       const p = cloud.position;
       const wrap = (v, f) => f + ((((v - f + half) % this.range) + this.range) % this.range) - half;
       const nx = wrap(d.x0 + this.wind.x * this.travel, focus.x), nz = wrap(d.z0 + this.wind.z * this.travel, focus.z);
@@ -313,14 +312,18 @@ export class Clouds {
     }
     // Into the instanced meshes (a cloud not formed yet shrinks to nothing).
     // Rain clouds are dark, each by its own weather.
+    // (Only those there now, packed to the front of each mesh: one not formed
+    // costs nothing to draw, rather than being drawn shrunk to a point.)
+    for (const mesh of this.meshes) mesh.count = 0;
     for (const cloud of this.clouds) {
       const d = cloud.userData;
-      if (cloud.visible) {
-        cloud.updateMatrix();
-        tint.copy(WHITE).lerp(STORM, Math.min(1, 0.6 * d.overcast + 0.5 * d.storm));
-        d.mesh.setColorAt(d.slot, tint);
-      }
-      d.mesh.setMatrixAt(d.slot, cloud.visible ? cloud.matrix : HIDDEN);
+      if (!cloud.visible) continue;
+      const m = d.mesh, i = m.count++;
+      cloud.updateMatrix();
+      tint.copy(WHITE).lerp(STORM, Math.min(1, 0.6 * d.overcast + 0.5 * d.storm));
+      m.setColorAt(i, tint);
+      m.setMatrixAt(i, cloud.matrix);
+      m.userData.form.array[i] = d.grown;
     }
     for (const mesh of this.meshes) {
       mesh.instanceMatrix.needsUpdate = true;

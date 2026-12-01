@@ -25,7 +25,6 @@ import { addForming, formAttribute, markPuff } from '../render/cloudForm.js';
 const WHITE = new Color(0xffffff);
 const FAR = { value: 3000 }; // (the camera's far plane, for the fade: set each frame)
 const tint = new Color();
-const HIDDEN = new Matrix4().makeScale(0, 0, 0);
 
 // The puffs merged into one cloud, each tagged with its middle and the moment it forms (see
 // cloudForm): `when(centre)` for that moment, 0 first .. 1 last (by default, any time).
@@ -223,7 +222,6 @@ export class SkyLayers {
         const o = new Object3D(), k = i % shapes.length;
         const s = L.scale[0] + rand() * (L.scale[1] - L.scale[0]);
         o.userData = { x0: (rand() - 0.5) * L.range, z0: (rand() - 0.5) * L.range, y: L.low + rand() * (L.high - L.low), s, rank: rand(), mesh: meshes[k], slot: Math.floor(i / shapes.length), amount: 0, turn: rand() * Math.PI * 2 };
-        meshes[k].count = Math.max(meshes[k].count, o.userData.slot + 1);
         items.push(o);
       }
       this.layers[name] = { L, material, meshes, items };
@@ -252,6 +250,8 @@ export class SkyLayers {
     clouds.lowShareTarget = want.low;
     for (const [name, { L, material, meshes, items }] of Object.entries(this.layers)) {
       const half = L.range / 2;
+      // (Only the clouds there now, packed to the front of each mesh: those not formed cost nothing to draw.)
+      for (const m of meshes) m.count = 0;
       const wrap = (v, f) => f + ((((v - f + half) % L.range) + L.range) % L.range) - half;
       material.userData.haze.value.copy(horizon);
       material.emissive.copy(skyGlow).multiplyScalar((name === 'cirrus' ? 0.55 : 0.3) * (1 - 0.5 * overcast));
@@ -270,11 +270,9 @@ export class SkyLayers {
         const target = Math.min(1, Math.max(0, (a - d.rank * 0.85) / 0.15));
         // (Slowly, a couple of minutes to form or to clear away, a puff at a time.)
         d.amount += Math.sign(target - d.amount) * Math.min(Math.abs(target - d.amount), dt / (name === 'tower' ? 120 : 180));
-        d.mesh.userData.form.array[d.slot] = d.amount;
-        if (d.amount < 0.005) {
-          d.mesh.setMatrixAt(d.slot, HIDDEN);
-          continue;
-        }
+        if (d.amount < 0.005) continue;
+        const slot = d.mesh.count++;
+        d.mesh.userData.form.array[slot] = d.amount;
         // (Up at their own height above the sea; the rain deck over the land under it, and clear of the hills.)
         let y = sea + d.y;
         if (L.ground) {
@@ -288,10 +286,10 @@ export class SkyLayers {
         o.rotation.y = name === 'tower' || name === 'cirrus' ? Math.atan2(-wind.z, wind.x) + (d.turn - Math.PI) * (name === 'cirrus' ? 0.03 : 0.15) : d.turn; // (streaks and anvils lie along the wind)
         o.scale.set(d.s * g, d.s * g, d.s * g);
         o.updateMatrix();
-        d.mesh.setMatrixAt(d.slot, o.matrix);
+        d.mesh.setMatrixAt(slot, o.matrix);
         // (Greyer as the sky darkens; the deck darker in heavy rain.)
         tint.copy(WHITE).multiplyScalar(1 - (name === 'deck' ? 0.35 * rain : 0.25 * overcast));
-        d.mesh.setColorAt(d.slot, tint);
+        d.mesh.setColorAt(slot, tint);
       }
       for (const m of meshes) {
         m.instanceMatrix.needsUpdate = true;
