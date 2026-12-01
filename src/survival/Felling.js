@@ -186,7 +186,9 @@ export class Felling {
       this.#chips(hit.x, (e.at ?? hit.y + 0.8), hit.z, from);
       // (Their notch, cut deeper with each of their blows.)
       let state = this.hits.get(hit.key);
-      if (!state) this.hits.set(hit.key, (state = { blows: 0, cut: Math.max(0.25, Math.min(this.#highestCut(hit), (e.at ?? hit.y + 0.8) - hit.y)) }));
+      const want = Math.max(0.25, Math.min(this.#highestCut(hit), (e.at ?? hit.y + 0.8) - hit.y));
+      if (state && Math.abs(want - state.cut) > 0.6) state = this.#restartCut(hit, state, want);
+      if (!state) this.hits.set(hit.key, (state = { blows: 0, cut: want }));
       state.blows++;
       const dx = from.x - hit.x, dz = from.z - hit.z, d = Math.hypot(dx, dz) || 1;
       state.fx = (state.fx ?? 0) + dx / d;
@@ -210,6 +212,23 @@ export class Felling {
     return Math.max(1.3, Math.min(3.1, crown));
   }
 
+  // A new cut started elsewhere on the trunk: the notched stand-in taken away and the tree as it
+  // was put back, the blows begun again from nothing. Returns the new state.
+  #restartCut(hit, state, cut) {
+    const st = this.standing?.get(hit.key);
+    if (st) {
+      const world = this.#clearStand(hit.key);
+      const mesh = hit.group.userData.meshes[hit.type];
+      if (world && mesh && !hit.t.removed) {
+        mesh.setMatrixAt(hit.t.index, world);
+        mesh.instanceMatrix.needsUpdate = true;
+      }
+    }
+    const fresh = { blows: 0, cut };
+    this.hits.set(hit.key, fresh);
+    return fresh;
+  }
+
   /** How many blows a tree takes. */
   blows(hit) {
     if (hit.bush) return 2;
@@ -224,9 +243,13 @@ export class Felling {
    */
   chop(hit, from, at, wind = { x: 0, z: 0 }, power = 1) {
     let state = this.hits.get(hit.key);
+    const want = Math.max(0.25, Math.min(this.#highestCut(hit), (at ?? hit.y + 0.8) - hit.y));
+    // (Struck well away from the cut so far, higher or lower: a fresh cut there, from the start, the
+    // old one smoothed away. Near it, the blow goes into the same notch, however your aim wanders.)
+    if (state && Math.abs(want - state.cut) > 0.6) state = this.#restartCut(hit, state, want);
     if (!state) {
-      // (The cut goes where you first swing at it.)
-      state = { blows: 0, cut: Math.max(0.25, Math.min(this.#highestCut(hit), (at ?? hit.y + 0.8) - hit.y)) };
+      // (The cut goes where you swing at it.)
+      state = { blows: 0, cut: want };
       this.hits.set(hit.key, state);
     }
     state.blows += power;

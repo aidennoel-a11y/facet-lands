@@ -23,6 +23,7 @@ import { addForming, formAttribute, markPuff } from '../render/cloudForm.js';
  */
 
 const WHITE = new Color(0xffffff);
+const FAR = { value: 3000 }; // (the camera's far plane, for the fade: set each frame)
 const tint = new Color();
 const HIDDEN = new Matrix4().makeScale(0, 0, 0);
 
@@ -164,17 +165,22 @@ function deckGeometry(rand) {
 function skyMaterial({ opacity = 1, fadeFrom, fadeTo, near = 0, flat = true }) {
   const m = new MeshLambertMaterial({ vertexColors: true, flatShading: flat, transparent: true, opacity, depthWrite: opacity >= 0.99, fog: false });
   m.userData.haze = { value: new Color(0xb8c8dc) };
+  m.userData.far = FAR; // (the camera's far plane: see update)
   m.onBeforeCompile = (shader) => {
     shader.uniforms.uHaze = m.userData.haze;
+    shader.uniforms.uFar = m.userData.far;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying float vFade;\nvarying float vHaze;')
+      .replace('#include <common>', '#include <common>\nvarying float vFade;\nvarying float vHaze;\nuniform float uFar;')
       .replace(
         '#include <project_vertex>',
         `#include <project_vertex>
         vec3 wo = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
         float dd = distance(wo.xz, cameraPosition.xz);
         vFade = (1.0 - smoothstep(${fadeFrom.toFixed(1)}, ${fadeTo.toFixed(1)}, dd))${near ? ` * smoothstep(${(near * 0.6).toFixed(1)}, ${near.toFixed(1)}, dd)` : ''};
-        vHaze = smoothstep(${(fadeFrom * 0.25).toFixed(1)}, ${fadeTo.toFixed(1)}, dd);`,
+        vHaze = smoothstep(${(fadeFrom * 0.25).toFixed(1)}, ${fadeTo.toFixed(1)}, dd);
+        // (And well before the far edge of what's drawn at all: never sliced off by it, however short the view.)
+        vFade *= 1.0 - smoothstep(uFar * 0.62, uFar * 0.9, -mvPosition.z);
+        vHaze = max(vHaze, smoothstep(uFar * 0.3, uFar * 0.9, -mvPosition.z));`,
       );
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float vFade;\nvarying float vHaze;\nuniform vec3 uHaze;')
@@ -232,7 +238,8 @@ export class SkyLayers {
    * @param horizon  the sky's colour low down (for the haze)
    * @param skyGlow  the clouds' self-light (as Clouds')
    */
-  update(dt, focus, clouds, sky, horizon, skyGlow, generator, sea = 0) {
+  update(dt, focus, clouds, sky, horizon, skyGlow, generator, sea = 0, far = null) {
+    if (far) FAR.value = far;
     const cover = sky?.cover ?? 0.3, storm = sky?.storm ?? 0, rain = sky?.weather?.rain ?? 0;
     const overcast = Math.min(1, Math.max(0, (cover - 0.5) / 0.45));
     const wind = clouds.wind, wl = Math.hypot(wind.x, wind.z) || 1, travel = clouds.travel;

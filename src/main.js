@@ -3616,7 +3616,7 @@ function tick(now) {
   if (shadowTurn === 0 || cloudOwed > 0.1) {
     clouds.update(cloudOwed, camera.position, dayNight.horizon, generator, wind, cloudSky);
     skyLayers.visible = clouds.group.visible;
-    if (clouds.group.visible) skyLayers.update(cloudOwed, camera.position, clouds, cloudSky, dayNight.horizon, dayNight.horizon, generator, WORLD.seaLevel);
+    if (clouds.group.visible) skyLayers.update(cloudOwed, camera.position, clouds, cloudSky, dayNight.horizon, dayNight.horizon, generator, WORLD.seaLevel, camera.far);
     cloudOwed = 0;
   }
   showers.update(dt, camera, clouds.wind, wind, dayNight.horizon, scene.fog);
