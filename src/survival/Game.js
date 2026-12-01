@@ -15,6 +15,7 @@ import { Survival } from './Survival.js';
 import { TreeFinds } from './TreeFinds.js';
 import { Stats } from './Stats.js';
 import { Progress, SKILLS } from './Progress.js';
+import { STEPS, rollAmbitions, ambition } from './Guide.js';
 import { EQUINE, Wildlife } from '../wildlife/Wildlife.js';
 import { LANDMARKS, FOUND_KINDS } from '../world/landmarkSites.js';
 
@@ -218,6 +219,7 @@ export class Game {
     // The Lost Keep: its gate opened (all the trophies set in its altar), its heart reached, what the old maps have told of it.
     this.keep = { open: false, won: false, clues: 0, mark: null };
     this.territories = [];
+    this.guide = { step: 0, ambitions: [] };
     this.waypoint = null; // (where an old map showed ruins: { x, z, key })
     this.cooldown = 0;
     this.pending = []; // blows landing a moment after the swing: { time, fn }
@@ -282,6 +284,8 @@ export class Game {
   /** Starts you afresh: full health, and (but in survival) the test kit. */
   newLife() {
     this.age = 0;
+    // (The first steps from the start, and three ambitions for this life: see Guide.js.)
+    this.guide = { step: 0, ambitions: rollAmbitions((Date.now() ^ (Math.random() * 1e9)) >>> 0) };
     this.record.reset();
     this.stats.reset();
     this.dead = false;
@@ -370,6 +374,7 @@ export class Game {
       this.age = saved.player.age ?? 0;
       this.record.load(saved.player.record);
       this.stats.load(saved.player.numbers);
+      this.guide = saved.player.guide ?? { step: STEPS.length, ambitions: rollAmbitions(Date.now()) }; // (a life begun before there were first steps: none for it)
       this.hud.alive();
       this.controls.frozen = false;
     } else {
@@ -397,7 +402,7 @@ export class Game {
       journal: { places: [...this.journal.places], animals: [...this.journal.animals] },
       keep: this.keep,
       territories: this.territories,
-      player: this.survival.alive ? { inventory: this.inventory.toJSON(), stats: this.survival.toJSON(), record: this.record.toJSON(), numbers: this.stats.toJSON(), spawn: this.spawn, age: Math.round(this.age * 1000) / 1000 } : null,
+      player: this.survival.alive ? { inventory: this.inventory.toJSON(), stats: this.survival.toJSON(), record: this.record.toJSON(), numbers: this.stats.toJSON(), spawn: this.spawn, age: Math.round(this.age * 1000) / 1000, guide: this.guide } : null,
     };
     this.stats.saveTotals();
     try {
@@ -1493,6 +1498,38 @@ export class Game {
     if ((this.ruinsSeen?.size ?? 0) > 0) this.#achieve('ruin');
     if (this.keep?.open) this.#achieve('keep');
     this.hud.skillsButton(this.record);
+    this.#guideStep();
+  }
+
+  // The first steps of a life, one at a time (the next shown at the top of
+  // the screen till it's done), and this life's three ambitions, each with
+  // its reward (in your pack, or at your feet). See Guide.js.
+  #guideStep() {
+    const g = this.guide;
+    if (!g) return;
+    while (g.step < STEPS.length && STEPS[g.step].done(this)) {
+      g.step++;
+      this.dirty = true;
+      this.sound?.call('pickup', 0, 0.35);
+      if (g.step < STEPS.length) this.hotbar?.flash(`Done. Next: ${STEPS[g.step].text}`);
+    }
+    this.hud.goal?.(g.step < STEPS.length && this.mode === 'survival' ? `${g.step + 1} of ${STEPS.length}: ${STEPS[g.step].text}` : null);
+    for (const a of g.ambitions) {
+      const def = ambition(a.id);
+      if (a.done || !def?.done(this)) continue;
+      a.done = true;
+      this.dirty = true;
+      const got = [];
+      for (const [id, n] of def.reward) {
+        const st = Inventory.stack(id, n);
+        const left = this.inventory.add(st);
+        if (left) { const p = this.camera.position; this.items.drop({ ...st, count: left }, p.x, p.y - 1.4, p.z); }
+        got.push(`${n} ${(ITEMS[id]?.name ?? id).toLowerCase()}`);
+      }
+      this.hud.toast(`◆ Ambition: ${def.text}. Your reward: ${got.join(', ')}`);
+      this.sound?.call('craft', 0, 0.6);
+    }
+    this.hud.ambitions = g.ambitions.map((a) => ({ text: ambition(a.id)?.text ?? a.id, done: a.done, reward: (ambition(a.id)?.reward ?? []).map(([id, n]) => `${n} ${(ITEMS[id]?.name ?? id).toLowerCase()}`).join(', ') }));
   }
 
   // B: your horse's saddlebags (riding it, or close by it).
@@ -3732,7 +3769,15 @@ export class Game {
     }
     this.stats.add('nights', 1);
     const label = this.dayLabel?.();
-    if (label) this.hud.morningCard(label.big, label.small);
+    if (label) {
+      const open = (this.guide?.ambitions ?? []).filter((a) => !a.done).map((a) => ambition(a.id)?.text).filter(Boolean);
+      const raidsNow = pressure.raids > 0 && !this.raidsTold;
+      if (raidsNow) this.raidsTold = true;
+      const note = raidsNow ? 'You have been here long enough to be noticed: keep your stores shut tight at night'
+        : this.guide?.step < STEPS.length ? `Today: ${STEPS[this.guide.step].text}`
+        : open.length ? `Ambition: ${open[Math.floor(this.age) % open.length]}` : '';
+      this.hud.morningCard(label.big, label.small, note);
+    }
   }
 
   // --- Snares, and fires left burning ---------------------------------------------------

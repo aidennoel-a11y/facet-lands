@@ -81,7 +81,8 @@ export class Hud {
       <div class="grime-edge"></div>
       <div class="sleep-fade"></div>
       <p class="sleep-note" hidden></p>
-      <div class="morning-card" hidden><b></b><span></span></div>
+      <div class="morning-card" hidden><b></b><span></span><em></em></div>
+      <p class="goal-line" hidden></p>
       <button type="button" class="skills-button" hidden title="Skills and achievements (K)" aria-label="Skills and achievements"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3l3.6 8 8.4.8-6.4 5.6 1.9 8.4L16 21.4 8.5 25.8l1.9-8.4L4 11.8l8.4-.8z" fill="#f2d880"/></svg><b></b></button>
       <section class="journal-ui" hidden aria-label="Journal">
         <header><h2>Journal</h2><p>What you've found on your travels · Y or Esc to close</p></header>
@@ -90,6 +91,8 @@ export class Hud {
       <section class="skills-ui" hidden aria-label="Skills and achievements">
         <header><h2>Skills</h2><p>Better the more you do them · K or Esc to close</p></header>
         <ol class="skill-list"></ol>
+        <h2 class="ach-head amb-head" hidden>This life's ambitions</h2>
+        <ol class="ach-list amb-list"></ol>
         <h2 class="ach-head">Achievements</h2>
         <ol class="ach-list"></ol>
         <h2>Statistics</h2>
@@ -351,16 +354,26 @@ export class Hud {
   }
 
   /** The morning's card as you wake: a big line ("Day 12") and a small one ("Spring · day 3 of 12"). */
-  morningCard(big, small) {
+  morningCard(big, small, note = '') {
     const el = this.el('.morning-card');
     el.querySelector('b').textContent = big;
     el.querySelector('span').textContent = small ?? '';
+    el.querySelector('em').textContent = note ?? '';
     el.hidden = false;
     el.classList.remove('mc-show');
     void el.offsetWidth;
     el.classList.add('mc-show');
     clearTimeout(this.morningT);
     this.morningT = setTimeout(() => (el.hidden = true), 5200);
+  }
+
+  /** The next of the first steps, at the top of the screen (or none: null). */
+  goal(text) {
+    const el = this.el('.goal-line');
+    if (this.goalText === text) return;
+    this.goalText = text;
+    el.hidden = !text;
+    if (text) el.textContent = `▸ ${text}`;
   }
 
   toggleSkills(record) {
@@ -378,10 +391,14 @@ export class Hud {
       const l = record.level(s.id), next = Math.round(record.toNext(s.id) * 100);
       return `<li><div class="sk-top"><b>${s.name}</b><span>Level ${l}${l >= MAX_LEVEL ? ' (master)' : ''}</span></div><span class="sk-bar"><i style="width:${l >= MAX_LEVEL ? 100 : next}%"></i></span><p>${s.what}. <em>${s.how}.</em></p></li>`;
     }).join('');
+    // (This life's three ambitions, above the achievements: see Guide.js.)
+    const amb = (this.ambitions ?? []).map((a) => `<li class="${a.done ? 'got' : ''}"><b>${a.done ? '◆' : '◇'} ${a.text}</b><p>Reward: ${a.reward}${a.done ? ' · done' : ''}</p></li>`).join('');
+    this.el('.amb-list').innerHTML = amb;
+    this.el('.amb-head').hidden = !amb;
     const done = ACHIEVEMENTS.filter((a) => record.done.has(a.id)).length;
-    this.el('.ach-head').textContent = `Achievements · ${done} of ${ACHIEVEMENTS.length}`;
+    this.el('.ach-head:not(.amb-head)').textContent = `Achievements · ${done} of ${ACHIEVEMENTS.length}`;
     if (this.stats) this.el('.stat-table tbody').innerHTML = this.stats.rows().map(([label, life, all]) => `<tr><th>${label}</th><td>${life}</td><td>${all}</td></tr>`).join('');
-    this.el('.ach-list').innerHTML = ACHIEVEMENTS.map((a) => {
+    this.el('.ach-list:not(.amb-list)').innerHTML = ACHIEVEMENTS.map((a) => {
       const day = record.done.get(a.id);
       return `<li class="${day ? 'got' : ''}"><b>${day ? '★' : '☆'} ${a.name}</b><p>${a.what}${day ? ` · day ${day}` : ''}</p></li>`;
     }).join('');
