@@ -1,6 +1,7 @@
 import { BufferAttribute, Color, Group, IcosahedronGeometry, InstancedMesh, Matrix4, MeshLambertMaterial, Object3D, Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { hashSeed, mulberry32 } from '../noise/random.js';
+import { addForming, formAttribute, markPuff } from '../render/cloudForm.js';
 import { paintCloudShadows } from '../render/cloudShadow.js';
 
 const WHITE = new Color(0xffffff);
@@ -11,29 +12,41 @@ const here = { cover: 0, rain: 0, storm: 0 };
 const tint = new Color();
 
 /**
- * One low-poly cumulus: a row of lumpy icosahedron puffs with their bottoms
- * sliced flat, coloured per face from a blue-grey belly to a white top.
+ * One cumulus, soft and heaped: a row of round puffs along its flat base,
+ * smaller ones bubbling up over them (the cauliflower top), each its own
+ * rounded lumpy ball, shaded smoothly from a blue-grey belly to a white top.
+ * Each puff tagged to form in its own time (see cloudForm).
  */
 function cloudGeometry(rand) {
   const puffs = [];
-  const count = 4 + Math.floor(rand() * 5);
+  const count = 4 + Math.floor(rand() * 4);
   const length = 40 + rand() * 60;
+  const add = (r, x, y, z, seed) => {
+    const g = new IcosahedronGeometry(r, r > 13 ? 2 : 1); // (the big ones finer, so none shows flat faces)
+    const pos = g.attributes.position;
+    for (let k = 0; k < pos.count; k++) {
+      // (Gently lumpy: hashed from the corner, so shared corners move together.)
+      const px = pos.getX(k), py = pos.getY(k), pz = pos.getZ(k);
+      const h = Math.sin(px * 12.9898 + py * 78.233 + pz * 37.719 + seed * 41.7) * 43758.5453;
+      const sc = 0.92 + (h - Math.floor(h)) * 0.14;
+      pos.setXYZ(k, px * sc, Math.max(py * sc, -r * 0.35), pz * sc); // flat base
+    }
+    g.translate(x, y, z);
+    g.deleteAttribute('uv');
+    puffs.push(markPuff(g, [x, y, z], seed));
+  };
   for (let i = 0; i < count; i++) {
     const t = count === 1 ? 0.5 : i / (count - 1);
     const middle = 1 - Math.abs(t - 0.5) * 1.4; // bigger puffs in the middle
-    const r = (10 + rand() * 10) * (0.6 + 0.6 * middle);
-    const g = new IcosahedronGeometry(r, 0);
-    const pos = g.attributes.position;
-    for (let k = 0; k < pos.count; k++) {
-      // Lumps hashed from the corner position so shared corners move together.
-      const x = pos.getX(k), y = pos.getY(k), z = pos.getZ(k);
-      const h = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719 + i * 4.1) * 43758.5453;
-      const s = 0.85 + (h - Math.floor(h)) * 0.3;
-      pos.setXYZ(k, x * s, Math.max(y * s, -r * 0.3), z * s); // flat base
+    const r = (10 + rand() * 9) * (0.6 + 0.6 * middle);
+    const x = (t - 0.5) * length, y = (rand() - 0.3) * r * 0.4 + middle * r * 0.3, z = (rand() - 0.5) * r * 0.9;
+    add(r, x, y, z, rand() * 0.5);
+    // (Smaller puffs heaped up over it: the billowing top.)
+    for (let k = 0; k < 2; k++) {
+      if (rand() < 0.35) continue;
+      const rr = r * (0.45 + rand() * 0.25);
+      add(rr, x + (rand() - 0.5) * r * 0.9, y + r * (0.45 + rand() * 0.35), z + (rand() - 0.5) * r * 0.7, 0.3 + rand() * 0.7);
     }
-    g.translate((t - 0.5) * length, (rand() - 0.3) * r * 0.5 + middle * r * 0.3, (rand() - 0.5) * r * 0.9);
-    g.deleteAttribute('uv');
-    puffs.push(g);
   }
   const g = mergeGeometries(puffs);
   g.computeVertexNormals();
@@ -43,11 +56,10 @@ function cloudGeometry(rand) {
   const pos = g.attributes.position;
   const colors = new Float32Array(pos.count * 3);
   const c = new Color();
-  for (let f = 0; f < pos.count; f += 3) {
-    const cy = (pos.getY(f) + pos.getY(f + 1) + pos.getY(f + 2)) / 3;
-    const t = Math.pow((cy - min.y) / (max.y - min.y), 0.7);
-    c.copy(BELLY).lerp(WHITE, t).multiplyScalar(0.95 + rand() * 0.08);
-    for (let k = 0; k < 3; k++) colors.set([c.r, c.g, c.b], (f + k) * 3);
+  for (let k = 0; k < pos.count; k++) {
+    const t = Math.pow((pos.getY(k) - min.y) / (max.y - min.y), 0.7);
+    c.copy(BELLY).lerp(WHITE, t);
+    colors.set([c.r, c.g, c.b], k * 3);
   }
   g.setAttribute('color', new BufferAttribute(colors, 3));
   return g;
@@ -103,10 +115,9 @@ export class Clouds {
     this.range = range;
     this.wind = { x: 5.5, z: 1.8 }; // m/s
 
-    this.solid = new MeshLambertMaterial({ vertexColors: true, flatShading: true });
+    this.solid = new MeshLambertMaterial({ vertexColors: true }); // (smooth: soft, rounded billows)
     this.wispy = new MeshLambertMaterial({
       vertexColors: true,
-      flatShading: true,
       transparent: true,
       opacity: 0.5,
       depthWrite: false,
@@ -114,6 +125,8 @@ export class Clouds {
     this.glowUniforms = { glow: { value: new Color() }, glowStrength: { value: 0 }, sunView: { value: new Vector3(0, 1, 0) } };
     addSunsetGlow(this.solid, this.glowUniforms);
     addSunsetGlow(this.wispy, this.glowUniforms);
+    addForming(this.solid);
+    addForming(this.wispy);
     this.cover = 0.3;
 
     const rand = mulberry32(hashSeed(seed));
@@ -159,7 +172,11 @@ export class Clouds {
     }
     this.meshes = [];
     for (const { shape, wispy, list } of kinds.values()) {
-      const mesh = new InstancedMesh(shapes[shape], wispy ? this.wispy : this.solid, list.length);
+      // (Its own copy of the shape: each mesh with its clouds' formed-ness, see cloudForm.)
+      const geometry = shapes[shape].clone();
+      const form = formAttribute(geometry, list.length);
+      const mesh = new InstancedMesh(geometry, wispy ? this.wispy : this.solid, list.length);
+      mesh.userData.form = form;
       mesh.castShadow = false; // (their shadows are painted: see cloudShadow)
       mesh.frustumCulled = false; // (spread right across the sky)
       mesh.renderOrder = wispy ? 2 : 0;
@@ -246,20 +263,26 @@ export class Clouds {
       // (How many of them the sky's regime allows (see SkyLayers.skyRegime): fewer under a mackerel
       // sky or a sheet of cirrus, few early and late on a fair day; all of them under a grey sky.)
       const share = d.overcast > 0.3 ? 1 : this.lowShare;
-      const grown = Math.min(1, Math.max(0, (d.cover * (0.15 + 0.85 * share) - d.rank) / 0.08 + 0.5));
-      cloud.visible = grown > 0.01;
+      const target = Math.min(1, Math.max(0, (d.cover * (0.15 + 0.85 * share) - d.rank) / 0.08 + 0.5));
+      // (Forming slowly, over a minute or two, a puff at a time; dissolving as slowly. Just wrapped
+      // round, out in the fog, it's simply as it should be.)
+      d.form = d.form === undefined || d.snapForm ? target : d.form + Math.sign(target - d.form) * Math.min(Math.abs(target - d.form), dt / 150);
+      d.snapForm = false;
+      const grown = d.form;
+      cloud.visible = grown > 0.005;
       if (cloud.visible) {
         const base = d.scale;
-        const k = (0.35 + 0.65 * grown) * (1 + 1.1 * d.overcast) * (1 + 0.45 * d.storm); // (a storm's clouds run together into a wall)
-        cloud.scale.set(base.x * k, base.y * (0.35 + 0.65 * grown) * (1 + 0.5 * d.overcast), base.z * k);
+        const k = (0.85 + 0.15 * grown) * (1 + 1.1 * d.overcast) * (1 + 0.45 * d.storm); // (a storm's clouds run together into a wall)
+        cloud.scale.set(base.x * k, base.y * (0.85 + 0.15 * grown) * (1 + 0.5 * d.overcast), base.z * k);
       }
+      d.mesh.userData.form.array[d.slot] = grown;
       const p = cloud.position;
       const wrap = (v, f) => f + ((((v - f + half) % this.range) + this.range) % this.range) - half;
       const nx = wrap(d.x0 + this.wind.x * this.travel, focus.x), nz = wrap(d.z0 + this.wind.z * this.travel, focus.z);
       const wrapped = Math.abs(nx - p.x) > half || Math.abs(nz - p.z) > half;
       p.x = nx;
       p.z = nz;
-      if (wrapped) cloud.userData.snap = true;
+      if (wrapped) (cloud.userData.snap = true), (cloud.userData.snapForm = true);
       if (cloud.userData.generator !== generator) {
         cloud.userData.targetY = this.#targetHeight(cloud, generator);
         cloud.userData.generator = generator;
@@ -299,6 +322,7 @@ export class Clouds {
     for (const mesh of this.meshes) {
       mesh.instanceMatrix.needsUpdate = true;
       mesh.instanceColor.needsUpdate = true;
+      mesh.userData.form.needsUpdate = true;
     }
     // A little self-light in the sky's colour gives soft undersides by
     // day, pink-orange at sunset, dim blue at night.

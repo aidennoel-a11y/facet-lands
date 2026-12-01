@@ -1,6 +1,7 @@
-import { BufferAttribute, Color, Group, IcosahedronGeometry, InstancedMesh, Matrix4, MeshLambertMaterial, Object3D } from 'three';
+import { BufferAttribute, Color, Group, Vector3, IcosahedronGeometry, InstancedMesh, Matrix4, MeshLambertMaterial, Object3D } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { hashSeed, mulberry32 } from '../noise/random.js';
+import { addForming, formAttribute, markPuff } from '../render/cloudForm.js';
 
 /**
  * The other kinds of cloud, at their own heights in the sky, each with the
@@ -24,6 +25,17 @@ import { hashSeed, mulberry32 } from '../noise/random.js';
 const WHITE = new Color(0xffffff);
 const tint = new Color();
 const HIDDEN = new Matrix4().makeScale(0, 0, 0);
+
+// The puffs merged into one cloud, each tagged with its middle and the moment it forms (see
+// cloudForm): `when(centre)` for that moment, 0 first .. 1 last (by default, any time).
+function mergePuffs(parts, rand, when = () => rand()) {
+  for (const p of parts) {
+    p.computeBoundingBox();
+    const c = p.boundingBox.getCenter(new Vector3());
+    markPuff(p, [c.x, c.y, c.z], Math.min(1, Math.max(0, when(c))));
+  }
+  return mergeGeometries(parts);
+}
 
 function colourBy(g, low, high, bend = 0.7, vary = 0.08, rand = Math.random) {
   g.computeBoundingBox();
@@ -66,7 +78,7 @@ function cirrusGeometry(rand) {
       parts.push(g);
     }
   }
-  return colourBy(mergeGeometries(parts), new Color(0xe6ecf4), WHITE, 1, 0.04, rand);
+  return colourBy(mergePuffs(parts, rand), new Color(0xe6ecf4), WHITE, 1, 0.04, rand);
 }
 
 // Altocumulus: a broad field of small rounded puffs, as real ones are: no
@@ -95,7 +107,7 @@ function altoGeometry(rand) {
       }
     }
   }
-  const g = mergeGeometries(parts);
+  const g = mergePuffs(parts, rand); // (puffs gathering here and there all over the field)
   g.computeVertexNormals();
   return colourBy(g, new Color(0xc4ccda), WHITE, 0.6, 0.06, rand);
 }
@@ -125,7 +137,8 @@ function towerGeometry(rand) {
     g.translate(140 + Math.cos(a) * reach * 0.8, H - 30 + (rand() - 0.5) * 30 - u * 20, side);
     parts.push(g);
   }
-  const g = mergeGeometries(parts.map((p) => (p.index ? p.toNonIndexed() : p)));
+  // (Building up from its base, as a thunderhead does, the anvil spreading out last.)
+  const g = mergePuffs(parts.map((p) => (p.index ? p.toNonIndexed() : p)), rand, (c) => c.y / (H + 60) + (rand() - 0.5) * 0.15);
   g.computeVertexNormals();
   return colourBy(g, new Color(0x2c323c), new Color(0xf6f8fb), 1.1, 0.07, rand);
 }
@@ -141,7 +154,7 @@ function deckGeometry(rand) {
       parts.push(g);
     }
   }
-  const g = mergeGeometries(parts);
+  const g = mergePuffs(parts, rand);
   g.computeVertexNormals();
   return colourBy(g, new Color(0x5a616c), new Color(0x8e96a2), 1, 0.05, rand);
 }
@@ -185,9 +198,10 @@ export class SkyLayers {
     this.layers = {};
     for (const [name, L] of Object.entries(LAYERS)) {
       const shapes = Array.from({ length: L.shapes }, () => L.make(rand));
-      const material = skyMaterial({ opacity: L.opacity, fadeFrom: L.range * 0.32, fadeTo: L.range * 0.5, near: L.near ?? 0 });
+      const material = addForming(skyMaterial({ opacity: L.opacity, fadeFrom: L.range * 0.32, fadeTo: L.range * 0.5, near: L.near ?? 0 }));
       const meshes = shapes.map((g, k) => {
         const m = new InstancedMesh(g, material, Math.ceil(L.count / shapes.length));
+        m.userData.form = formAttribute(g, Math.ceil(L.count / shapes.length)); // (each cloud's formed-ness: see cloudForm)
         m.frustumCulled = false;
         // (Drawn highest first, so a higher cloud never shows over a lower one: cirrus, then the
         // altocumulus, then the thunderheads, the low cumulus (Clouds) after them, the rain deck last.)
@@ -246,8 +260,10 @@ export class SkyLayers {
         }
         // (Forming and dissolving slowly, in order of rank, as the weather calls for more or fewer.)
         const target = Math.min(1, Math.max(0, (a - d.rank * 0.85) / 0.15));
-        d.amount += (target - d.amount) * Math.min(1, dt / 20);
-        if (d.amount < 0.02) {
+        // (Slowly, a couple of minutes to form or to clear away, a puff at a time.)
+        d.amount += Math.sign(target - d.amount) * Math.min(Math.abs(target - d.amount), dt / (name === 'tower' ? 120 : 180));
+        d.mesh.userData.form.array[d.slot] = d.amount;
+        if (d.amount < 0.005) {
           d.mesh.setMatrixAt(d.slot, HIDDEN);
           continue;
         }
@@ -259,10 +275,10 @@ export class SkyLayers {
           d.ly = d.ly === undefined ? y : d.ly + (y - d.ly) * Math.min(1, dt * 0.2);
           y = d.ly;
         }
-        const g = 0.35 + 0.65 * d.amount;
+        const g = 0.9 + 0.1 * d.amount; // (each puff swells into being itself: see cloudForm)
         p.y = y;
         o.rotation.y = name === 'tower' || name === 'cirrus' ? Math.atan2(-wind.z, wind.x) + (d.turn - Math.PI) * (name === 'cirrus' ? 0.03 : 0.15) : d.turn; // (streaks and anvils lie along the wind)
-        o.scale.set(d.s * g, d.s * (name === 'tower' ? 0.4 + 0.6 * d.amount : g), d.s * g);
+        o.scale.set(d.s * g, d.s * g, d.s * g);
         o.updateMatrix();
         d.mesh.setMatrixAt(d.slot, o.matrix);
         // (Greyer as the sky darkens; the deck darker in heavy rain.)
@@ -272,6 +288,7 @@ export class SkyLayers {
       for (const m of meshes) {
         m.instanceMatrix.needsUpdate = true;
         if (m.instanceColor) m.instanceColor.needsUpdate = true;
+        m.userData.form.needsUpdate = true;
       }
     }
   }
