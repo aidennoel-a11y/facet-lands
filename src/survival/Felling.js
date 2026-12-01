@@ -186,7 +186,7 @@ export class Felling {
       this.#chips(hit.x, (e.at ?? hit.y + 0.8), hit.z, from);
       // (Their notch, cut deeper with each of their blows.)
       let state = this.hits.get(hit.key);
-      if (!state) this.hits.set(hit.key, (state = { blows: 0, cut: Math.max(0.25, Math.min(1.3, (e.at ?? hit.y + 0.8) - hit.y)) }));
+      if (!state) this.hits.set(hit.key, (state = { blows: 0, cut: Math.max(0.25, Math.min(this.#highestCut(hit), (e.at ?? hit.y + 0.8) - hit.y)) }));
       state.blows++;
       const dx = from.x - hit.x, dz = from.z - hit.z, d = Math.hypot(dx, dz) || 1;
       state.fx = (state.fx ?? 0) + dx / d;
@@ -197,6 +197,17 @@ export class Felling {
       if (hit.bush) return this.trees.remove(hit);
       this.#fell(hit, e.cut, e);
     }
+  }
+
+  /**
+   * How high up its trunk a tree can be cut (metres above its foot): where
+   * you strike it, anywhere up its bare trunk, as high as you can reach
+   * (about 3 m), but not up in its branches or crown.
+   */
+  #highestCut(hit) {
+    const prof = this.trees.profile?.(hit.type);
+    const crown = prof ? prof.bottom * hit.t.sy - 0.35 : 1.3;
+    return Math.max(1.3, Math.min(3.1, crown));
   }
 
   /** How many blows a tree takes. */
@@ -215,7 +226,7 @@ export class Felling {
     let state = this.hits.get(hit.key);
     if (!state) {
       // (The cut goes where you first swing at it.)
-      state = { blows: 0, cut: Math.max(0.25, Math.min(1.3, (at ?? hit.y + 0.8) - hit.y)) };
+      state = { blows: 0, cut: Math.max(0.25, Math.min(this.#highestCut(hit), (at ?? hit.y + 0.8) - hit.y)) };
       this.hits.set(hit.key, state);
     }
     state.blows += power;

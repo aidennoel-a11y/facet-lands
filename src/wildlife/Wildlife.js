@@ -2239,12 +2239,15 @@ export class Wildlife {
     if (day > 0.5) for (const h of this.herds) if (h.night) for (const m of h.members) if (this.#nearest(m.x, m.z) > 120) m.gone = true;
 
     // Flocks wheeling over the woods and fields, by day.
-    if (day > 0.4 && (ctx.winter ?? 0) < 0.5 && this.flocks.filter((f) => f.kind === 'starling').length < 1) { // (gone south for the winter)
+    // (Now and then, not always: a flock comes over, and after it's gone, a good while of quiet sky.)
+    this.starlingCool = (this.starlingCool ?? rnd(30, 120)) - 0.5;
+    if (day > 0.4 && (ctx.winter ?? 0) < 0.5 && this.starlingCool <= 0 && this.flocks.filter((f) => f.kind === 'starling').length < 1) { // (gone south for the winter)
+      this.starlingCool = rnd(180, 420);
       const s = spot(260, 380, (x, z) => { const w = wildWeights(g, x, z, {}); return w.temperate + w.savanna + w.pine > 0.6; }, 6);
-      if (s) this.#spawnFlock('starling', s, Math.round(rnd(6, 12)));
+      if (s && Math.random() < 0.6) this.#spawnFlock('starling', s, Math.round(rnd(5, 9)));
     }
     // Gulls over the coast.
-    if (day > 0.2 && count('gull') < 3) {
+    if (day > 0.2 && count('gull') < 2) {
       const s = spot(120, 350, (x, z) => g.getOceanness(x, z) > 0.5, 10) ?? this.#coastSpot(ctx);
       if (s) this.#spawnCircler('gull', s);
     }
@@ -2351,7 +2354,7 @@ export class Wildlife {
         }
         if (!home.birds && ctx.day > 0.3 && this.#crowns(ctx.trees, key)) {
           home.birds = true;
-          const list = this.#crowns(ctx.trees, key), n = Math.round(home.rand() * 2.6 * (1 - 0.88 * ctx.winter)); // (most of them away south in the winter)
+          const list = this.#crowns(ctx.trees, key), n = Math.round(home.rand() * 1.6 * (1 - 0.88 * ctx.winter)); // (most of them away south in the winter)
           for (let k = 0; k < n && list.length; k++) {
             const i = Math.floor(home.rand() * (list.length / 5)) * 5;
             if (list[i + 3] - list[i + 2] < 2.5) continue;
