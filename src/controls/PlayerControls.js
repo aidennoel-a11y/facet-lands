@@ -485,7 +485,19 @@ export class PlayerControls {
 
     // Vertical: gravity, landing, and sticking to the ground going downhill.
     const feetNow = pos.y - this.eyeHeight;
-    const ground = this.#ground(pos.x, feetNow, pos.z);
+    let ground = this.#ground(pos.x, feetNow, pos.z);
+    // (Nudged by something (a stalagmite, a mushroom's stem) to where there's
+    // rock at your head: what's "under" you there is the top of that rock, far
+    // overhead, and you'd be lifted up through it. Back where you were instead.)
+    if (this.grounded && !ground.swim && ground.stand > feetNow + 1.2 && (pos.x !== fromX || pos.z !== fromZ)) {
+      pos.x = fromX;
+      pos.z = fromZ;
+      ground = this.#ground(pos.x, feetNow, pos.z);
+    }
+    // (And standing where the rock comes down right on your head (where, by
+    // a hair, the roof sits lower than it did a step back): you stay where
+    // you stand, never lifted up through the rock to whatever's above it.)
+    if (this.grounded && !ground.swim && ground.inCave && ground.stand > feetNow + 1.2) ground = { ...ground, height: feetNow, stand: feetNow, ceiling: Infinity };
     const floor = ground.stand;
     this.swimming = false;
     const wasGrounded = this.grounded;
@@ -577,6 +589,14 @@ export class PlayerControls {
         this.eyeHeight -= dip;
       }
       this.softLanding = false;
+      // (A sudden step up or down underfoot, walking (a knob of rock, a ledge,
+      // the edge of a boulder): your feet on it at once, but your eyes eased
+      // after them over a moment, not jerked: only what's quicker than
+      // walking up or down any slope is eased.)
+      if (wasGrounded && !slid && this.velocityY <= 0) {
+        const dy = floor - feetNow, quick = Math.max(0, Math.abs(dy) - 4.8 * dt);
+        if (quick > 0 && Math.abs(dy) < 1.3) this.eyeHeight = Math.min(this.standingEye + 0.6, Math.max(this.crouchingEye * 0.6, this.eyeHeight - Math.sign(dy) * quick));
+      }
       feet = floor;
       this.velocityY = 0;
       this.grounded = true;
