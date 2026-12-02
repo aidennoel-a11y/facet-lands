@@ -54,13 +54,15 @@ change each walk), the biggest jump 0.17 m.
 | Where | Before | After |
 |---|---|---|
 | Savanna, clear day (near view) | 1.1M | 0.5M |
-| Deep in a cave | 560k | 380 to 410k |
+| Deep in a cave | 560k | 280 to 340k |
 | In a cave mouth | 2.2M | 1.1 to 1.3M |
 | Pine wood: flowers and heather | 700k | 290k |
 | Pine wood: sticks and stones | 53k | 22k |
 | Jungle: undergrowth in view | 664k | 422k |
 | Jungle: the sun's near shadow, per frame | 1.4M | 0.7M (redrawn every other frame) |
 | A weeping willow past 190 m | 13.5k | 4.1k |
+| Jungle palms and tree ferns past 190 m (High) | 544 / 556 each | 280 / 244 |
+| Pine wood blueberry bushes (High) | 173k | 112k |
 
 What was changed (none of it visible, or only as specks too small to see):
 
@@ -86,6 +88,11 @@ What was changed (none of it visible, or only as specks too small to see):
   stay true, at most a frame old).
 - Weeping willows on the further chunks drawn with a third of their
   streamers, broader.
+- Palms, tree ferns and berry bushes plainer on the further chunks (Medium
+  and High only: Low draws full trees only on the nearest chunks); giant
+  mushrooms plainer past 50 m. The far trees carry the same seasonal marks.
+- Note: the test browser has no graphics card, so it runs at Low unless
+  told `?quality=high`; most measurements above are at Low.
 - The land's remembered grids four times as large: about a tenth quicker to
   start somewhere new, the world the same to the bit (checked).
 
@@ -102,10 +109,9 @@ New suggestions, not in the other lists:
 3. The sun's near shadow redraws some 320k triangles a frame in a pine
    wood, mostly the trees: a cheaper shadow shape for the trees further
    than 60 m or so.
-4. Trees are drawn in full out to 384 m (5x5 chunks), and a jungle's
-   canopy trees, palms and tree ferns are most of its 4 to 5 million
-   triangles: a plainer middle version of the busiest kinds for the outer
-   ring, as the willow now has.
+4. Trees are drawn in full out to 384 m on High: a plainer outer-ring
+   version of the jungle's canopy trees too, as palms and willows now have.
+   And the land itself is 294k triangles on High in a pine wood.
 5. A cave chunk not yet built when you walk into it is felt for point by
    point on the main thread (some 9 ms a step, against 0.07 once built):
    only if you outrun the cave builders, but a stutter while it lasts.
