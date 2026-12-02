@@ -58,6 +58,9 @@ change each walk), the biggest jump 0.17 m.
 | In a cave mouth | 2.2M | 1.1 to 1.3M |
 | Pine wood: flowers and heather | 700k | 290k |
 | Pine wood: sticks and stones | 53k | 22k |
+| Jungle: undergrowth in view | 664k | 422k |
+| Jungle: the sun's near shadow, per frame | 1.4M | 0.7M (redrawn every other frame) |
+| A weeping willow past 190 m | 13.5k | 4.1k |
 
 What was changed (none of it visible, or only as specks too small to see):
 
@@ -73,6 +76,18 @@ What was changed (none of it visible, or only as specks too small to see):
   only those near are drawn; heather past 45 m is a plainer clump.
 - Sticks, stones and the like: the same, out to about 110 m.
 - Great boulders: coarser faces past 800 m, as the land is coarser there.
+- Out of season, not drawn at all: mushrooms (outside autumn and the wet),
+  flowers (late autumn and winter), fallen leaves (outside autumn). Each was
+  shrunk to nothing in its shader but still drawn.
+- The forest floor's plants in a quarter-mesh for each quarter round you (so
+  those behind you aren't drawn), fading out past 130 m.
+- The sun's near shadow map redrawn every other frame, the far one every
+  fourth (each map's matrices change only as it's redrawn, so the shadows
+  stay true, at most a frame old).
+- Weeping willows on the further chunks drawn with a third of their
+  streamers, broader.
+- The land's remembered grids four times as large: about a tenth quicker to
+  start somewhere new, the world the same to the bit (checked).
 
 ## Still to look at
 
@@ -87,6 +102,10 @@ New suggestions, not in the other lists:
 3. The sun's near shadow redraws some 320k triangles a frame in a pine
    wood, mostly the trees: a cheaper shadow shape for the trees further
    than 60 m or so.
-4. Understory, blueberry bushes and mushrooms on the surface still drawn to
-   the edge of the near chunks, with no fade: the same treatment as the
-   flowers.
+4. Trees are drawn in full out to 384 m (5x5 chunks), and a jungle's
+   canopy trees, palms and tree ferns are most of its 4 to 5 million
+   triangles: a plainer middle version of the busiest kinds for the outer
+   ring, as the willow now has.
+5. A cave chunk not yet built when you walk into it is felt for point by
+   point on the main thread (some 9 ms a step, against 0.07 once built):
+   only if you outrun the cave builders, but a stutter while it lasts.

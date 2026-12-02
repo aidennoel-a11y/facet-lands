@@ -17,7 +17,7 @@ the code is the check of what's in the game.
 | [ideas-100-e-polish.md](ideas-100-e-polish.md) | Settings, game feel, sound, menus, the living world, playing together, Steam (100) |
 | [ideas-100-f-explore.md](ideas-100-f-explore.md) | Exploring, getting better, new lands, fun, after the Lost Keep (100) |
 | [gameplay-review.md](gameplay-review.md) | The core loop, every way to play, the holes in the loop and the major updates to make (Dec 2026); 4 new ideas, the rest pointing to the lists above |
-| [performance-caves.md](performance-caves.md) | Cave loading, moving through caves, and triangles drawn: measured and changed (Dec 2026); 4 new ideas |
+| [performance-caves.md](performance-caves.md) | Cave loading, moving through caves, and triangles drawn: measured and changed (Dec 2026); 5 new ideas |
 
 ## Built so far from the lists
 
