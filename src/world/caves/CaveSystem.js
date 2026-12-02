@@ -1,7 +1,7 @@
 import { BufferAttribute, BufferGeometry } from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CaveField } from './CaveField.js';
-import { buildChunkData, sampleGrid } from './caveMesher.js';
+import { buildChunkData, FLOOR_CELL, floorIndex, sampleGrid } from './caveMesher.js';
 
 const MAX_CACHED = 72; // chunks of cave data kept around (least recently used go first)
 
@@ -167,7 +167,10 @@ export class CaveSystem {
     const now = performance.now();
     if (now < (this.rescueAt ?? 0)) return;
     const S = this.chunkSize;
-    for (const list of [waiting, [...inFlight.values()]]) {
+    // (Only one no builder's started on yet: one a builder has in hand will
+    // be done sooner there than over again here, and here it might mean
+    // working out the lie of the land round it first: a long freeze.)
+    for (const list of [waiting]) {
       for (const job of list) {
         if (now - job.at < 6000 || job.cancelled?.() || Math.abs(job.x - x) > S * 1.01 || Math.abs(job.z - z) > S * 1.01) continue;
         const i = waiting.indexOf(job);
@@ -223,6 +226,7 @@ export class CaveSystem {
       entry.webs = data.webs ?? new Float32Array(0);
       entry.labels = data.labels ?? null;
       entry.portals = data.portals ?? null;
+      entry.floor = data.floor ?? null; // (see meshFloor)
       entry.water = toLiquid(data.water);
       entry.lava = toLiquid(data.lava);
       entry.ready = true;
@@ -478,22 +482,16 @@ export class CaveSystem {
     const entry = this.cache.get(`${Math.floor(x / this.chunkSize)},${Math.floor(z / this.chunkSize)}`);
     const g = entry?.ready ? entry.rock : null;
     if (!g || !entry.grid) return null;
-    const S = 2, N = Math.ceil(this.chunkSize / S) + 1, pos = g.attributes.position.array;
-    if (!entry.floorIndex) {
-      const cells = Array.from({ length: N * N }, () => []);
-      for (let t = 0; t < pos.length; t += 9) {
-        const ax = pos[t], az = pos[t + 2], bx = pos[t + 3], bz = pos[t + 5], cx = pos[t + 6], cz = pos[t + 8];
-        const i0 = Math.max(0, Math.floor(Math.min(ax, bx, cx) / S)), i1 = Math.min(N - 1, Math.floor(Math.max(ax, bx, cx) / S));
-        const k0 = Math.max(0, Math.floor(Math.min(az, bz, cz) / S)), k1 = Math.min(N - 1, Math.floor(Math.max(az, bz, cz) / S));
-        for (let k = k0; k <= k1; k++) for (let i = i0; i <= i1; i++) cells[k * N + i].push(t);
-      }
-      entry.floorIndex = cells.map((c) => Int32Array.from(c));
-    }
+    const S = FLOOR_CELL, N = Math.ceil(this.chunkSize / S) + 1, pos = g.attributes.position.array;
+    // (Worked out by the cave builder, off the main thread; here only for one built here.)
+    entry.floor ??= floorIndex(pos, this.chunkSize);
     const lx = x - entry.grid.x0, lz = z - entry.grid.z0;
     const i = Math.floor(lx / S), k = Math.floor(lz / S);
     if (i < 0 || k < 0 || i >= N || k >= N) return null;
     let best = null;
-    for (const t of entry.floorIndex[k * N + i]) {
+    const { offsets, tris } = entry.floor;
+    for (let q = offsets[k * N + i], end = offsets[k * N + i + 1]; q < end; q++) {
+      const t = tris[q];
       const ax = pos[t], ay = pos[t + 1], az = pos[t + 2], bx = pos[t + 3], by = pos[t + 4], bz = pos[t + 5], cx = pos[t + 6], cy = pos[t + 7], cz = pos[t + 8];
       const d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
       if (Math.abs(d) < 1e-9) continue;

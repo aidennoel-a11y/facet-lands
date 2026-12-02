@@ -1592,11 +1592,14 @@ export function buildChunkData(field, cx, cz, chunkSize) {
     }, chunkSize, g.userData.quarter);
   const { values, x0, z0, cell, n, ny, yMin } = grid;
   const { labels, portals } = cavePortals(grid);
+  const rockPart = pack(rock);
   return {
+    // (Which of the rock's triangles lie over each 2 m square, for standing on: see CaveSystem.meshFloor.)
+    floor: rockPart ? floorIndex(rockPart.position, chunkSize) : null,
     grid: { cx, cz, x0, z0, cell, n, ny, yMin, values },
     labels,
     portals,
-    rock: pack(rock),
+    rock: rockPart,
     rockFar: rock ? pack(plain.far) : null,
     deco: pack(deco.geometry),
     plants: pack(deco.plants),
@@ -1663,10 +1666,35 @@ export function sectioned(part, size, given = null) {
   return out;
 }
 
+/**
+ * Which of a chunk's rock triangles lie over each square of FLOOR_CELL metres
+ * (by their footprint): { offsets, tris }, the triangles (by the index of
+ * their first coordinate in `position`) over square k being tris[offsets[k]
+ * .. offsets[k + 1]). Worked out here, off the main thread, once.
+ */
+export const FLOOR_CELL = 2;
+export function floorIndex(pos, size) {
+  const S = FLOOR_CELL, N = Math.ceil(size / S) + 1, counts = new Int32Array(N * N + 1);
+  const each = (fn) => {
+    for (let t = 0; t < pos.length; t += 9) {
+      const ax = pos[t], az = pos[t + 2], bx = pos[t + 3], bz = pos[t + 5], cx = pos[t + 6], cz = pos[t + 8];
+      const i0 = Math.max(0, Math.floor(Math.min(ax, bx, cx) / S)), i1 = Math.min(N - 1, Math.floor(Math.max(ax, bx, cx) / S));
+      const k0 = Math.max(0, Math.floor(Math.min(az, bz, cz) / S)), k1 = Math.min(N - 1, Math.floor(Math.max(az, bz, cz) / S));
+      for (let k = k0; k <= k1; k++) for (let i = i0; i <= i1; i++) fn(k * N + i, t);
+    }
+  };
+  each((c) => counts[c + 1]++);
+  for (let c = 0; c < N * N; c++) counts[c + 1] += counts[c];
+  const tris = new Int32Array(counts[N * N]), at = counts.slice(0, N * N);
+  each((c, t) => (tris[at[c]++] = t));
+  return { offsets: counts, tris };
+}
+
 /** The ArrayBuffers inside a buildChunkData() result, for transferring. */
 export function chunkDataBuffers(data) {
   const out = [];
   if (data.grid) out.push(data.grid.values.buffer);
+  if (data.floor) out.push(data.floor.offsets.buffer, data.floor.tris.buffer);
   if (data.labels) out.push(data.labels.buffer, data.portals.buffer);
   for (const part of [data.rock, data.rockFar, data.deco, data.plants, data.water, data.lava]) if (part) for (const a of Object.values(part)) out.push(a.buffer);
   out.push(data.obstacles.buffer);
