@@ -295,7 +295,7 @@ export class ChunkManager {
    * @param forward   optional camera view direction, to build what's in view first
    */
   update(position, time = 0, forward = null) {
-    for (const layer of this.layers) layer.update?.(time);
+    for (const layer of this.layers) layer.update?.(time, position);
     this.#tickFades();
     // (Rivers worked out here, on the main thread, for the workers too.)
     const fresh = this.workers.length ? this.generator.rivers?.takeFresh() : null;

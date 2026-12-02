@@ -14,7 +14,7 @@ const HEATHER = [0xffffff, 0xf0e4f4, 0xe4ece0].map((c) => new Color(c)); // (sha
  * bells; the colours its own (the instance colour only shades it).
  * Some 50 triangles.
  */
-function heatherClump() {
+function heatherClump(far = false) {
   const pos = [], col = [];
   const tri = (a, b, c, hex) => {
     pos.push(...a, ...b, ...c);
@@ -22,8 +22,9 @@ function heatherClump() {
     for (let v = 0; v < 3; v++) col.push(k.r, k.g, k.b);
   };
   const FOLIAGE = [0x34512a, 0x42602e, 0x3a4a26], STEM = 0x5a4a30, BELLS = [0x9a4fa8, 0xb868b0, 0x86408e, 0xa85aa0];
-  // (The cushion: narrow blades fanning out low from the middle.)
-  for (let k = 0; k < 8; k++) {
+  // (The cushion: narrow blades fanning out low from the middle. Further off, half as many,
+  // and the bells a single face each: there it's a few pixels, its colours all that shows.)
+  for (let k = 0; k < 8; k += far ? 2 : 1) {
     const a = (k / 8) * Math.PI * 2 + (k % 2) * 0.3, r = 0.26 + (k % 3) * 0.05, w = 0.07;
     const tip = [Math.cos(a) * r, 0.1 + (k % 2) * 0.05, Math.sin(a) * r];
     tri([-Math.sin(a) * w, 0.02, Math.cos(a) * w], [Math.sin(a) * w, 0.02, -Math.cos(a) * w], tip, FOLIAGE[k % 3]);
@@ -35,9 +36,10 @@ function heatherClump() {
     const bx = Math.cos(a) * r, bz = Math.sin(a) * r, h = 0.3 + (k % 3) * 0.07;
     const tx = bx + Math.cos(a) * lean, tz = bz + Math.sin(a) * lean, mid = h * 0.5;
     const mx = bx + (tx - bx) * 0.5, mz = bz + (tz - bz) * 0.5;
-    tri([bx - 0.012, 0.02, bz], [bx + 0.012, 0.02, bz], [mx, mid, mz], STEM);
-    const sw = 0.035, bell = BELLS[k % BELLS.length];
-    for (let f = 0; f < 3; f++) {
+    if (far && k % 2) continue;
+    if (!far) tri([bx - 0.012, 0.02, bz], [bx + 0.012, 0.02, bz], [mx, mid, mz], STEM);
+    const sw = 0.035 * (far ? 1.4 : 1), bell = BELLS[k % BELLS.length];
+    for (let f = 0; f < (far ? 1 : 3); f++) {
       const b0 = (f / 3) * Math.PI * 2, b1 = b0 + (Math.PI * 2) / 3;
       tri([mx + Math.cos(b0) * sw, mid, mz + Math.sin(b0) * sw], [mx + Math.cos(b1) * sw, mid, mz + Math.sin(b1) * sw], [tx, h, tz], bell);
     }
@@ -206,10 +208,13 @@ const tilt = new Quaternion(), lean = new Vector3();
  * chunks right around you.
  */
 export function createFlowerLayer(config) {
-  const stems = stem(), heads = head(), clump = heatherClump();
-  const heatherMaterial = addWind(new MeshLambertMaterial({ side: DoubleSide, flatShading: true, vertexColors: true }), { strength: 0.012, speed: 1.4 });
+  const stems = stem(), heads = head(), clump = heatherClump(), clumpFar = heatherClump(true);
+  // (Shrinking away with distance, as the grass does: past these (m) each is a speck, then nothing.
+  // Those further off than that aren't drawn at all: see pack.)
+  const FLOWER_FADE = [110, 140], HEATHER_FADE = [130, 170];
+  const heatherMaterial = addWind(new MeshLambertMaterial({ side: DoubleSide, flatShading: true, vertexColors: true }), { strength: 0.012, speed: 1.4, fade: HEATHER_FADE });
   const bloom = (material, key, wind = true) => {
-    if (wind) addWind(material, { strength: 0.03, speed: 1.6 });
+    if (wind) addWind(material, { strength: 0.03, speed: 1.6, ...(key === 'flower-stem' || key === 'flower-head' ? { fade: FLOWER_FADE } : {}) });
     const previous = material.onBeforeCompile;
     material.onBeforeCompile = (shader, renderer) => {
       previous?.call(material, shader, renderer);
@@ -229,9 +234,50 @@ export function createFlowerLayer(config) {
   const sunHeadMaterial = sunflowerMaterial(bloom);
   const headMaterial = bloom(new MeshLambertMaterial({ side: DoubleSide }), 'flower-head');
 
+  // Each chunk's flowers and heather, all of them as placed; of those, only
+  // the ones near enough to be seen are put in their meshes (packed to the
+  // front), looked at again each time you've gone a few metres.
+  const packs = new Set();
+  let packedAt = null;
+  // (`far`, a plainer mesh for those past `near`: each goes in the one or the other.)
+  const track = (mesh, reach, far = null, near = 0) => {
+    const entry = { mesh, reach, far, near, all: mesh.instanceMatrix.array.slice(), col: mesh.instanceColor?.array.slice() ?? null, n: mesh.count };
+    packs.add(entry);
+    packedAt = null; // (packed again at once, with these)
+    return entry;
+  };
+  const pack = (eye) => {
+    for (const e of packs) {
+      const { mesh, all, col, reach, n, far, near } = e;
+      mesh.updateWorldMatrix(true, false);
+      const ox = mesh.matrixWorld.elements[12] - eye.x, oz = mesh.matrixWorld.elements[14] - eye.z, r2 = reach * reach, n2 = far ? near * near : Infinity;
+      let m = 0, f = 0;
+      for (let k = 0; k < n; k++) {
+        const dx = all[k * 16 + 12] + ox, dz = all[k * 16 + 14] + oz, d2 = dx * dx + dz * dz;
+        if (d2 > r2) continue;
+        const into = d2 < n2 ? mesh : far, at = into === mesh ? m++ : f++;
+        into.instanceMatrix.array.set(all.subarray(k * 16, k * 16 + 16), at * 16);
+        if (col && into.instanceColor) into.instanceColor.array.set(col.subarray(k * 3, k * 3 + 3), at * 3);
+      }
+      for (const [x, c] of [[mesh, m], [far, f]]) {
+        if (!x) continue;
+        x.count = c;
+        x.instanceMatrix.needsUpdate = true;
+        if (x.instanceColor) x.instanceColor.needsUpdate = true;
+      }
+    }
+  };
+
   return {
     name: 'flowers',
     material: headMaterial,
+
+    update(time, eye) {
+      if (!eye || !packs.size) return;
+      if (packedAt && Math.hypot(eye.x - packedAt.x, eye.z - packedAt.z) < 6) return;
+      packedAt = { x: eye.x, z: eye.z };
+      pack(eye);
+    },
 
     reuseKey: ({ lod }) => (lod > config.grassMaxLod ? 'none' : 'near'),
 
@@ -261,6 +307,7 @@ export function createFlowerLayer(config) {
       headMesh.computeBoundingSphere();
       headMesh.add(stemMesh);
       headMesh.name = 'flowers';
+      headMesh.userData.packs = [track(headMesh, FLOWER_FADE[1] + 2), track(stemMesh, FLOWER_FADE[1] + 2)];
       // (The sunflowers: tall stalks, their heads turned to the sun.)
       if (suns.length) {
         // (Each head knows its stalk's height, to sway with its top: see SUN_SWAY.)
@@ -302,11 +349,22 @@ export function createFlowerLayer(config) {
         hm.receiveShadow = true;
         hm.name = 'heather';
         headMesh.add(hm);
+        // (And the plainer clumps, for those further off: see pack.)
+        const hf = new InstancedMesh(clumpFar, heatherMaterial, heather.length);
+        hf.instanceMatrix.array.set(hm.instanceMatrix.array);
+        hf.instanceColor = hm.instanceColor.clone();
+        hf.boundingSphere = hm.boundingSphere.clone();
+        hf.receiveShadow = true;
+        hf.name = 'heather far';
+        hf.count = 0;
+        headMesh.add(hf);
+        headMesh.userData.packs.push(track(hm, HEATHER_FADE[1] + 2, hf, 45));
       }
       return headMesh;
     },
 
     dispose(mesh) {
+      for (const e of mesh.userData.packs ?? []) packs.delete(e);
       for (const child of mesh.children) {
         if (child.name === 'sunflowers') child.geometry.dispose(); // (its own copy, with the stalks' heights)
         child.dispose();
