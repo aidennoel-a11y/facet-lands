@@ -742,8 +742,8 @@ function mangrove() {
  * `base` at heading `a`, `len` long, widest part way along, rising by
  * `lift` then drooping by `droop`. Shaded top and bottom.
  */
-function frond(base, a, len, w, lift, droop, colorLow, colorHigh, seed) {
-  const n = 5;
+function frond(base, a, len, w, lift, droop, colorLow, colorHigh, seed, segments = 5) {
+  const n = segments;
   const cx = Math.cos(a), cz = Math.sin(a), sx = -Math.sin(a), sz = Math.cos(a);
   const rows = [];
   for (let k = 0; k <= n; k++) {
@@ -777,15 +777,16 @@ function frond(base, a, len, w, lift, droop, colorLow, colorHigh, seed) {
 
 // Tree fern (volcanic highlands): a slim, shaggy trunk topped by a ring of
 // long arching fronds, a couple of young ones still rising in the middle.
-function treeFern() {
+function treeFern(far = false) {
+  const seg = far ? 2 : 5; // (further off, each frond in two lengths, not five: see TREE_GEOMETRIES_FAR)
   const rand = mulberry32(1401);
   const top = [0.15, 3.6, 0.05];
   const fronds = [];
   for (let k = 0; k < 10; k++) {
     const a = (k / 10) * Math.PI * 2 + rand() * 0.3;
-    fronds.push(frond(top, a, 2.4 + rand() * 0.6, 0.42 + rand() * 0.1, 0.8, 2.0 + rand() * 0.5, 0x355f28, 0x78a84a, 1410 + k));
+    fronds.push(frond(top, a, 2.4 + rand() * 0.6, 0.42 + rand() * 0.1, 0.8, 2.0 + rand() * 0.5, 0x355f28, 0x78a84a, 1410 + k, seg));
   }
-  for (let k = 0; k < 3; k++) fronds.push(frond(top, rand() * Math.PI * 2, 1.3, 0.3, 1.5, 0.3, 0x4f8435, 0x8cbc58, 1430 + k));
+  for (let k = 0; k < 3; k++) fronds.push(frond(top, rand() * Math.PI * 2, 1.3, 0.3, 1.5, 0.3, 0x4f8435, 0x8cbc58, 1430 + k, seg));
   return withCrown([part(new CylinderGeometry(0.17, 0.24, 3.7, 6, 2), 0x3a2c22, 0x4d3a2c, { x: 0.07, y: 1.85, lump: 0.1, seed: 1400 })], fronds);
 }
 
@@ -866,7 +867,7 @@ function jungleCanopy() {
 }
 
 // Jungle palm: a slender trunk curving up to a crown of long, drooping fronds.
-function junglePalm() {
+function junglePalm(far = false) {
   const rand = mulberry32(2001);
   const bark = 0x76654e, barkTop = 0x8a7a60;
   const pts = [[0, 0, 0], [0.35, 3, 0.05], [1.0, 6, 0.15], [1.7, 8.6, 0.25]];
@@ -875,7 +876,7 @@ function junglePalm() {
   const fronds = [];
   for (let k = 0; k < 11; k++) {
     const a = (k / 11) * Math.PI * 2 + rand() * 0.3;
-    fronds.push(frond(top, a, 3.2 + rand() * 0.8, 0.5, 0.7, 2.6 + rand() * 0.6, 0x3a742c, 0x78ad4a, 2020 + k));
+    fronds.push(frond(top, a, 3.2 + rand() * 0.8, 0.5, 0.7, 2.6 + rand() * 0.6, 0x3a742c, 0x78ad4a, 2020 + k, far ? 2 : 5));
   }
   for (let k = 0; k < 4; k++) {
     const a = rand() * Math.PI * 2;
@@ -1976,7 +1977,7 @@ markSeasons(TREE_GEOMETRIES);
  * TreeLayer): a weeping willow's curtain of streamers, some 13k triangles,
  * is a few pixels across out there.
  */
-export const TREE_GEOMETRIES_FAR = { weepingWillow: weepingWillow(true) };
+export const TREE_GEOMETRIES_FAR = { weepingWillow: weepingWillow(true), junglePalm: junglePalm(true), treeFern: treeFern(true) };
 
 export function treeGeometry(type, bare, far = false) {
   const g = (far && TREE_GEOMETRIES_FAR[type]) || TREE_GEOMETRIES[type];
