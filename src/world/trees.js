@@ -1524,17 +1524,18 @@ const BLUEBERRY_BLOBS = [
   [-0.6, 0.35, -0.3, 0.62, 0.6],
 ];
 
-function berryBush(blobs, low, high, berries, seed) {
+function berryBush(blobs, low, high, berries, seed, fruit = 30) {
   return withCrown(
     blobs.flatMap(([x, y, z, r], i) => [
       limb([x * 0.2, 0, z * 0.2], [x * 1.1, y + r * 0.3, z * 1.1], 0.04, 0.018, 0x5a3e30, 0x6e4a3a, seed + i),
     ]),
     blobs.map(([x, y, z, r, sy], i) => part(new DodecahedronGeometry(r, 0), low, high, { x, y, z, sy, lump: 0.18, seed: seed + 10 + i })),
-    fruitOn(blobs, 30, 0.1, berries, seed + 20, { low: 0.5 }),
+    fruitOn(blobs, fruit, 0.1, berries, seed + 20, { low: 0.5 }),
   );
 }
-const raspberryBush = () => berryBush(BERRY_BLOBS, 0x3f7a34, 0x74ae50, [0xc01830, 0xa8142a, 0xd82a40], 730);
-const blueberryBush = () => berryBush(BLUEBERRY_BLOBS, 0x365f34, 0x5f8c48, [0x3a3a8a, 0x2c2c6e, 0x4a4a9e], 760);
+// (Further off, a few berries, not thirty: each one far less than a pixel there. See TREE_GEOMETRIES_FAR.)
+const raspberryBush = (far = false) => berryBush(BERRY_BLOBS, 0x3f7a34, 0x74ae50, [0xc01830, 0xa8142a, 0xd82a40], 730, far ? 6 : 30);
+const blueberryBush = (far = false) => berryBush(BLUEBERRY_BLOBS, 0x365f34, 0x5f8c48, [0x3a3a8a, 0x2c2c6e, 0x4a4a9e], 760, far ? 6 : 30);
 
 // Cherry blossom: a short, dark, leaning trunk forking low into many long
 // boughs that reach out wide and droop at their ends, each splitting into
@@ -1977,7 +1978,8 @@ markSeasons(TREE_GEOMETRIES);
  * TreeLayer): a weeping willow's curtain of streamers, some 13k triangles,
  * is a few pixels across out there.
  */
-export const TREE_GEOMETRIES_FAR = { weepingWillow: weepingWillow(true), junglePalm: junglePalm(true), treeFern: treeFern(true) };
+export const TREE_GEOMETRIES_FAR = { weepingWillow: weepingWillow(true), junglePalm: junglePalm(true), treeFern: treeFern(true), raspberryBush: raspberryBush(true), blueberryBush: blueberryBush(true) };
+markSeasons(TREE_GEOMETRIES_FAR); // (turning, falling, fruiting with the seasons, as the full ones do)
 
 export function treeGeometry(type, bare, far = false) {
   const g = (far && TREE_GEOMETRIES_FAR[type]) || TREE_GEOMETRIES[type];
