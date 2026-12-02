@@ -896,7 +896,7 @@ export class TerrainGenerator {
           v = smoothstep(0.15, 0.5, near) * (1 - smoothstep(0.75, 0.95, here));
           if (v > 0) v *= smoothstep(0.3, 0.6, this.#openSea(cx, cz));
         }
-        if (cache.size > 50000) cache.clear();
+        if (cache.size > 200000) cache.clear();
         cache.set(key, v);
       }
       return v;
@@ -1136,7 +1136,7 @@ export class TerrainGenerator {
       let v = map.get(k);
       if (v === undefined) {
         v = f(i, j);
-        if (map.size > 40000) map.clear();
+        if (map.size > 160000) map.clear();
         map.set(k, v);
       }
       return v;
@@ -1185,7 +1185,7 @@ export class TerrainGenerator {
       let v = map.get(k);
       if (v === undefined) {
         v = f(i, j);
-        if (map.size > 40000) map.clear();
+        if (map.size > 160000) map.clear();
         map.set(k, v);
       }
       return v;
@@ -1830,7 +1830,7 @@ export class TerrainGenerator {
           v += jz(i * G + Math.cos(a) * 250, j * G + Math.sin(a) * 250);
         }
         v /= 10;
-        if (cache.size > 50000) cache.clear();
+        if (cache.size > 200000) cache.clear();
         cache.set(key, v);
       }
       return v;
@@ -1867,7 +1867,7 @@ export class TerrainGenerator {
           if (q > hi) hi = q;
           if (d === 300 && q > near) near = q;
         }
-        if (cache.size > 50000) cache.clear();
+        if (cache.size > 200000) cache.clear();
         cache.set(key, (v = [hi, near]));
       }
       return v[which];
@@ -2052,7 +2052,7 @@ export class TerrainGenerator {
           sum += this.#rawAridityAt(i * G + Math.cos(a) * 450, j * G + Math.sin(a) * 450);
         }
         v = 0.9 * smoothstep(0.8, 1.3, sum / 10);
-        if (cache.size > 50000) cache.clear();
+        if (cache.size > 200000) cache.clear();
         cache.set(key, v);
       }
       return v;
@@ -2082,7 +2082,7 @@ export class TerrainGenerator {
           const a = (k / 8) * Math.PI * 2;
           for (const d of [170, 380]) v = Math.max(v, m(i * G + Math.cos(a) * d, j * G + Math.sin(a) * d));
         }
-        if (cache.size > 50000) cache.clear();
+        if (cache.size > 200000) cache.clear();
         cache.set(key, v);
       }
       return v;
