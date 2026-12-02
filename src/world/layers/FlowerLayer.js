@@ -273,6 +273,11 @@ export function createFlowerLayer(config) {
     material: headMaterial,
 
     update(time, eye) {
+      // (Out of bloom, late in the autumn and through the winter, the flowers are each shrunk
+      // to nothing (see bloom): not drawn at all then. The heather's there all year.)
+      const sm = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+      const out = (1 - sm(0.2, 0.8, seasonUniforms.uAutumn.value)) * (1 - sm(0, 0.3, seasonUniforms.uWinter.value)) > 0.001;
+      for (const m of [stemMaterial, headMaterial, sunStalkMaterial, sunHeadMaterial]) if (m.visible !== out) m.visible = out;
       if (!eye || !packs.size) return;
       if (packedAt && Math.hypot(eye.x - packedAt.x, eye.z - packedAt.z) < 6) return;
       packedAt = { x: eye.x, z: eye.z };

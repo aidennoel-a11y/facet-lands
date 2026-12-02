@@ -74,6 +74,12 @@ export function createLeafLayer() {
     name: 'leaves',
     material,
 
+    // (Nothing to draw outside the autumn: each pile shrunk to nothing then, see the material.)
+    update() {
+      const on = seasonUniforms.uAutumn.value > 0.05;
+      if (material.visible !== on) material.visible = on;
+    },
+
     reuseKey: ({ lod }) => (lod > 1 ? 'none' : 'near'),
 
     build({ cx, cz, lod, prepared, groundHeightAt, generator, config }) {

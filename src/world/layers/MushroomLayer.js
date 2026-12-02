@@ -105,10 +105,13 @@ export function createMushroomLayer() {
      * pixel, and there are hundreds in a wood. (Call each frame.)
      */
     refresh(eye) {
+      // (And none at all while none are up: out of season, each shrunk to nothing (see the material), so not drawn.)
+      const w = seasonUniforms.uWinter.value, t = Math.min(1, Math.max(0, (w - 0.3) / 0.4));
+      const up = Math.max(seasonUniforms.uAutumn.value, 0.6 * seasonUniforms.uWet.value) * (1 - t * t * (3 - 2 * t)) > 0.001;
       for (const g of groups) {
         const [x0, z0, x1, z1] = g.userData.box;
         const dx = eye.x < x0 ? x0 - eye.x : eye.x > x1 ? eye.x - x1 : 0, dz = eye.z < z0 ? z0 - eye.z : eye.z > z1 ? eye.z - z1 : 0;
-        g.visible = dx * dx + dz * dz < 3600;
+        g.visible = up && dx * dx + dz * dz < 3600;
       }
     },
     material,
