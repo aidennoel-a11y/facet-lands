@@ -25,6 +25,21 @@ export function rockCandidates(generator, config, cx, cz) {
   const z0 = cz * chunkSize;
   const seed = generator.seed ^ 0x3c6ef372;
   const { snowLine } = generator.getBiome(x0 + chunkSize / 2, z0 + chunkSize / 2);
+  // (The lie of the land round about, for how steeply it rises from each
+  // spot, from a coarse grid of heights worked out once each (as they're
+  // first wanted) and read between: the exact ground's far too slow to
+  // look at a dozen times over for every spot.)
+  const G = 8, grid = new Map();
+  const node = (i, j) => {
+    const k = i * 65536 + j;
+    let h = grid.get(k);
+    if (h === undefined) grid.set(k, (h = generator.getHeight(i * G, j * G)));
+    return h;
+  };
+  const roughHeight = (x, z) => {
+    const fx = x / G, fz = z / G, i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j;
+    return (node(i, j) * (1 - u) + node(i + 1, j) * u) * (1 - v) + (node(i, j + 1) * (1 - u) + node(i + 1, j + 1) * u) * v;
+  };
   for (let j = 0; j < cells; j++) {
     for (let i = 0; i < cells; i++) {
       const gi = cx * cells + i;
@@ -127,7 +142,7 @@ export function rockCandidates(generator, config, cx, cz) {
         let rise = 0;
         for (let k = 0; k < 6; k++) {
           const a = (k / 6) * Math.PI * 2 + 0.3;
-          for (const d of [16, 32]) rise = Math.max(rise, (generator.getHeight(wx + Math.cos(a) * d, wz + Math.sin(a) * d) - land) / d);
+          for (const d of [16, 32]) rise = Math.max(rise, (roughHeight(wx + Math.cos(a) * d, wz + Math.sin(a) * d) - land) / d);
         }
         // Mesas shed only a scattering of rock, not great heaps.
         const shed = 1 - 0.8 * mesa;

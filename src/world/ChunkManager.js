@@ -583,15 +583,77 @@ export class ChunkManager {
    */
   #dispatch() {
     if (this.workers.length && !this.#recall()) return;
-    while (this.workers.length && this.queue.length) {
+    const gated = this.#gating();
+    // (What this thread's worked out of the rivers, passed on before any land's handed out.)
+    if (gated) {
+      const fresh = this.generator.rivers.takeFresh();
+      if (fresh) this.#shareRivers({ seed: this.generator.seedText, delta: fresh });
+    }
+    // (Land whose rivers aren't laid out yet waits: they're asked of the
+    // idle builders a region each, all at once (see #riversAhead), not
+    // worked out by every builder that's given land there, each for itself.)
+    let i = this.queue.length - 1, waiting = false;
+    while (this.workers.length && i >= 0) {
       // (A new world: one job at first, to one worker, which works out the
       // rivers round about; the rest start once they have its rivers to
       // build on, instead of all working out the same ones at once. See #shareRivers.)
-      if (!this.scouted && this.inFlight.size) break;
+      if (!gated && !this.scouted && this.inFlight.size) break;
+      if (gated && !this.#riversReady(this.queue[i])) {
+        if (!waiting) (waiting = true), (this.gate.first = this.gate.lacks);
+        i--;
+        continue;
+      }
       const worker = this.#idleWorker();
       if (!worker) break;
-      this.#send(worker, this.queue.pop());
+      this.#send(worker, this.queue.splice(i, 1)[0]);
+      i--;
     }
+    if (waiting) this.#riversAhead(...this.gate.first);
+  }
+
+  // Whether land waits for its rivers (see #dispatch): with builders that can
+  // lay them out a region at a time, till they've gone quiet a long while.
+  #gating() {
+    const g = this.gate;
+    if (!this.workers.length || !this.generator.rivers?.big?.prepareRaw || !this.generator.rivers.hasRegion) return false;
+    if (g?.seed !== this.generator.seedText) this.gate = { seed: this.generator.seedText, ready: new Set(), off: false, since: performance.now(), last: '' };
+    return !this.gate.off;
+  }
+
+  // Whether the rivers a chunk's land needs are all known here (so every
+  // builder has them too): those of each region it reaches into.
+  #riversReady(job) {
+    const { REGION, RIVER_REACH, STREAM_REACH } = RIVER_LAYOUT, rivers = this.generator.rivers, ready = this.gate.ready;
+    const C = this.config.chunkSize, m = 24;
+    const r0 = Math.floor((job.cx * C - m) / REGION), r1 = Math.floor(((job.cx + 1) * C + m) / REGION);
+    const q0 = Math.floor((job.cz * C - m) / REGION), q1 = Math.floor(((job.cz + 1) * C + m) / REGION);
+    for (let rj = q0; rj <= q1; rj++) {
+      for (let ri = r0; ri <= r1; ri++) {
+        const key = ri * 100003 + rj;
+        if (ready.has(key)) continue;
+        if (!rivers.coveredAt((ri + 0.5) * REGION, (rj + 0.5) * REGION)) {
+          const lacks = () => ((this.gate.lacks = [(ri + 0.5) * REGION, (rj + 0.5) * REGION]), false);
+          for (let dj = -RIVER_REACH; dj <= RIVER_REACH; dj++) for (let di = -RIVER_REACH; di <= RIVER_REACH; di++) if (!rivers.hasRegion('rivers', ri + di, rj + dj)) return lacks();
+          for (let dj = -STREAM_REACH; dj <= STREAM_REACH; dj++) for (let di = -STREAM_REACH; di <= STREAM_REACH; di++) if (!rivers.hasRegion('streams', ri + di, rj + dj)) return lacks();
+        }
+        ready.add(key);
+      }
+    }
+    return true;
+  }
+
+  // The rivers round a region land's waiting on, asked of the idle
+  // builders (see prepareAround); the great rivers' index finished off
+  // here once their courses are in (quick, then). If nothing comes of it
+  // for a long while, land no longer waits.
+  #riversAhead(x, z) {
+    const g = this.gate;
+    const state = this.prepareAround(x, z);
+    if (state === 'none') return void (g.off = true);
+    if (state === 'finish') for (const _ of this.generator.rivers.big.prepare(x, z)) {} // eslint-disable-line no-unused-vars
+    const now = `${state} ${this.preparing?.asked.size} ${this.preparing?.out}`;
+    if (now !== g.last) (g.last = now), (g.since = performance.now());
+    else if (performance.now() - g.since > 30000) g.off = true;
   }
 
   /** The most urgent queued job to build here (without workers), or -1. */

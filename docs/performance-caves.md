@@ -115,3 +115,22 @@ New suggestions, not in the other lists:
 5. A cave chunk not yet built when you walk into it is felt for point by
    point on the main thread (some 9 ms a step, against 0.07 once built):
    only if you outrun the cave builders, but a stutter while it lasts.
+
+## World loading (v309)
+
+Measured on a 4-core headless test machine (software graphics, so frame times there are far slower than on a real computer):
+
+| Seed | Old: loading screen done | New | Old: whole view filled | New |
+|---|---|---|---|---|
+| abc123 | 74–77 s | 57–66 s | 154 s | 132–138 s |
+| zq77 | 94 s | 76 s | 183 s | 170 s |
+
+What changed:
+- New world: any builder still busy with the start menu's background world is replaced, so every builder works on the new world at once (ChunkManager.setGenerator / #freeWorkers).
+- The start-spot search lays out the rivers on every idle builder at once, a region each (ChunkManager.prepareAround, main.js riversAround).
+- Land whose rivers aren't known yet waits while the missing regions are handed out one per idle builder, instead of every builder working them out for itself (ChunkManager #gating / #riversReady / #riversAhead).
+- The country's broad "blobs" (jungles, oak woods, savanna patches...) worked out on one thread are passed to the others with the rivers (TerrainGenerator.takeFreshBlobs / shareBlobs).
+- Jungle suitability on a 128 m grid instead of 64 m (jungle edges shift very slightly; about 12% less work overall).
+- Rocks: the "is there a cliff above this spot" test reads a coarse 8 m height grid; land beyond 400 m only works out its own rocks, not its neighbours'.
+
+Not done (bigger jobs): the terrain's biome checks are most of the cost of every height sample; the first frame after loading compiles shaders (about 2 s here) and could be done during the loading screen.

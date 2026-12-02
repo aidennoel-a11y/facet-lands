@@ -1059,7 +1059,7 @@ export class TerrainGenerator {
    */
   #blobs(key, x, z, C, chance, rmin, rmax, salt, suit, centre = null, inner = 0.72) {
     const all = this._blobs ?? (this._blobs = {});
-    const cache = all[key] ?? (all[key] = new Map());
+    const cache = all[key] ?? (all[key] = Object.assign(new Map(), { key }));
     const ci = Math.floor(x / C), cj = Math.floor(z / C);
     // (The blobs of the cells round about, gathered once for the cell
     // (x, z) is in: the next point asked for is most often in it too.)
@@ -1119,7 +1119,30 @@ export class TerrainGenerator {
     }
     if (cache.size > 4000) cache.clear();
     cache.set(k, b);
+    // (Handed on to the other threads building this world, with the rivers:
+    // a cell's blob can take a good while to work out. See shareBlobs.)
+    const f = (this._blobsFresh ??= []);
+    if (f.length < 4000) f.push([cache.key, k, b]);
     return b;
+  }
+
+  /** The country's blobs worked out here since last asked (or null): [[kind, cell, blob]]. See #blobs. */
+  takeFreshBlobs() {
+    const f = this._blobsFresh;
+    if (!f?.length) return null;
+    this._blobsFresh = [];
+    return f;
+  }
+
+  /** Blobs another thread worked out (from its takeFreshBlobs), taken in. */
+  shareBlobs(list) {
+    const all = this._blobs ?? (this._blobs = {});
+    for (const [key, k, b] of list) {
+      const cache = all[key] ?? (all[key] = Object.assign(new Map(), { key }));
+      if (cache.has(k)) continue;
+      if (cache.size > 4000) cache.clear();
+      cache.set(k, b);
+    }
   }
 
   /**
@@ -1810,9 +1833,9 @@ export class TerrainGenerator {
   }
 
   // How suited to jungle the country round (x, z) is: its raw zone averaged
-  // over 250 m round, on a 64 m grid (remembered) and blended between its points.
+  // over 250 m round, on a 128 m grid (remembered) and blended between its points.
   #jungleSuit(x, z) {
-    const G = 64;
+    const G = 128;
     const gx = Math.floor(x / G), gz = Math.floor(z / G);
     const fx = x / G - gx, fz = z / G - gz;
     const cache = this._jungleSuit ?? (this._jungleSuit = new Map());

@@ -115,10 +115,13 @@ self.onmessage = (event) => {
   const data = computeChunkData(g, config, cx, cz, resolution);
   const out = { id, data, rocks: null, trees: null, grass: null, farTrees: null, water: null };
   if (wantRocks) {
-    // This chunk's rocks and its neighbours' (trees keep off boulders across the border).
+    // This chunk's rocks and, where trees, grass or reeds grow on it, its
+    // neighbours' (they keep off boulders across the border). (Further
+    // out, only its own: the rocks themselves are all that's shown.)
     out.rocks = [];
-    for (let dz = -1; dz <= 1; dz++) {
-      for (let dx = -1; dx <= 1; dx++) {
+    const r = wantTrees || wantGrass || wantReeds ? 1 : 0;
+    for (let dz = -r; dz <= r; dz++) {
+      for (let dx = -r; dx <= r; dx++) {
         const list = rocksAt(cx + dx, cz + dz, config);
         out.rocks.push({ cx: cx + dx, cz: cz + dz, list: Array.from(list), snowLine: list.snowLine });
       }
