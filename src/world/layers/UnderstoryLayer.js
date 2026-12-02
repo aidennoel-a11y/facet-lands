@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, Color, DoubleSide, DynamicDrawUsage, Group, InstancedMesh, Matrix4, MeshLambertMaterial, Quaternion, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, Color, DoubleSide, DynamicDrawUsage, Group, InstancedMesh, Matrix4, MeshLambertMaterial, Quaternion, Sphere, Vector3 } from 'three';
 import { hash2 } from '../../noise/random.js';
 import { addWind, depthLike, distanceLike } from '../../render/wind.js';
 import { GRASS_PUSHERS, grassPushers } from './GrassLayer.js';
@@ -252,7 +252,9 @@ function addPush(material) {
  * right around you.
  */
 export function createUnderstoryLayer(config) {
-  const material = addPush(addWind(new MeshLambertMaterial({ vertexColors: true, side: DoubleSide, flatShading: true }), { strength: 0.02, speed: 1.3 }));
+  // (Shrinking away past 130 m, gone by 150 m, as the grass does: none further off are drawn. See sort.)
+  const FADE = [130, 150];
+  const material = addPush(addWind(new MeshLambertMaterial({ vertexColors: true, side: DoubleSide, flatShading: true }), { strength: 0.02, speed: 1.3, fade: FADE }));
   // (Their shadows, the sun's and a torch's, swaying and bent aside with them.)
   const shadowDepth = depthLike(material), shadowDistance = distanceLike(material);
   // (Moss neither sways nor gives underfoot: its own plain material.)
@@ -274,22 +276,28 @@ export function createUnderstoryLayer(config) {
   // world's own frame.
   const all = new Group();
   all.name = 'understory';
+  // (And each of the three in four: the plants to each quarter round you
+  // (north-east, north-west...) as they were sorted, each with its own
+  // bounds, so those behind you aren't drawn at all.)
+  const WHICH = ['full', 'plain', 'far'].flatMap((w) => [0, 1, 2, 3].map((q) => w + q));
   const shared = PLANTS.map((pl, k) => {
     const make = (shape) => {
       const mesh = new InstancedMesh(shape, matOf(k), 64);
       mesh.count = 0;
       mesh.visible = false;
-      mesh.frustumCulled = false; // (spread over the chunks all round you)
+      mesh.boundingSphere = new Sphere(); // (worked out as they're sorted: see sort)
       mesh.receiveShadow = true;
       mesh.instanceMatrix.setUsage(DynamicDrawUsage);
       all.add(mesh);
       return mesh;
     };
-    // (The plants right round you cast their shadows, swaying as they do.
-    // Further off they'd be specks.)
-    const full = make(pl.shape);
-    if (!pl.moss) casting(full);
-    return { full, plain: make(pl.plain), far: make(pl.far) };
+    const out = {};
+    for (const w of WHICH) {
+      out[w] = make(w.startsWith('full') ? pl.shape : w.startsWith('plain') ? pl.plain : pl.far);
+      // (The plants right round you cast their shadows, swaying as they do. Further off they'd be specks.)
+      if (w.startsWith('full') && !pl.moss) casting(out[w]);
+    }
+    return out;
   });
   // (Grown, when there are more plants than room: its buffers made afresh.)
   const room = (k, which, need) => {
@@ -297,9 +305,9 @@ export function createUnderstoryLayer(config) {
     if (mesh.instanceMatrix.count >= need) return mesh;
     const size = Math.max(need, mesh.instanceMatrix.count * 2);
     const fresh = new InstancedMesh(mesh.geometry, matOf(k), size);
-    fresh.frustumCulled = false;
+    fresh.boundingSphere = new Sphere();
     fresh.receiveShadow = true;
-    if (which === 'full' && !PLANTS[k].moss) casting(fresh);
+    if (which.startsWith('full') && !PLANTS[k].moss) casting(fresh);
     fresh.instanceMatrix.setUsage(DynamicDrawUsage);
     fresh.setColorAt(0, white);
     all.remove(mesh);
@@ -309,34 +317,51 @@ export function createUnderstoryLayer(config) {
   };
   const white = new Color(1, 1, 1);
   const sort = (ex, ez) => {
-    const counts = shared.map(() => ({ full: 0, plain: 0, far: 0 }));
+    const counts = shared.map(() => Object.fromEntries(WHICH.map((w) => [w, 0])));
     // (How many of each first, so there's room.)
     for (const group of live) for (const k of group.userData.kinds) {
       const c = counts[k.kind];
       for (const it of k.items) {
-        const d2 = (it[2] - ex) ** 2 + (it[3] - ez) ** 2;
-        it[4] = d2 < NEAR * NEAR ? 'full' : d2 < FAR * FAR ? 'plain' : 'far';
+        const dx = it[2] - ex, dz = it[3] - ez, d2 = dx * dx + dz * dz;
+        if (d2 > FADE[1] * FADE[1]) {
+          it[4] = null; // (too far off to see: not drawn)
+          continue;
+        }
+        it[4] = (d2 < NEAR * NEAR ? 'full' : d2 < FAR * FAR ? 'plain' : 'far') + ((dx >= 0 ? 1 : 0) + (dz >= 0 ? 2 : 0));
         c[it[4]]++;
       }
     }
+    const box = new Map();
     shared.forEach((_, k) => {
-      for (const w of ['full', 'plain', 'far']) {
+      for (const w of WHICH) {
         const mesh = room(k, w, counts[k][w]);
         mesh.count = 0;
+        box.set(mesh, [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]);
       }
     });
     for (const group of live) for (const k of group.userData.kinds) {
       const S = shared[k.kind];
       for (const [m, c, , , w] of k.items) {
-        const mesh = S[w], n = mesh.count++;
+        if (!w) continue;
+        const mesh = S[w], n = mesh.count++, b = box.get(mesh), e = m.elements;
         mesh.setMatrixAt(n, m);
         mesh.setColorAt(n, c);
+        if (e[12] < b[0]) b[0] = e[12];
+        if (e[13] < b[1]) b[1] = e[13];
+        if (e[14] < b[2]) b[2] = e[14];
+        if (e[12] > b[3]) b[3] = e[12];
+        if (e[13] > b[4]) b[4] = e[13];
+        if (e[14] > b[5]) b[5] = e[14];
       }
     }
-    for (const S of shared) for (const w of ['full', 'plain', 'far']) {
+    for (const S of shared) for (const w of WHICH) {
       const mesh = S[w];
       mesh.visible = mesh.count > 0;
       if (!mesh.visible) continue;
+      // (Its bounds: round where its plants stand, and a plant's height and spread more.)
+      const b = box.get(mesh);
+      mesh.boundingSphere.center.set((b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2);
+      mesh.boundingSphere.radius = Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]) / 2 + 6;
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     }

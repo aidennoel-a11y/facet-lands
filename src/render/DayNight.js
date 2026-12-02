@@ -653,9 +653,15 @@ export class DayNight {
     // Toggling castShadow recompiles every material, so only the user's
     // Shadows switch changes it (not the dim moments at dawn and dusk).
     light.castShadow = this.farLight.castShadow = this.shadows;
-    // (The far map redrawn every third frame.)
-    this._shadowFrame = (this._shadowFrame + 1) % 3;
-    if (this._shadowFrame === 0) this.farLight.shadow.needsUpdate = true;
+    // (The near map redrawn every other frame, thirty times a second: a
+    // frame old at most, never seen, and in a wood it's the trees of every
+    // chunk round you drawn again into it. The far map every fourth, on a
+    // frame between. The two kept in step: each one's own matrices only
+    // change as it's redrawn, so the shadows always lie where it says.)
+    this.light.shadow.autoUpdate = false;
+    this._shadowFrame = (this._shadowFrame + 1) % 4;
+    if (this._shadowFrame % 2 === 0) this.light.shadow.needsUpdate = true;
+    if (this._shadowFrame === 1) this.farLight.shadow.needsUpdate = true;
 
     // Centre the shadow boxes a little ahead of the player, where they're
     // looking (shadows behind them are never seen), snapped to whole texels.

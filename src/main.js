@@ -1781,7 +1781,6 @@ function unshadowed(root) {
 const torchGrass = { at: null, on: new Set(), frame: 0, distance: null };
 const _hand = new THREE.Vector3(), _right = new THREE.Vector3(), _fwd = new THREE.Vector3();
 function heldTorchLight(held, time) {
-  if (renderer.shadowMap.autoUpdate && !dayNight.light.shadow.autoUpdate) dayNight.light.shadow.autoUpdate = true;
   const on = !!held && controls.mode === 'walk';
   if (on !== heldLight.visible) heldLight.visible = on;
   if (!on) {
@@ -1812,7 +1811,7 @@ function heldTorchLight(held, time) {
     // at all: the torch's own asked for, and only it.)
     if (!renderer.shadowMap.autoUpdate) {
       renderer.shadowMap.needsUpdate = true;
-      dayNight.light.shadow.autoUpdate = false;
+      dayNight.light.shadow.needsUpdate = false;
       dayNight.farLight.shadow.needsUpdate = false;
     }
   }
