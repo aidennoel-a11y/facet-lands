@@ -554,13 +554,19 @@ export class CaveSystem {
     // (Underground, the floor as it's drawn: the faceted rock itself, where
     // the field's smooth surface would sink your feet into a facet or float
     // them over one.)
+    const fieldFloor = height;
     if (inCave) {
       const drawn = this.meshFloor(x, z, top, true);
       if (drawn !== null && Math.abs(drawn - height) < 0.9) height = drawn;
     }
     let ceiling = Infinity;
     if (inCave) {
-      for (let y = feetY + 0.5; y < feetY + 4; y += 0.35) {
+      // (Up from the floor you'd stand on there, not from your feet where you
+      // are: going up a slope, the rising floor itself would be "the roof".)
+      // (Nor from the drawn floor where it lies a little below the rock's own
+      // smooth surface: that surface, at your knees, would be "the roof" too.)
+      const base = Math.max(feetY, height, fieldFloor);
+      for (let y = base + 0.5; y < base + 4; y += 0.35) {
         if (solid(y)) {
           ceiling = y;
           break;
