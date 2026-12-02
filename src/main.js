@@ -1428,6 +1428,7 @@ const ANIMAL_PRINTS = {
 // behind the loading screen, see loadingFrame: it can take a while, laying
 // out the rivers as it goes, and the page mustn't freeze meanwhile.)
 let spawnSearch = null; // { steps, done(at) }
+let searchAt = null; // (the spot the search is looking at just now: its rivers laid out on the builders too, see loadingFrame)
 function placeCamera(onGround = false, later = false) {
   let best = { x: 0, z: 0, h: -Infinity };
   for (let i = 0; i < 400; i++) {
@@ -1465,6 +1466,30 @@ function greenGround(x, z) {
     if (r.done) return r.value;
   }
 }
+/**
+ * The rivers round (px, pz) laid out, a step at a time: by the idle
+ * builders where there are any (many at once: see ChunkManager.prepareAround),
+ * this thread only waiting on them and finishing off the great rivers once
+ * their courses are in; by this thread alone where there are none (or if
+ * they've gone quiet a good while: it carries on itself).
+ */
+function* riversAround(px, pz) {
+  let since = performance.now(), last = null;
+  for (;;) {
+    const state = chunks.prepareAround(px, pz);
+    if (state === 'none' || state === 'done') break;
+    const p = chunks.preparing, now = `${state} ${p?.asked.size} ${p?.out}`;
+    if (now !== last) (last = now), (since = performance.now());
+    if (performance.now() - since > 25000) break; // (no word from them a good while: on alone)
+    if (state === 'finish') {
+      yield* generator.rivers.big.prepare?.(px, pz) ?? [];
+      continue;
+    }
+    yield;
+  }
+  yield* generator.rivers.prepare?.(px, pz) ?? [];
+}
+
 /** The same, a step at a time (each yield a moment to let the page breathe). */
 function* greenGroundSteps(x, z) {
   const dry = (w) => (w.desert ?? 0) + (w.saltFlat ?? 0) + (w.badlands ?? 0);
@@ -1485,7 +1510,8 @@ function* greenGroundSteps(x, z) {
   };
   let fallback = null;
   if (ok(x, z)) {
-    yield* generator.rivers.prepare?.(x, z) ?? [];
+    searchAt = { x, z };
+    yield* riversAround(x, z);
     if (byWater(x, z)) return { x, z };
     fallback = { x, z };
   }
@@ -1495,7 +1521,8 @@ function* greenGroundSteps(x, z) {
       const a = (i / n) * Math.PI * 2, px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r;
       if (!ok(px, pz)) continue;
       fallback ??= { x: px, z: pz };
-      yield* generator.rivers.prepare?.(px, pz) ?? []; // (the rivers there laid out, a piece at a time)
+      searchAt = { x: px, z: pz };
+      yield* riversAround(px, pz); // (the rivers there laid out, a piece at a time)
       if (byWater(px, pz)) return { x: px, z: pz };
       yield; // (the rivers there laid out: that's the slow part)
     }
@@ -3372,12 +3399,16 @@ function startLoading(name, waiting = false) {
 function loadingFrame(now) {
   loadingJoke(now);
   if (spawnSearch) {
-    // (A slice of the search for where you start, each frame, till it's found.)
+    // (A slice of the search for where you start, each frame, till it's found;
+    // the rivers round where it's looking laid out on the idle builders too,
+    // many at once: see ChunkManager.prepareAround.)
     const end = performance.now() + 30;
     let r;
     do r = spawnSearch.steps.next();
     while (!r.done && performance.now() < end);
     if (!r.done) return;
+    searchAt = null;
+    performance.measure('spawn search', { start: loading.since });
     const { done, after } = spawnSearch;
     spawnSearch = null;
     done(r.value);

@@ -83,6 +83,16 @@ self.onmessage = (event) => {
     self.postMessage({ id, result: { falls: falls.slice(0, 8), runs: runs.slice(0, 6) } });
     return;
   }
+  if (event.data.kind === 'prepare') {
+    // One region's rivers (or a great river's course) laid out ahead of time, for a new place
+    // (shared with the others as it's sent back: see ChunkManager.prepareAround).
+    const { what, i, j } = event.data;
+    if (what === 'raw') g.rivers.big.prepareRaw(i, j);
+    else if (what === 'final') g.rivers.big.prepareFinal(i, j);
+    else g.rivers.prepareRegion(what, i, j);
+    self.postMessage({ id, result: null });
+    return;
+  }
   if (event.data.kind === 'plan') {
     // The great rivers round (x, z) laid out ahead of time (shared with the others as it's sent back).
     g.getBaseHeight(event.data.x, event.data.z);

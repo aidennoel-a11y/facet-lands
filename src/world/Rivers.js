@@ -53,6 +53,9 @@ const INFLUENCE = 150; // how far past its channel a river still shapes the land
  * every river that could reach them exists, so any chunk (or worker),
  * asking in any order, sees the same water.
  */
+/** (For laying out a new place's rivers ahead of time, on many threads at once: see ChunkManager.prepareAround.) */
+export const RIVER_LAYOUT = { REGION, RIVER_REACH, STREAM_REACH };
+
 export class Rivers {
   static STREAMS = true; // mountain streams (running straight down the slopes, in rapids)
   static CASCADES = false; // their stepped pools and falls, and waterfalls off cliffs (off: they didn't sit convincingly in the land)
@@ -111,6 +114,26 @@ export class Rivers {
   /** Whether the rivers and streams that can reach (x, z) are worked out already (so the land there's quick to ask for). */
   coveredAt(x, z) {
     return this.covered.has(this.#key(Math.floor(x / REGION), Math.floor(z / REGION)));
+  }
+
+  /**
+   * One region's rivers (`kind` 'rivers') or streams ('streams') worked out
+   * here: for a builder asked to, ahead of time, to share with the rest
+   * (see ChunkManager.prepareAround). Whether they're known already: hasRegion.
+   */
+  prepareRegion(kind, rx, rz) {
+    const g = this.generator;
+    g._noToe = (g._noToe ?? 0) + 1;
+    try {
+      if (kind === 'streams') this.#ensureStreams(rx, rz);
+      else this.#ensureRivers(rx, rz);
+    } finally {
+      g._noToe--;
+    }
+  }
+
+  hasRegion(kind, rx, rz) {
+    return (kind === 'streams' ? this.streamRegions : this.riverRegions).has(this.#key(rx, rz));
   }
 
   /** Makes sure every river and stream that can reach (x, z) exists. */

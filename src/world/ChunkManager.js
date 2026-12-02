@@ -7,6 +7,7 @@ import { keepDelta, loadDeltas } from './riverStore.js';
 // (This build of the game, named when it was built: see vite.config and riverStore.)
 const BUILD = typeof __BUILD_ID__ === 'undefined' ? 'dev' : __BUILD_ID__;
 import { REGION as RIVER_REGION } from './BigRivers.js';
+import { RIVER_LAYOUT } from './Rivers.js';
 
 const LOOKAHEAD = 3; // seconds: the land where you'll be by then is made ready ahead of you
 const NEIGHBOURS = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]];
@@ -74,19 +75,9 @@ export class ChunkManager {
       ? Math.max(1, Math.min(14, (navigator.hardwareConcurrency || 4) - 1))
       : 0;
     for (let k = 0; k < count; k++) {
-      try {
-        const worker = new Worker(new URL('./chunkWorker.js', import.meta.url), { type: 'module' });
-        worker.busy = 0;
-        worker.onmessage = (event) => this.#received(worker, event.data);
-        worker.onerror = () => {
-          // A broken worker: carry on without it (its jobs are built here).
-          this.workers = this.workers.filter((w) => w !== worker);
-          for (const [key, job] of this.inFlight) if (job.worker === worker) this.inFlight.delete(key), this.queue.push(job);
-        };
-        this.workers.push(worker);
-      } catch {
-        break;
-      }
+      const worker = this.#landWorker();
+      if (!worker) break;
+      this.workers.push(worker);
     }
     this.nextId = 1;
     this.tasks = new Map(); // id -> { resolve, reject } for other work handed to the workers (see task)
@@ -143,10 +134,55 @@ export class ChunkManager {
     this.rebuildAll();
   }
 
+  #landWorker() {
+    try {
+      const worker = new Worker(new URL('./chunkWorker.js', import.meta.url), { type: 'module' });
+      worker.busy = 0;
+      worker.onmessage = (event) => this.#received(worker, event.data);
+      worker.onerror = () => {
+        // A broken worker: carry on without it (its jobs are built here).
+        this.workers = this.workers.filter((w) => w !== worker);
+        for (const [key, job] of this.inFlight) if (job.worker === worker) this.inFlight.delete(key), this.queue.push(job);
+      };
+      return worker;
+    } catch {
+      return null;
+    }
+  }
+
   /** Swap in a new generator (e.g. new seed) and rebuild everything. */
   setGenerator(generator) {
+    const fresh = generator.seedText !== this.generator?.seedText;
     this.generator = generator;
+    // (A new world: any builder still busy on the last one's work (the land
+    // round the start menu, say, and its rivers, which can take it a minute)
+    // let go and a fresh one started in its place, so all of them are free
+    // for the new world at once. What it was asked for is dropped.)
+    if (fresh) this.#freeWorkers();
     this.rebuildAll();
+  }
+
+  #freeWorkers() {
+    const drop = (w) => {
+      w.terminate();
+      for (const [id, t] of this.tasks) if (t.worker === w) this.tasks.delete(id), t.reject(new Error('a new world'));
+    };
+    this.workers = this.workers.map((w) => {
+      if (w.busy === 0) return w;
+      drop(w);
+      return this.#landWorker() ?? w;
+    });
+    if (this.mapWorkers) {
+      const busy = this.mapWorkers.filter((w) => w.busy > 0);
+      for (const w of busy) drop(w);
+      this.mapWorkers = this.mapWorkers.filter((w) => w.busy === 0);
+      if (busy.length) {
+        const keep = this.mapWorkers;
+        this.mapWorkers = null;
+        this.#makeMapWorkers(busy.length);
+        this.mapWorkers.push(...keep);
+      }
+    }
   }
 
   /**
@@ -168,7 +204,7 @@ export class ChunkManager {
       const id = this.nextId++;
       idle.busy++;
       return new Promise((resolve, reject) => {
-        this.tasks.set(id, { resolve, reject });
+        this.tasks.set(id, { resolve, reject, worker: idle });
         idle.postMessage({ ...message, id, seed: this.generator.seedText, config: this.config });
       });
     }
@@ -177,7 +213,7 @@ export class ChunkManager {
     const id = this.nextId++;
     worker.busy++;
     return new Promise((resolve, reject) => {
-      this.tasks.set(id, { resolve, reject });
+      this.tasks.set(id, { resolve, reject, worker });
       worker.postMessage({ ...message, id, seed: this.generator.seedText, config: this.config });
     });
   }
@@ -203,14 +239,90 @@ export class ChunkManager {
     this.planned.add(best.key);
     const id = this.nextId++;
     worker.busy++;
-    this.tasks.set(id, { resolve: () => {}, reject: () => {} });
+    this.tasks.set(id, { resolve: () => {}, reject: () => {}, worker });
     worker.postMessage({ kind: 'plan', x: (best.i + 0.5) * RIVER_REGION, z: (best.j + 0.5) * RIVER_REGION, id, seed: this.generator.seedText, config: this.config });
   }
 
-  #makeMapWorkers() {
+  /**
+   * The rivers round (x, z) laid out ahead of time on every builder sitting
+   * idle (the land's and the big map's), each a region at a time, nearest
+   * first: while a new world works out where you start, on one thread,
+   * that's most of the wait. First the great rivers' courses round about
+   * (each region's alone, and the slowest part); once they're all in (and
+   * this thread has finished them off), each smaller region's rivers; once
+   * those are in, its streams. Each comes back shared with every thread
+   * (see #shareRivers), the same as it would have come out here, and this
+   * thread's own search goes on past what's already done. Call each frame
+   * while it's searching. Returns what's left: 'raws' (the great rivers'
+   * courses still being laid out), 'finals' (each being finished), 'finish' (those in: the great rivers to
+   * be finished off on this thread, see BigRivers.prepare), 'regions' (the
+   * smaller regions still being laid out), 'done', or 'none' (no builders:
+   * all of it to do here).
+   */
+  prepareAround(x, z) {
+    const rivers = this.generator.rivers, big = rivers?.big;
+    if (!big?.prepareRaw || !this.workers.length) return 'none';
+    // (What this thread's search has worked out, passed on to the builders first: see update, not running yet.)
+    const fresh = this.workers.length ? rivers.takeFresh() : null;
+    if (fresh) this.#shareRivers({ seed: this.generator.seedText, delta: fresh });
+    const idle = [...this.workers, ...(this.mapWorkers ?? [])].filter((w) => w.busy === 0);
+    const seed = this.generator.seedText;
+    if (this.preparing?.seed !== seed) this.preparing = { seed, asked: new Set(), out: 0 };
+    const asked = this.preparing.asked, prep = this.preparing;
+    const jobs = [];
+    const ring = (ci, cj, reach, what, has) => {
+      const out = [];
+      for (let dj = -reach; dj <= reach; dj++) for (let di = -reach; di <= reach; di++) {
+        const key = `${what}:${ci + di},${cj + dj}`;
+        if (!asked.has(key) && !has(ci + di, cj + dj)) out.push({ what, i: ci + di, j: cj + dj, key, d: di * di + dj * dj });
+      }
+      return out.sort((a, b) => a.d - b.d);
+    };
+    // (In stages, each only once the one before is all back, and so taken in on every thread:
+    // else each builder would work out what the next needs over again for itself.)
+    const back = (what) => ![...asked].some((k) => k.startsWith(`${what}:`) && !done(what, ...k.slice(what.length + 1).split(',').map(Number)));
+    const done = (what, i, j) => (what === 'raw' ? big.hasRaw(i, j) : what === 'final' ? big.hasFinal(i, j) : rivers.hasRegion(what, i, j));
+    const bi = Math.floor(x / RIVER_REGION), bj = Math.floor(z / RIVER_REGION);
+    const { REGION, RIVER_REACH, STREAM_REACH } = RIVER_LAYOUT;
+    const ri = Math.floor(x / REGION), rj = Math.floor(z / REGION);
+    // 1. The great rivers' courses, a ring wider than their reach (each is finished against its neighbours').
+    let stage = 'raws';
+    jobs.push(...ring(bi, bj, 3, 'raw', (i, j) => big.hasRaw(i, j)));
+    if (!jobs.length && back('raw')) {
+      // 2. Each finished.
+      stage = 'finals';
+      jobs.push(...ring(bi, bj, 2, 'final', (i, j) => big.hasFinal(i, j)));
+      if (!jobs.length && back('final')) {
+        // (Then put in this thread's index, here: quick, now.)
+        stage = big.covered?.has?.((bi + 32768) * 65536 + (bj + 32768)) ? 'regions' : 'finish';
+        if (stage === 'regions') {
+          // 3. The smaller regions' rivers; 4. then their streams.
+          jobs.push(...ring(ri, rj, RIVER_REACH, 'rivers', (i, j) => rivers.hasRegion('rivers', i, j)));
+          if (!jobs.length && back('rivers')) jobs.push(...ring(ri, rj, STREAM_REACH, 'streams', (i, j) => rivers.hasRegion('streams', i, j)));
+        }
+      }
+    }
+    for (const w of idle) {
+      const job = jobs.shift();
+      if (!job) break;
+      asked.add(job.key);
+      const id = this.nextId++;
+      w.busy++;
+      prep.out++;
+      const settle = () => prep.out--;
+      this.tasks.set(id, { resolve: settle, reject: settle, worker: w });
+      w.postMessage({ kind: 'prepare', what: job.what, i: job.i, j: job.j, id, seed, config: this.config });
+    }
+    // (What's left: asked of the builders and not back, or not yet asked.)
+    if (stage !== 'regions') return stage;
+    if (jobs.length || !back('rivers') || !back('streams')) return 'regions';
+    return 'done';
+  }
+
+  #makeMapWorkers(only = null) {
     if (!this.mapWorkers) {
       this.mapWorkers = [];
-      const count = typeof Worker !== 'undefined' && typeof window !== 'undefined' ? ((navigator.hardwareConcurrency || 4) >= 8 ? 3 : 2) : 0;
+      const count = only ?? (typeof Worker !== 'undefined' && typeof window !== 'undefined' ? ((navigator.hardwareConcurrency || 4) >= 8 ? 3 : 2) : 0);
       for (let k = 0; k < count; k++) {
         try {
           const worker = new Worker(new URL('./chunkWorker.js', import.meta.url), { type: 'module' });
@@ -532,7 +644,7 @@ export class ChunkManager {
     const id = this.nextId++;
     worker.busy++;
     return new Promise((resolve, reject) => {
-      this.tasks.set(id, { resolve, reject });
+      this.tasks.set(id, { resolve, reject, worker });
       worker.postMessage({ ...message, id, seed: this.generator.seedText, config: this.config });
     });
   }

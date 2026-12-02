@@ -57,7 +57,7 @@ export class Minimap {
         },
         () => {
           this.pending = false;
-          finish(minimapPixels(generator, cx, cz, n, s, seaLevel));
+          if (this.generator === generator) finish(minimapPixels(generator, cx, cz, n, s, seaLevel));
         },
       );
       return;

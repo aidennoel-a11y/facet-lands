@@ -689,6 +689,44 @@ export class BigRivers {
     this.#ensure(x, z);
   }
 
+  /**
+   * Region (i, j)'s raw course worked out here (the slow part of a great
+   * river): for a builder asked to, ahead of time, to share with the rest
+   * (see ChunkManager.prepareAround). Whether it's known already: hasRaw.
+   */
+  prepareRaw(i, j) {
+    const g = this.generator, was = g._riverWork;
+    g._riverWork = true;
+    g._noToe = (g._noToe ?? 0) + 1;
+    try {
+      this.#raw(i, j);
+    } finally {
+      g._riverWork = was;
+      g._noToe--;
+    }
+  }
+
+  hasRaw(i, j) {
+    return this.raws.has(BigRivers.#key(i, j));
+  }
+
+  /** Region (i, j)'s river finished (see #final), likewise: for a builder asked to. */
+  prepareFinal(i, j) {
+    const g = this.generator, was = g._riverWork;
+    g._riverWork = true;
+    g._noToe = (g._noToe ?? 0) + 1;
+    try {
+      this.#final(i, j);
+    } finally {
+      g._riverWork = was;
+      g._noToe--;
+    }
+  }
+
+  hasFinal(i, j) {
+    return this.finals.has(BigRivers.#key(i, j));
+  }
+
   /** Makes sure every river that can shape (x, z) is in the index. */
   #ensure(x, z) {
     const ri = Math.floor(x / REGION), rj = Math.floor(z / REGION);

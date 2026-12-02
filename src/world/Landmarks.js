@@ -1153,7 +1153,7 @@ export class Landmarks {
         const g = this.generator;
         this.askSites(squares)
           .then((sites) => g === this.generator && squares.forEach(([kind, i, k], n) => L.prime(kind, i, k, sites[n])))
-          .catch(() => (L.lazy = false)) // (no workers after all: worked out here)
+          .catch((e) => e?.message !== 'a new world' && (L.lazy = false)) // (no workers after all: worked out here)
           .finally(() => this.asking--);
       }
       todo = 1; // (what's known is built meanwhile)
