@@ -287,18 +287,23 @@ export function cutShroomKey(key) {
 }
 
 // A chunk's giant mushrooms within `reach` of (x, y, z), drawn; the rest (and those cut down) left out of their meshes.
+// (Past this far (m), each drawn plainer: fewer sides to its stem and cap.)
+const SHROOM_PLAIN = 50;
 function packShrooms(set, x, y, z, reach) {
-  for (const { mesh, gs } of set.groups) {
-    let n = 0;
+  for (const { mesh, far, gs } of set.groups) {
+    let n = 0, f = 0;
     for (const g of gs) {
-      if (g.cut || Math.hypot(g.x - x, g.y + g.height / 2 - y, g.z - z) - g.height > reach) {
+      const d = Math.hypot(g.x - x, g.y + g.height / 2 - y, g.z - z) - g.height;
+      if (g.cut || d > reach) {
         g.index = -1;
         continue;
       }
-      g.index = n;
-      mesh.setMatrixAt(n++, dm.compose(dp.set(g.x - set.x0, g.y - 0.3, g.z - set.z0), dq.setFromAxisAngle(UPV, g.turn), ds.setScalar(g.height)));
+      const into = far && d > SHROOM_PLAIN ? far : mesh;
+      g.mesh = into;
+      g.index = into === mesh ? n++ : f++;
+      into.setMatrixAt(g.index, dm.compose(dp.set(g.x - set.x0, g.y - 0.3, g.z - set.z0), dq.setFromAxisAngle(UPV, g.turn), ds.setScalar(g.height)));
     }
-    if (mesh.count !== n || n) (mesh.count = n), (mesh.instanceMatrix.needsUpdate = true);
+    for (const [m, c] of [[mesh, n], [far, f]]) if (m && (m.count !== c || c)) (m.count = c), (m.instanceMatrix.needsUpdate = true);
   }
 }
 
@@ -889,7 +894,18 @@ export function createCaveLayer(config) {
           // (Those cut down in an earlier visit: out of the way.)
           for (const g of list) if (g.cut) caves.clearObstacle?.(g.x, g.z);
           const set = { list, cx: (cx + 0.5) * size, cz: (cz + 0.5) * size, material, caves, x0: cx * size, z0: cz * size, groups: [] };
-          for (const gs of byKey.values()) set.groups.push({ mesh: gs[0].mesh, gs });
+          for (const [key, gs] of byKey) {
+            // (And the plainer ones, for those further off: see packShrooms.)
+            const [kind, capIndex] = key.split(':').map(Number), near = gs[0].mesh;
+            const far = new InstancedMesh(shroomGeometry(kind, capIndex, true), material, gs.length);
+            far.name = near.name;
+            far.castShadow = false;
+            far.receiveShadow = true;
+            far.count = 0;
+            far.boundingSphere = near.boundingSphere.clone();
+            group.add(detail(far));
+            set.groups.push({ mesh: near, far, gs });
+          }
           shroomSets.add(set);
           group.userData.shroomSet = set;
         }

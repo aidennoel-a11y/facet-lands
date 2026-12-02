@@ -61,14 +61,17 @@ const hash = (a, b) => {
   return t - Math.floor(t);
 };
 
+// (Building the plainer ones, for those further off: fewer sides, fewer rings. See shroomGeometry.)
+let plain = false;
+
 // One stem: from its foot (flaring) up to `top`, bending over by `bend` (sideways, at the top).
 function stem(radius, top, bend, foot = 0.9) {
-  const pts = [];
-  for (let k = 0; k <= 8; k++) {
-    const t = k / 8;
+  const pts = [], rows = plain ? 4 : 8;
+  for (let k = 0; k <= rows; k++) {
+    const t = k / rows;
     pts.push(new Vector2(radius * (1 + foot * Math.pow(1 - t, 3)) * (1 + 0.05 * Math.sin(t * 13)), t * top));
   }
-  const g = new LatheGeometry(pts, 8);
+  const g = new LatheGeometry(pts, plain ? 6 : 8);
   if (bend) {
     const p = g.attributes.position;
     for (let v = 0; v < p.count; v++) {
@@ -80,13 +83,13 @@ function stem(radius, top, bend, foot = 0.9) {
 }
 // One cap: a dome (`flat` 0) to a flat disc (1), `r` across, its rim at y = 0, gills under it.
 function cap(r, depth, round) {
-  const pts = [];
-  for (let k = 0; k <= 7; k++) {
-    const a = (k / 7) * (Math.PI / 2);
+  const pts = [], rows = plain ? 4 : 7, sides = plain ? 8 : 12;
+  for (let k = 0; k <= rows; k++) {
+    const a = (k / rows) * (Math.PI / 2);
     pts.push(new Vector2(Math.max(0.01, r * Math.cos(a)), depth * Math.pow(Math.sin(a), round)));
   }
-  const top = new LatheGeometry(pts, 12); // (rim up to the crown: its faces outward, seen from above)
-  const gills = new CylinderGeometry(r * 0.96, r * 0.2, depth * 0.25, 12, 1);
+  const top = new LatheGeometry(pts, sides); // (rim up to the crown: its faces outward, seen from above)
+  const gills = new CylinderGeometry(r * 0.96, r * 0.2, depth * 0.25, sides, 1);
   gills.translate(0, -depth * 0.12, 0);
   return [top, gills];
 }
@@ -154,12 +157,19 @@ function parts(kind, [dark, light, glow]) {
 }
 
 const whole = new Map(), pieces = new Map();
-/** A mushroom of `kind` with its cap (see shroomOf), height 1, all in one. */
-export function shroomGeometry(kind, capIndex) {
-  const key = `${kind}:${capIndex}`;
+/** A mushroom of `kind` with its cap (see shroomOf), height 1, all in one (`far`: plainer, for those well off: see CaveLayer). */
+export function shroomGeometry(kind, capIndex, far = false) {
+  const key = `${kind}:${capIndex}:${far}`;
   if (!whole.has(key)) {
     const c = capIndex === -1 ? TOAD : capIndex === -2 ? PARASOL : SHROOM_CAPS[capIndex];
-    const g = mergeGeometries(parts(kind, c).map((p) => p.geometry));
+    plain = far;
+    let list;
+    try {
+      list = parts(kind, c);
+    } finally {
+      plain = false;
+    }
+    const g = mergeGeometries(list.map((p) => p.geometry));
     g.computeVertexNormals();
     g.computeBoundingSphere();
     whole.set(key, g);
