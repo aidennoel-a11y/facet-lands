@@ -137,7 +137,7 @@ export function createTreeLayer({ rocks = null } = {}) {
       const now = bare ? w > 0.4 : w > 0.5;
       if (now === bare) return;
       bare = now;
-      for (const mesh of meshes) mesh.geometry = treeGeometry(mesh.name, bare);
+      for (const mesh of meshes) mesh.geometry = treeGeometry(mesh.name, bare, mesh.userData.far);
     },
     material,
     leafMaterial,
@@ -602,8 +602,11 @@ export function createTreeLayer({ rocks = null } = {}) {
         // specks, and a great many triangles.)
         if (lod > 1 && SMALL_PLANTS.has(type)) continue;
         const stiff = STIFF.has(type);
-        const mesh = new InstancedMesh(treeGeometry(type, bare), stiff ? stiffMaterial : material, list.length);
+        // (On the further chunks, the heaviest of them plainer: see TREE_GEOMETRIES_FAR.)
+        const far = lod >= 1;
+        const mesh = new InstancedMesh(treeGeometry(type, bare, far), stiff ? stiffMaterial : material, list.length);
         mesh.name = type;
+        mesh.userData.far = far;
         meshes.add(mesh);
         group.userData.meshes[type] = mesh;
         list.forEach((t, k) => {

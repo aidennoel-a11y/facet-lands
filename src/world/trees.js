@@ -593,9 +593,9 @@ const monsoonMango = () => monsoonKind({ seed: 1900, trunkH: 3.4, trunkR: 0.5, b
  * leaves (its edges toothed, leaf by leaf), turned across the way it hangs
  * so the curtain shows its face; both sides drawn.
  */
-function streamer(from, a, len, width, bow, colorTop, colorTip, seed) {
+function streamer(from, a, len, width, bow, colorTop, colorTip, seed, segments = 5) {
   const rand = mulberry32(seed);
-  const n = 5, ox = Math.cos(a), oz = Math.sin(a), tx = -oz, tz = ox, twist = (rand() - 0.5) * 0.8;
+  const n = segments, ox = Math.cos(a), oz = Math.sin(a), tx = -oz, tz = ox, twist = (rand() - 0.5) * 0.8;
   const pts = [];
   for (let k = 0; k <= n; k++) {
     const t = k / n;
@@ -628,7 +628,7 @@ function streamer(from, a, len, width, bow, colorTop, colorTip, seed) {
   return made;
 }
 
-function weepingWillow() {
+function weepingWillow(far = false) {
   const rand = mulberry32(1201);
   const bark = 0x3e352b, barkTip = 0x564a3c;
   // (Leaning, lopsided: the whole crown thrown out to one side, as a willow by the water grows towards the light over it.)
@@ -683,7 +683,11 @@ function weepingWillow() {
       const reach = (1.6 + rand() * 2.8) * (0.55 + 0.6 * out);
       const len = Math.min(y - 0.35, reach + (y < 7 ? rand() * 1.5 : 0));
       const [cTop, cTip] = greens[Math.floor(rand() * greens.length)];
-      crownParts.push(streamer([sx, y + 0.1, sz], sa, len, 0.17 + rand() * 0.08, 0.15 + 0.35 * out * rand(), cTop, cTip, 1500 + i * 5 + j));
+      const width = 0.17 + rand() * 0.08, bow = 0.15 + 0.35 * out * rand();
+      // (Far off, every third streamer, broader, in two lengths rather than five: the same
+      // curtain, a fifth of the triangles, where one's a pixel or two across. See TREE_GEOMETRIES_FAR.)
+      if (far && j % 3) continue;
+      crownParts.push(streamer([sx, y + 0.1, sz], sa, len, far ? width * 2.2 : width, bow, cTop, cTip, 1500 + i * 5 + j, far ? 2 : 5));
     }
   });
   // (The top, thinner: a few streamers' worth of leaf over the highest limbs.)
@@ -1967,8 +1971,15 @@ markSeasons(TREE_GEOMETRIES);
  * while they're hidden in the leaves (always, for an evergreen; for a
  * broad-leaved tree, until its crown falls in winter: `bare`).
  */
-export function treeGeometry(type, bare) {
-  const g = TREE_GEOMETRIES[type];
+/**
+ * The heaviest trees again, plainer, for those on the further chunks (see
+ * TreeLayer): a weeping willow's curtain of streamers, some 13k triangles,
+ * is a few pixels across out there.
+ */
+export const TREE_GEOMETRIES_FAR = { weepingWillow: weepingWillow(true) };
+
+export function treeGeometry(type, bare, far = false) {
+  const g = (far && TREE_GEOMETRIES_FAR[type]) || TREE_GEOMETRIES[type];
   if (!g.userData.lean) return g;
   return bare && SEASONAL[type]?.[0] > 0 ? g : g.userData.lean;
 }
