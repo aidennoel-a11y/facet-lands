@@ -3698,6 +3698,7 @@ function tick(now) {
   flashFloods.update(dt, { eye: camera.position, arid: aridHere.v, storm: weather.storm, rain: localRain, height: (x, z) => { const h = chunks.groundHeightAt(x, z); return Number.isFinite(h) ? h : generator.getHeight(x, z); }, sound, flash: (t) => game.hotbar?.flash(t), sheltered });
   lavaBubbles.update(dt, sheltered ? camera.position : null, caveGlowLights, sound, (x, z) => panTowards(camera, x, z));
   // (The ore and the rest on the cave floors: only what could be made out from here drawn. See GroundItems.packCave.)
+  game.items.packNear(camera.position.x, camera.position.z); // (the small things lying about: only those near enough to see. See GroundItems.packNear.)
   if (sheltered) game.items.packCave(camera.position.x, camera.position.y, camera.position.z, 70, scene.fog?.far ?? 400);
   updateCaveLife(now / 1000, sheltered ? camera.position : null, (x, y, z) => generator.caves.clearLine(camera.position.x, camera.position.y, camera.position.z, x, y, z));
   // The spiders in the dark, round you when you're down in the caves.

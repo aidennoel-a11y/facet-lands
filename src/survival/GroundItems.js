@@ -21,6 +21,10 @@ const smoothstep = (a, b, x) => {
 const pHerb = (w, forest, mount) => 0.006 * Math.min(1, w.temperate + w.parkland + w.smoky + w.pine + w.wetland + w.jungle + (w.jungleMountains ?? 0) + (w.jungleFoothills ?? 0) + 0.6 * (w.desert + w.savanna + w.badlands) + (w.cascades ?? 0) + (w.blackHills ?? 0)) * (1 - 0.6 * Math.min(1, mount));
 export const ORE_NODES = new Set(['iron', 'coal', 'goldOre', 'mountainOre', 'copperOre', 'tinOre']);
 export const WILD_CROPS = { wildWheat: 'wheat', wildCorn: 'corn', wildPotato: 'potato', wildCarrot: 'carrot' };
+// The small things lying about (not the ore veins, the wild crops' patches or
+// the meteorite): only those near enough to be made out are drawn, shrinking
+// away between these distances (m), as the grass does. See packNear.
+const SMALL_FADE = [95, 112];
 // (Things that are built: a small one of what it builds. See model.)
 const BUILT = {
   campfire: M.campfireModel, furnace: M.furnaceModel, wall: M.wallModel, gate: M.gateFrameModel, stake: M.stakeModel, chest: M.chestModel, bed: M.bedModel,
@@ -57,6 +61,21 @@ export class GroundItems {
     // (Deep in a cave there's no daylight: the ore's lit only a little, as if by a faint glimmer.)
     this.caveMaterial = new MeshLambertMaterial({ vertexColors: true, flatShading: true, color: 0x6a6a6a, emissive: 0x1a1410 });
     this.glowMaterial = new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9 });
+    // (The small things' own: the same, but shrinking away with distance.)
+    this.smallMaterial = new MeshLambertMaterial({ vertexColors: true, flatShading: true });
+    this.smallMaterial.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+          vec3 itemAt = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+        #else
+          vec3 itemAt = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+        #endif
+        transformed *= 1.0 - smoothstep(${SMALL_FADE[0].toFixed(1)}, ${SMALL_FADE[1].toFixed(1)}, distance(itemAt.xz, cameraPosition.xz));`,
+      );
+    };
+    this.smallMaterial.customProgramCacheKey = () => 'ground-small';
     this.models = {};
     this.taken = new Set();
     this.chunks = new Map(); // "cx,cz" -> { items: [{ key, id, x, y, z, mesh, index }] }
@@ -283,7 +302,8 @@ export class GroundItems {
     group.userData.key = `${cx},${cz}`;
     for (const [id, list] of Object.entries(found)) {
       if (!list.length) continue;
-      const mesh = new InstancedMesh(this.model(id, id === 'iron' ? 'boulder' : ORE_NODES.has(id) ? 'node' : ''), WILD_CROPS[id] ? (this.cropMaterial ??= addWind(withering(new MeshLambertMaterial({ vertexColors: true, flatShading: true })), CROP_WIND)) : this.material, list.length);
+      const small = id !== 'iron' && !ORE_NODES.has(id) && !WILD_CROPS[id];
+      const mesh = new InstancedMesh(this.model(id, id === 'iron' ? 'boulder' : ORE_NODES.has(id) ? 'node' : ''), WILD_CROPS[id] ? (this.cropMaterial ??= addWind(withering(new MeshLambertMaterial({ vertexColors: true, flatShading: true })), CROP_WIND)) : small ? this.smallMaterial : this.material, list.length);
       mesh.name = id;
       list.forEach((it, k) => {
         // (Wild crops: each patch its own size, and sunk a little where the ground slopes.)
@@ -291,6 +311,13 @@ export class GroundItems {
         mesh.setMatrixAt(k, m4.compose(p.set(it.x - x0, it.y - (wild !== 1 ? 0.05 : 0), it.z - z0), q.setFromAxisAngle(up, it.turn), s.setScalar(wild)));
         it.mesh = mesh;
       });
+      // (A small thing's mesh holds only those near enough to see: see packNear.)
+      if (small) {
+        mesh.userData.items = list;
+        mesh.userData.x0 = x0;
+        mesh.userData.z0 = z0;
+        this.surfaceStale = true;
+      }
       mesh.computeBoundingSphere();
       mesh.castShadow = true;
       // (Little things, a stick, a flint: their shadows only close by, where they show. See ChunkManager.cull.)
@@ -387,6 +414,7 @@ export class GroundItems {
         if (it.index >= 0) it.mesh.setMatrixAt(it.index, hidden); // (one not drawn just now: see packCave)
         it.mesh.instanceMatrix.needsUpdate = true;
         this.packAt = 0;
+        this.surfaceStale = true;
         return;
       }
     }
@@ -528,6 +556,7 @@ export class GroundItems {
     if (it.index >= 0) it.mesh.setMatrixAt(it.index, hidden);
     it.mesh.instanceMatrix.needsUpdate = true;
     this.packAt = 0; // (packed again at once, without it)
+    this.surfaceStale = true;
     return Inventory.stack(it.id, 1);
   }
 
@@ -564,6 +593,36 @@ export class GroundItems {
     }
   }
 
+  /**
+   * The small things lying about on the land round (x, z): only those near
+   * enough to be made out put in their meshes, packed to the front (see
+   * SMALL_FADE). Looked at again each time you've gone a few metres, or
+   * the land's changed. (Within reach of your hand all are drawn.)
+   */
+  packNear(x, z) {
+    if (!this.surfaceStale && this.packedNear && Math.hypot(x - this.packedNear.x, z - this.packedNear.z) < 5) return;
+    this.packedNear = { x, z };
+    this.surfaceStale = false;
+    const r = SMALL_FADE[1] + 2;
+    for (const { group } of this.chunks.values()) {
+      for (const mesh of group.children) {
+        const { items, x0, z0 } = mesh.userData;
+        if (!items) continue;
+        let n = 0;
+        for (const it of items) {
+          if (it.gone || Math.abs(it.x - x) > r || Math.abs(it.z - z) > r || Math.hypot(it.x - x, it.z - z) > r) {
+            it.index = -1;
+            continue;
+          }
+          it.index = n;
+          mesh.setMatrixAt(n++, m4.compose(p.set(it.x - x0, it.y, it.z - z0), q.setFromAxisAngle(up, it.turn), s.setScalar(1)));
+        }
+        mesh.count = n;
+        mesh.instanceMatrix.needsUpdate = true;
+      }
+    }
+  }
+
   /** Puts a taken stack back where it was (there was no room for it). */
   untake(target) {
     if (target.kind === 'drop') {
@@ -579,6 +638,7 @@ export class GroundItems {
     const ox = Math.floor(it.x / C) * C, oz = Math.floor(it.z / C) * C;
     if (it.index >= 0) it.mesh.setMatrixAt(it.index, m4.compose(p.set(it.x - ox, it.y - (inCave ? 0.05 : 0), it.z - oz), q.setFromAxisAngle(up, it.turn), s.setScalar(it.size ?? 1)));
     it.mesh.instanceMatrix.needsUpdate = true;
+    this.surfaceStale = true;
   }
 
   clear() {
