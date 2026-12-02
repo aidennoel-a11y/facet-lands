@@ -5173,7 +5173,14 @@ export class TerrainGenerator {
     const m = this.getMountainness(x, z);
     // (Only part way: wooded still, with clearings, so it never reads as a bare patch next to the pine forests.)
     const open = m > 0.08 && m < 0.5 ? 0.5 * smoothstep(0.08, 0.3, m) * (1 - smoothstep(0.4, 0.5, m)) : 0;
-    const d = (0.05 + 0.95 * smoothstep(-0.3, 0.15, n)) * (1 - open);
+    let d = (0.05 + 0.95 * smoothstep(-0.3, 0.15, n)) * (1 - open);
+    // (Out on the open plains, now and then a copse, a few dozen metres
+    // across, and the odd small stand: never a great stretch with nothing
+    // on it but grass. Below the woods' own density, so it's plains still.)
+    if (d < 0.4) {
+      const copse = this.plainsCopse(x, z);
+      if (copse > 0) d = Math.max(d, 0.42 * copse * (1 - smoothstep(0.15, 0.4, d)));
+    }
     return this._optTrees === 1 ? d : Math.min(1, d * this._optTrees);
   }
 
@@ -5242,6 +5249,12 @@ export class TerrainGenerator {
    * the woods, the rolling hills and the mountains. No trees grow there,
    * and the grass is long.
    */
+  /** A copse out on the open plains (0..1): see getForestDensity, and placeTrees, which lets its trees grow there. */
+  plainsCopse(x, z) {
+    const c = smoothstep(0.42, 0.68, this.forestNoise.noise2D(x * 0.011 + 71, z * 0.011 - 29));
+    return c > 0 ? c * smoothstep(-0.6, 0.0, this.forestNoise.noise2D(x * 0.0016 - 19, z * 0.0016 + 53)) : 0;
+  }
+
   getPlainness(x, z) {
     const w = this.getBiomeWeights(x, z, {});
     if (w.temperate < 0.05) return 0;

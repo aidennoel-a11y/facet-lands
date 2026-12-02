@@ -170,7 +170,8 @@ export function placeTrees(generator, config, cx, cz, groundHeightAt, boulders =
       if (generator.landmarks?.nearFalls(wx, wz, 3.5)) continue; // nor in the falls' pools, nor right at their edge
       if (generator.landmarks?.sinkholeBare(wx, wz)) continue; // nor on a jungle sinkhole's walls, nor in its pools
       // Open plains are treeless: grass as far as you can see.
-      if (biome.id === 'temperate' && hash2(gi, gj, seed + 16) < smoothstep(0.1, 0.45, generator.getPlainness(wx, wz))) continue;
+      // (But for a copse here and there, and the odd lone tree: see plainsCopse.)
+      if (biome.id === 'temperate' && hash2(gi, gj, seed + 16) < smoothstep(0.1, 0.45, generator.getPlainness(wx, wz)) * (0.97 - 0.97 * smoothstep(0.1, 0.4, generator.plainsCopse?.(wx, wz) ?? 0))) continue;
       if (crowded(gi, gj, likely)) continue;
       if (onRock(wx, wz, i, j)) continue;
       // (Nor up through a great fallen trunk lying across a boulder.)
