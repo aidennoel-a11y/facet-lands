@@ -1966,7 +1966,11 @@ export class TerrainGenerator {
     const own = this.#wetZoneOwn(x, z, range, aridity);
     if (own >= 1) return own;
     // (And the inland ones: see #wetBlob.)
-    const inland = this.#wetBlob(x, z);
+    // (Fading out, too, as the land rises into the Smoky Mountains, over a
+    // couple of hundred metres: never a swamp sunk flat against their
+    // slopes in a wall of bare earth.)
+    let inland = this.#wetBlob(x, z);
+    if (inland > own && !this._probing) inland *= 1 - smoothstep(0.24, 0.62, this.#smokyLift(x, z));
     return inland > own ? inland * (1 - smoothstep(0.05, 0.2, this.#mountainsAround(x, z))) : own;
   }
 
