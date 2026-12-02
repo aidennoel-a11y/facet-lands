@@ -6,6 +6,9 @@ const TILE = 600; // (m: the boulders are drawn in tiles this size)
 const REACH = 2600; // (m: drawn this far round you; they're big, and seen from far off)
 // (Their faces about as fine as the land's own, whatever their size.)
 const EDGE = 1.7;
+// (And further off, as the land is drawn coarser out there, theirs coarser too: faces three times
+// the size past this far (m), where a face of either is only a few pixels across.)
+const FAR = 800, FAR_EDGE = EDGE * 3;
 const STONE = {
   bristle: [0xe6e2d8, 0xd8d4c8, 0xeeebe4, 0xccc8bc],
   granite: [0xa8a0a2, 0x9a9294, 0xb2a8a6, 0x8e878c, 0xa49890], // (the Black Hills' own grey, pink-tinged granite)
@@ -52,9 +55,19 @@ export class GreatBoulderLayer {
       if (Math.hypot(cx, cz) > reach + TILE * 0.3) continue;
       const key = `${i},${j}`;
       want.add(key);
-      if (!this.tiles.has(key) && built < 2) {
+      // (Coarse or fine by how near its nearest corner is; a little either way before it changes, so it doesn't flicker back and forth.)
+      const near = Math.max(0, Math.hypot(cx, cz) - TILE * 0.71), had = this.tiles.get(key);
+      const far = had ? (had.userData.far ? near > FAR - 120 : near > FAR + 120) : near > FAR;
+      if ((!this.tiles.has(key) || (had && had.userData.far !== far)) && built < 2) {
         // (Nearest first: two tiles at most each time, so it never stalls.)
-        this.tiles.set(key, this.#tile(i, j));
+        const mesh = this.#tile(i, j, far);
+        // (The old one swapped out only once the new one's ready to show: no gap.)
+        if (had) {
+          if (mesh) mesh.visible = had.visible;
+          this.group.remove(had);
+          had.geometry.dispose();
+        }
+        this.tiles.set(key, mesh);
         built++;
       }
     }
@@ -70,11 +83,11 @@ export class GreatBoulderLayer {
     }
   }
 
-  #tile(i, j) {
+  #tile(i, j, far = false) {
     const list = this.generator.greatBouldersIn(i * TILE, j * TILE, (i + 1) * TILE, (j + 1) * TILE);
     if (!list.length) return null;
     const pos = [], col = [];
-    for (const b of list) boulderMesh(b, pos, col);
+    for (const b of list) boulderMesh(b, pos, col, far ? FAR_EDGE : EDGE);
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
     g.setAttribute('color', new BufferAttribute(new Float32Array(col), 3));
@@ -85,6 +98,7 @@ export class GreatBoulderLayer {
     mesh.userData.cx = list[0].x;
     mesh.userData.cz = list[0].z;
     mesh.visible = false;
+    mesh.userData.far = far;
     mesh.castShadow = mesh.receiveShadow = true;
     this.group.add(mesh);
     return mesh;
@@ -96,16 +110,16 @@ export class GreatBoulderLayer {
  * its crown, each ring its outline (lumpy, blocky-round) at that height,
  * so its sides curve in under it to the bottom.
  */
-function boulderMesh(b, pos, col) {
+function boulderMesh(b, pos, col, edge = EDGE) {
   const ca = Math.cos(b.ang), sa = Math.sin(b.ang);
   const palette = STONE[b.kind] ?? STONE.bristle;
   const pts = [];
   const m = boulderMake(b);
-  const SIDES = Math.max(24, Math.min(170, Math.round((Math.PI * (b.a + b.b)) / EDGE)));
+  const SIDES = Math.max(edge > EDGE ? 12 : 24, Math.min(170, Math.round((Math.PI * (b.a + b.b)) / edge)));
   // (Rings spaced evenly round its curve, not evenly up it: so its broad,
   // rounded top gets as many, as small, faces as its sides, never a few
   // great flat ones.)
-  const RINGS = Math.max(14, Math.min(90, Math.round((Math.PI * (0.5 * Math.max(b.a, b.b) + 0.6 * b.c)) / EDGE)));
+  const RINGS = Math.max(edge > EDGE ? 8 : 14, Math.min(90, Math.round((Math.PI * (0.5 * Math.max(b.a, b.b) + 0.6 * b.c)) / edge)));
   for (let r = 0; r <= RINGS; r++) {
     // (From the bottom, s = -1, to the top, s = 1; its top planed flat if it's one of those.)
     const s = Math.min(m.flat, Math.sin(-Math.PI / 2 + (Math.PI * r) / RINGS));
