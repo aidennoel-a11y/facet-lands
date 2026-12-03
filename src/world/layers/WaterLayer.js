@@ -134,8 +134,7 @@ export function createWaterLayer({ resolution = 16, waveHeight = 0.45, skyColor 
           n += vec3(-d.x * k * a * co, -q * k * a * si, -d.y * k * a * co);
           crest += share * si;
         }
-        ${BREAKERS}
-        ${ICE_GLSL}`,
+        ${BREAKERS}`,
       )
       .replace(
         '#include <beginnormal_vertex>',
@@ -288,6 +287,7 @@ export function createWaterLayer({ resolution = 16, waveHeight = 0.45, skyColor 
         varying float vSwash;
         varying float vCoastF;
         ${BREAKERS}
+        ${ICE_GLSL}
         float waterHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float waterNoise(vec2 p) {
           vec2 i = floor(p), f = fract(p);
