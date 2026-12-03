@@ -87,6 +87,8 @@ export const LANDMARK_KINDS = Object.keys(LANDMARKS);
 const KIND_INDEX = Object.fromEntries(LANDMARK_KINDS.map((k, n) => [k, n])); // (asked a great deal: see glacierAt, in every height of the high land)
 /** The ones to be found (on the map, an achievement each). */
 export const FOUND_KINDS = LANDMARK_KINDS.filter((k) => !LANDMARKS[k].hidden);
+// (The furthest a site's hollows reach from it: its pools, notches and falls; a crater lake's the widest, some 110 m across.)
+const HOLLOW_REACH = 500;
 const BASIN_KINDS = LANDMARK_KINDS.filter((k) => LANDMARKS[k].basin || LANDMARKS[k].falls);
 
 function smoothstep(a, b, x) {
@@ -203,8 +205,11 @@ export class LandmarkSites {
     }
   }
 
+  // (From the land before the rivers are cut into it: close enough for
+  // its lie, and it needn't lay out the rivers kilometres off to find it.)
   #lie(x, z, test) {
-    return this.#probe((H) => {
+    return this.#probe(() => {
+      const H = (px, pz) => this.g.getBaseHeight(px, pz);
       const h = H(x, z), sea = this.g.rivers?.seaLevel ?? 0;
       const sx = (H(x + 12, z) - H(x - 12, z)) / 24, sz = (H(x, z + 12) - H(x, z - 12)) / 24;
       let ring = 0;
@@ -692,6 +697,11 @@ export class LandmarkSites {
       const kind = BASIN_KINDS[n], C = LANDMARKS[kind].cell;
       for (const e of this.#hollowSquare(n, kind, Math.floor(x / C), Math.floor(z / C))) {
         const s = e[0];
+        // (Its pools worked out only once land within their reach is asked
+        // for: they look at the land all round them, rivers and all, and the
+        // sites in the squares round about are mostly kilometres off.)
+        if (Math.abs(x - s.x) > HOLLOW_REACH || Math.abs(z - s.z) > HOLLOW_REACH) continue;
+        e[1] ??= this.poolsOf(s);
         if (Math.abs(x - s.x) > s.extent || Math.abs(z - s.z) > s.extent) continue;
         out.push(e);
       }
@@ -713,7 +723,7 @@ export class LandmarkSites {
     for (let k = ck - r; k <= ck + r; k++) {
       for (let i = ci - r; i <= ci + r; i++) {
         const s = this.site(kind, i, k);
-        if (s) list.push([s, this.poolsOf(s)]);
+        if (s) list.push([s, s.pools ?? null]);
       }
     }
     if (!this.lazy) {

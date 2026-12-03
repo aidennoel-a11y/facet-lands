@@ -1481,10 +1481,7 @@ function* riversAround(px, pz) {
     const p = chunks.preparing, now = `${state} ${p?.asked.size} ${p?.out}`;
     if (now !== last) (last = now), (since = performance.now());
     if (performance.now() - since > 25000) break; // (no word from them a good while: on alone)
-    if (state === 'finish') {
-      yield* generator.rivers.big.prepare?.(px, pz) ?? [];
-      continue;
-    }
+    // (On 'finish' too: a builder's putting the great rivers in the index, see ChunkManager.prepareAround.)
     yield;
   }
   yield* generator.rivers.prepare?.(px, pz) ?? [];
@@ -3829,7 +3826,7 @@ function tick(now) {
     day: env.day, dawn: env.dawn, dusk: env.dusk, night: 1 - env.day, winter, spring, summer: Math.max(0, 1 - autumn - spring - winter),
     underwater, rain: localRain, storm: weather.storm, stormComing: weather.approaching?.storm ?? 0, snowing: snowing ? snow : 0, wind, windDir: windDirection.value, meadow: Math.min(1, env.grass + env.wetland + 0.3 * env.woods),
     sheltered, sound, pan: (x, z) => (sound.from(x, z), panTowards(camera, x, z)), tame: peaceful?.checked ?? WORLD.tameWildlife,
-    player: game.player, structures: game.structures,
+    player: game.player, structures: game.structures, ruins, // (and the ruins' walls, to keep out of: see RuinLayer.obstacles)
     fx: bossFx, // (a great beast's moves, shown: see BossFx)
     // (Online: the others, for the host's animals to mind; their calls, to be heard by everyone.)
     others: sync.others(), people: sync.people(), netTime: mp.roomTime(),

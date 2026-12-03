@@ -293,8 +293,9 @@ export class ChunkManager {
       stage = 'finals';
       jobs.push(...ring(bi, bj, 2, 'final', (i, j) => big.hasFinal(i, j)));
       if (!jobs.length && back('final')) {
-        // (Then put in this thread's index, here: quick, now.)
+        // (Then put in the index, by one builder, and shared: see BigRivers.prepare.)
         stage = big.covered?.has?.((bi + 32768) * 65536 + (bj + 32768)) ? 'regions' : 'finish';
+        if (stage === 'finish' && !asked.has(`cover:${bi},${bj}`)) jobs.push({ what: 'cover', i: bi, j: bj, key: `cover:${bi},${bj}` });
         if (stage === 'regions') {
           // 3. The smaller regions' rivers; 4. then their streams.
           jobs.push(...ring(ri, rj, RIVER_REACH, 'rivers', (i, j) => rivers.hasRegion('rivers', i, j)));
@@ -624,7 +625,12 @@ export class ChunkManager {
   // builder has them too): those of each region it reaches into.
   #riversReady(job) {
     const { REGION, RIVER_REACH, STREAM_REACH } = RIVER_LAYOUT, rivers = this.generator.rivers, ready = this.gate.ready;
-    const C = this.config.chunkSize, m = 24;
+    const C = this.config.chunkSize, m = 24, big = rivers.big;
+    // (The great rivers' index, first: for each of their regions it reaches into.)
+    for (const [x, z] of [[job.cx * C - m, job.cz * C - m], [(job.cx + 1) * C + m, job.cz * C - m], [job.cx * C - m, (job.cz + 1) * C + m], [(job.cx + 1) * C + m, (job.cz + 1) * C + m]]) {
+      const bi = Math.floor(x / RIVER_REGION), bj = Math.floor(z / RIVER_REGION);
+      if (!big.covered.has((bi + 32768) * 65536 + (bj + 32768))) return (this.gate.lacks = [x, z]), false;
+    }
     const r0 = Math.floor((job.cx * C - m) / REGION), r1 = Math.floor(((job.cx + 1) * C + m) / REGION);
     const q0 = Math.floor((job.cz * C - m) / REGION), q1 = Math.floor(((job.cz + 1) * C + m) / REGION);
     for (let rj = q0; rj <= q1; rj++) {
@@ -650,7 +656,6 @@ export class ChunkManager {
     const g = this.gate;
     const state = this.prepareAround(x, z);
     if (state === 'none') return void (g.off = true);
-    if (state === 'finish') for (const _ of this.generator.rivers.big.prepare(x, z)) {} // eslint-disable-line no-unused-vars
     const now = `${state} ${this.preparing?.asked.size} ${this.preparing?.out}`;
     if (now !== g.last) (g.last = now), (g.since = performance.now());
     else if (performance.now() - g.since > 30000) g.off = true;

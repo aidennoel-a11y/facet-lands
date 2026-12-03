@@ -3,6 +3,7 @@
 // generator from the seed, which makes exactly the same world as the main
 // thread's (whatever order anything is asked for in).
 import { TerrainGenerator } from './TerrainGenerator.js';
+import { REGION as BIG_REGION } from './BigRivers.js';
 import { chunkDataBuffers, chunkSurface, computeChunkData } from './ChunkMesher.js';
 import { rockCandidates } from './rockCandidates.js';
 import { packFarTrees, placeTrees } from './treePlacement.js';
@@ -87,7 +88,8 @@ self.onmessage = (event) => {
     // One region's rivers (or a great river's course) laid out ahead of time, for a new place
     // (shared with the others as it's sent back: see ChunkManager.prepareAround).
     const { what, i, j } = event.data;
-    if (what === 'raw') g.rivers.big.prepareRaw(i, j);
+    if (what === 'cover') for (const _ of g.rivers.big.prepare((i + 0.5) * BIG_REGION, (j + 0.5) * BIG_REGION)); // eslint-disable-line no-unused-vars
+    else if (what === 'raw') g.rivers.big.prepareRaw(i, j);
     else if (what === 'final') g.rivers.big.prepareFinal(i, j);
     else g.rivers.prepareRegion(what, i, j);
     self.postMessage({ id, result: null });
