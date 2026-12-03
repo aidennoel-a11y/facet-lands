@@ -2319,33 +2319,45 @@ export function altarModel() {
   return b.build();
 }
 /**
- * A mural in a ruin: a standing slab of old stone, weathered, and on its
- * face a painted panel: a great beast in rust-red and ochre, towering over
- * the little spear-carrying figures of the people who painted it, and
- * marks beneath (where it roams). See Game.#readMural.
+ * A mural in a ruin: painted on the plaster of one of its walls, inside a
+ * frame of dressed stone set flush in the wall's face (its back to the
+ * wall, at z = 0; facing +z): a great beast in rust-red and ochre, towering
+ * over the little spear-carrying figures of the people who painted it, and
+ * marks beneath (where it roams), the plaster flaked away here and there.
+ * See Game.#readMural.
  */
 export function muralModel() {
   const b = new Parts(251);
-  b.add(new BoxGeometry(1.9, 2.3, 0.35), 0x7a766e, [0, 1.15, 0], [0, 0, 0], [1, 1, 1], 0.06);
-  b.add(new BoxGeometry(2.1, 0.2, 0.5), 0x625e58, [0, 0.1, 0], [0, 0, 0], [1, 1, 1], 0.03);
-  // (The plastered panel.)
-  b.add(new BoxGeometry(1.55, 1.5, 0.03), 0xc8b48c, [0, 1.3, 0.18], [0, 0, 0], [1, 1, 1], 0.05);
-  const RED = 0x8a3020, OCHRE = 0xb87830, DARK = 0x3a2a20;
-  // (The beast: a great hunched body, head down, legs.)
-  b.add(new BoxGeometry(0.8, 0.38, 0.02), RED, [0.05, 1.45, 0.2], [0, 0, 0.08]);
-  b.add(new BoxGeometry(0.34, 0.26, 0.02), RED, [-0.42, 1.38, 0.2], [0, 0, -0.25]);
-  for (const x of [-0.25, -0.05, 0.2, 0.38]) b.add(new BoxGeometry(0.08, 0.3, 0.02), RED, [x, 1.15, 0.2], [0, 0, (x % 0.2) * 0.6]);
-  b.add(new BoxGeometry(0.06, 0.06, 0.02), OCHRE, [-0.5, 1.42, 0.21]);
+  const FRAME = 0x8a857a, FRAME2 = 0x9a958a, PLASTER = 0xc8b48c, BARE = 0x8f8a7e;
+  const W = 2.0, H = 1.6, y0 = 0.3; // (the painted panel's width and height, and its foot over the ground)
+  // (The frame: a sill, a lintel, and jambs either side, standing a hand proud of the wall.)
+  b.add(new BoxGeometry(W + 0.5, 0.22, 0.14), FRAME, [0, y0 - 0.11, 0.07], [0, 0, 0], [1, 1, 1], 0.05);
+  b.add(new BoxGeometry(W + 0.5, 0.26, 0.14), FRAME2, [0, y0 + H + 0.13, 0.07], [0, 0, 0], [1, 1, 1], 0.05);
+  for (const x of [-(W / 2 + 0.13), W / 2 + 0.13]) b.add(new BoxGeometry(0.26, H, 0.12), FRAME, [x, y0 + H / 2, 0.06], [0, 0, 0], [1, 1, 1], 0.05);
+  // (The plaster, and where it's flaked away to the stone behind.)
+  b.add(new BoxGeometry(W, H, 0.03), PLASTER, [0, y0 + H / 2, 0.025], [0, 0, 0], [1, 1, 1], 0.05);
+  for (const [x, y, w, h] of [[-0.8, 1.68, 0.36, 0.2], [0.86, 0.42, 0.24, 0.18], [0.72, 1.74, 0.3, 0.12]]) b.add(new BoxGeometry(w, h, 0.005), BARE, [x, y, 0.042], [0, 0, 0], [1, 1, 1], 0.04);
+  const RED = 0x8a3020, OCHRE = 0xb87830, DARK = 0x3a2a20, z = 0.045;
+  // (The beast: a great hunched body, its head down, its legs, a mane or spines along its back.)
+  b.add(new BoxGeometry(0.95, 0.42, 0.01), RED, [0.08, 1.38, z], [0, 0, 0.08]);
+  b.add(new BoxGeometry(0.38, 0.28, 0.01), RED, [-0.5, 1.3, z], [0, 0, -0.25]);
+  for (const x of [-0.25, -0.05, 0.22, 0.44]) b.add(new BoxGeometry(0.09, 0.34, 0.01), RED, [x, 1.05, z], [0, 0, (x % 0.2) * 0.6]);
+  for (let k = 0; k < 5; k++) b.add(new BoxGeometry(0.06, 0.12, 0.01), DARK, [-0.22 + k * 0.14, 1.62 + (k % 2) * 0.02, z], [0, 0, 0.3]);
+  b.add(new BoxGeometry(0.07, 0.07, 0.01), OCHRE, [-0.6, 1.34, z + 0.002]); // (its eye)
   // (The little people with their spears.)
-  for (const x of [-0.6, -0.45, 0.55]) {
-    b.add(new BoxGeometry(0.05, 0.2, 0.02), DARK, [x, 0.82, 0.2]);
-    b.add(new BoxGeometry(0.06, 0.06, 0.02), DARK, [x, 0.96, 0.2]);
-    b.add(new BoxGeometry(0.015, 0.34, 0.02), DARK, [x + 0.06, 0.9, 0.2], [0, 0, 0.5]);
+  for (const x of [-0.72, -0.56, 0.68]) {
+    b.add(new BoxGeometry(0.05, 0.22, 0.01), DARK, [x, 0.8, z]);
+    b.add(new BoxGeometry(0.07, 0.07, 0.01), DARK, [x, 0.95, z]);
+    b.add(new BoxGeometry(0.015, 0.38, 0.01), DARK, [x + 0.07, 0.88, z], [0, 0, 0.5]);
   }
   // (Marks beneath: hills, a river, a ring round where it roams.)
-  b.add(new BoxGeometry(1.1, 0.025, 0.02), OCHRE, [0, 0.7, 0.2]);
-  b.add(new BoxGeometry(0.3, 0.025, 0.02), OCHRE, [0.25, 0.66, 0.2], [0, 0, 0.4]);
-  b.add(new BoxGeometry(0.25, 0.025, 0.02), RED, [-0.2, 0.64, 0.2]);
+  b.add(new BoxGeometry(1.3, 0.03, 0.01), OCHRE, [0, 0.6, z]);
+  for (const x of [-0.45, -0.25]) b.add(new BoxGeometry(0.22, 0.03, 0.01), OCHRE, [x, 0.53, z], [0, 0, x < -0.3 ? 0.5 : -0.5]);
+  b.add(new BoxGeometry(0.3, 0.03, 0.01), 0x3a5a7a, [0.2, 0.5, z], [0, 0, 0.3]);
+  for (let k = 0; k < 8; k++) {
+    const a = (k / 8) * Math.PI * 2;
+    b.add(new BoxGeometry(0.07, 0.025, 0.01), RED, [0.55 + Math.cos(a) * 0.12, 0.5 + Math.sin(a) * 0.08, z], [0, 0, a + Math.PI / 2]);
+  }
   return b.build();
 }
 

@@ -5316,6 +5316,20 @@ export class Game {
    * the first time you come near it; there for good after (opened or not).
    */
   ruinChest(c) {
+    if (c.mural) {
+      // A mural painted on one of a ruin's walls (see RuinLayer's muralOn, #readMural).
+      if (this.ruinChests.has(c.key) || this.structures.list.some((s) => s.ruinKey === c.key)) return;
+      this.ruinChests.add(c.key);
+      // (An older world's: its mural stood by one of the place's chests; now it's on the wall, read or not as it was.)
+      const site = String(c.key).slice(0, -':mural'.length);
+      let read = null;
+      for (const o of this.structures.list.filter((s) => s.type === 'mural' && String(s.ruinKey).startsWith(`mural:${site}:`))) (read ??= o.read ?? null), this.structures.remove(o);
+      const m = this.structures.build({ type: 'mural', x: c.x, y: c.y, z: c.z, rot: c.rot, tilt: null }, { ruinKey: c.key });
+      m.ruinKey = c.key;
+      if (read) m.read = read;
+      this.dirty = true;
+      return;
+    }
     if (c.crown) {
       // The last king's crown, still on his head (until you take it).
       if (!this.crownTaken && !this.crownOut) {
@@ -5425,12 +5439,7 @@ export class Game {
     if (!contents.length) room(Inventory.stack('arrow', 5));
     const s = this.structures.build({ type: 'chest', x: c.x, y: c.y, z: c.z, rot: c.rot, tilt: null }, { contents, ruinKey: c.key });
     s.ruinKey = c.key;
-    // (In many of the old places, a mural beside it: a great beast, and where it roams. See #readMural.)
-    if (!c.keep && !String(c.key).startsWith('keep') && hashOf(c.x * 0.37 + c.z * 0.71) < 0.65) {
-      const side = c.rot + Math.PI / 2, mx = c.x + Math.cos(side) * 2.4, mz = c.z - Math.sin(side) * 2.4;
-      const m = this.structures.build({ type: 'mural', x: mx, y: this.groundAt?.(mx, mz) ?? c.y, z: mz, rot: c.rot, tilt: null }, { ruinKey: `mural:${c.key}` });
-      m.ruinKey = `mural:${c.key}`;
-    }
+    // (The murals: on the old places' walls now, see the `mural` ones above.)
     this.dirty = true;
   }
 

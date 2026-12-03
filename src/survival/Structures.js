@@ -108,8 +108,8 @@ const KINDS = {
   fancyBed: { make: fancyBedModel, box: [0.8, 1.15], tall: 0.8, bed: true },
   // (The Royal Keep's altar: not built, found. See Game.#offer.)
   keepAltar: { make: altarModel, box: [1.0, 0.7], tall: 1.1 },
-  // (A mural in a ruin, of a great beast and where it roams: not built, found. See Game.#readMural.)
-  mural: { make: muralModel, box: [0.95, 0.25], tall: 2.3 },
+  // (A mural on a ruin's wall, of a great beast and where it roams: not built, found. See Game.#readMural.)
+  mural: { make: muralModel, box: [1.25, 0.08], tall: 2.2 }, // (flat on a ruin's wall: see RuinLayer's muralOn)
   anvil: { make: anvilModel, box: [0.5, 0.3], tall: 0.95 },
   grindstone: { make: grindstoneModel, box: [0.3, 0.45], tall: 1.2 },
   tanningRack: { make: tanningRackModel, box: [0.9, 0.2], jobs: 1 },

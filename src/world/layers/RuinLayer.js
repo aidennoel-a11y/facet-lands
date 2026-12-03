@@ -1,4 +1,4 @@
-import { AdditiveBlending, BoxGeometry, BufferAttribute, Color, CylinderGeometry, DodecahedronGeometry, DoubleSide, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial } from 'three';
+import { AdditiveBlending, BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DodecahedronGeometry, DoubleSide, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial, OctahedronGeometry } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { hash2, mulberry32 } from '../../noise/random.js';
 
@@ -30,7 +30,8 @@ const IVY = [0x2e4a22, 0x3a5a28, 0x34522a];
 export function ruinSite(I, K, seed) {
   if (hash2(I, K, seed ^ 0x52a1) > 0.175) return null; // (one cell in six or so: then only where the land will take one)
   const x = (I + 0.15 + 0.7 * hash2(I, K, seed ^ 0x52a2)) * CELL, z = (K + 0.15 + 0.7 * hash2(I, K, seed ^ 0x52a3)) * CELL;
-  const kind = Math.min(9, Math.floor(hash2(I, K, seed ^ 0x52a6) * 10));
+  // (Twenty kinds, all as likely: the first ten, then (past the Royal Keep, 10) the other ten.)
+  const k = Math.min(19, Math.floor(hash2(I, K, seed ^ 0x52a6) * 20)), kind = k < 10 ? k : k + 1;
   return { x, z, rot: hash2(I, K, seed ^ 0x52a4) * Math.PI * 2, seed: Math.floor(hash2(I, K, seed ^ 0x52a5) * 1e9), key: `${I},${K}`, kind, size: RUIN_SIZE[kind] };
 }
 
@@ -55,6 +56,12 @@ export function ruinFits(site, generator, seaLevel) {
 /** Whether a ruin here is one of the jungle's lost temples. */
 export const isJungle = (w) => (w.jungle ?? 0) + (w.jungleMountains ?? 0) + (w.jungleFoothills ?? 0) > 0.5;
 
+// (A box's corners, bit 0 for x, 1 for y, 2 for z, and its faces as two
+// triangles each, wound to face out: for writing boxes straight into a
+// buffer, many thousands of them, without making each one a geometry.)
+const BOX_FACES = [[1, 3, 7, 5], [0, 4, 6, 2], [2, 6, 7, 3], [0, 1, 5, 4], [4, 5, 7, 6], [0, 2, 3, 1]];
+const hexColour = new Map();
+const groundGrids = new WeakMap(); // generator -> 2 m grid of heights (see buildRuinParts' ground)
 const shadeColour = new Color();
 function colour(g, hex, rand, vary = 0.16) {
   const n = g.attributes.position.count, col = new Float32Array(n * 3);
@@ -67,10 +74,10 @@ function colour(g, hex, rand, vary = 0.16) {
   return g;
 }
 
-// The ten kinds of ruin, all in the one old stone, and how far each spreads
+// The twenty kinds of ruin (and the Royal Keep, 10), all in the one old stone, and how far each spreads
 // (metres from its middle): the land under it must take that.
-export const RUIN_KINDS = ['stronghold', 'watchtower', 'gatehouse', 'temple', 'hall', 'chapel', 'castle', 'hamlet', 'circle', 'aqueduct', 'keep'];
-const RUIN_SIZE = [18, 9, 13, 12, 16, 10, 24, 18, 9, 20, 34];
+export const RUIN_KINDS = ['stronghold', 'watchtower', 'gatehouse', 'temple', 'hall', 'chapel', 'castle', 'hamlet', 'circle', 'aqueduct', 'keep', 'amphitheatre', 'broch', 'barrow', 'abbey', 'bathhouse', 'windmill', 'manor', 'mausoleum', 'forum', 'obelisks'];
+const RUIN_SIZE = [18, 9, 13, 12, 16, 10, 24, 18, 9, 20, 34, 15, 11, 12, 19, 11, 10, 14, 11, 16, 17];
 
 /**
  * The Royal Keep: one in each world, very far out (15 to 20 km from its
@@ -110,9 +117,28 @@ export function keepSite(generator, seaLevel) {
 // One ruin: its stone, into `parts` (geometries in the chunk's frame, its
 // corner at x0, z0), what's solid of it into `solids` (world), and its
 // chests to `onChest`.
-function buildRuin(site, generator, x0, z0, parts, solids, onChest, gateParts = null, traps = null, glass = null) {
+// (`coarse`: seen from further off: each stretch of wall one block, not its bricks; no leaves on it.)
+function buildRuin(site, generator, x0, z0, parts, solids, onChest, gateParts = null, traps = null, glass = null, coarse = false) {
+  // (The plain boxes, written straight into a buffer for each mesh they go in: see box.)
+  const fast = new Map();
+  try {
+    buildRuinParts(site, generator, x0, z0, parts, solids, onChest, gateParts, traps, glass, coarse, fast);
+  } finally {
+    for (const [arr, f] of fast) {
+      if (!f.pos.length) continue;
+      const g = new BufferGeometry();
+      g.setAttribute('position', new BufferAttribute(new Float32Array(f.pos), 3));
+      g.setAttribute('normal', new BufferAttribute(new Float32Array(f.nor), 3));
+      g.setAttribute('color', new BufferAttribute(new Float32Array(f.col), 3));
+      arr.push(g);
+    }
+  }
+}
+
+function buildRuinParts(site, generator, x0, z0, parts, solids, onChest, gateParts, traps, glass, coarse, fast) {
   const rand = mulberry32(site.seed);
   const rot = site.rot, ca = Math.cos(rot), sa = Math.sin(rot);
+  const muralSpots = []; // (see wallRun, and muralOn below)
   const w = generator.getBiomeWeights(site.x, site.z, {});
   // (In the jungle, a lost temple instead: see jungleTemple.)
   const jungle = !site.keep && isJungle(w);
@@ -121,7 +147,23 @@ function buildRuin(site, generator, x0, z0, parts, solids, onChest, gateParts = 
   const moss = () => MOSS[Math.floor(rand() * MOSS.length)];
   // (The ruin's own frame: u along it, v across; to the world and back.)
   const wx = (u, v) => site.x + ca * u + sa * v, wz = (u, v) => site.z - sa * u + ca * v;
-  const ground = (u, v) => generator.getHeight(wx(u, v), wz(u, v));
+  // (The ground under it, from the land's heights on a 2 m grid (as fine as
+  // the ground's own mesh), read between, remembered: a great ruin asks
+  // for it many thousands of times over.)
+  const heights = groundGrids.get(generator) ?? (groundGrids.set(generator, new Map()), groundGrids.get(generator));
+  const node = (i, j) => {
+    const k = i * 1000003 + j;
+    let h = heights.get(k);
+    if (h === undefined) {
+      if (heights.size > 400000) heights.clear();
+      heights.set(k, (h = generator.getHeight(i * 2, j * 2)));
+    }
+    return h;
+  };
+  const ground = (u, v) => {
+    const x = wx(u, v) / 2, z = wz(u, v) / 2, i = Math.floor(x), j = Math.floor(z), a = x - i, b = z - j;
+    return (node(i, j) * (1 - a) + node(i + 1, j) * a) * (1 - b) + (node(i, j + 1) * (1 - a) + node(i + 1, j + 1) * a) * b;
+  };
   // A piece, made in the ruin's frame (x = u, z = v), turned and set into the chunk.
   let into = parts; // (the Keep's sealed gate goes into a mesh of its own: see gateParts)
   const put = (g, hex, vary) => {
@@ -131,13 +173,104 @@ function buildRuin(site, generator, x0, z0, parts, solids, onChest, gateParts = 
     g.translate(site.x - x0, 0, site.z - z0);
     into.push(colour(g, hex, rand, vary));
   };
-  const block = (u, v, y, su, sy, sv, hex, [rx, ry, rz] = [0, 0, 0]) => {
-    const g = new BoxGeometry(su, sy, sv).toNonIndexed();
-    if (rx) g.rotateX(rx);
-    if (rz) g.rotateZ(rz);
-    if (ry) g.rotateY(ry);
+  // (Any big piece of the stone is laid in bricks, courses of them, each
+  // other course set off by half a brick: never one great smooth block. Only
+  // the ones that show: a solid piece's hidden middle is left out.)
+  const BRICKY = new Set([...STONE, ...MOSS]);
+  const block = (u, v, y, su, sy, sv, hex, [rx, ry, rz] = [0, 0, 0], mask = 63) => {
+    if (!coarse && Math.max(su, sy, sv) > 1.3 && BRICKY.has(hex)) return bricks(u, v, y, su, sy, sv, hex, rx, ry, rz);
+    box(0, 0, 0, su, sy, sv, rx, ry, rz, u, y, v, hex, mask);
+  };
+  // A box (`su` by `sy` by `sv`, its middle at (ou, oy, ov) in its own frame),
+  // turned by rx, rz then ry, set at (u, y, v) in the ruin's frame: written
+  // straight into the buffer for the mesh it goes in, its faces shaded a
+  // little each (as colour does). The same as a BoxGeometry put, far quicker.
+  const cosR = Math.cos(rot), sinR = Math.sin(rot), offX = site.x - x0, offZ = site.z - z0;
+  const corner = new Float32Array(24), nrm = [0, 0, 0];
+  // (`mask`: which faces to make, a bit each in BOX_FACES' order (+x, -x, +y, -y, +z, -z): those that can't be seen left out.)
+  const box = (ou, oy, ov, su, sy, sv, rx, ry, rz, u, y, v, hex, mask = 63) => {
+    let f = fast.get(into);
+    if (!f) fast.set(into, (f = { pos: [], nor: [], col: [] }));
+    let c = hexColour.get(hex);
+    if (!c) hexColour.set(hex, (c = new Color(hex)));
+    const cx = Math.cos(rx), sx = Math.sin(rx), cz = Math.cos(rz), sz = Math.sin(rz), cy = Math.cos(ry), sy2 = Math.sin(ry);
+    for (let i = 0; i < 8; i++) {
+      let px = ou + (i & 1 ? su : -su) / 2, py = oy + (i & 2 ? sy : -sy) / 2, pz = ov + (i & 4 ? sv : -sv) / 2, t;
+      if (rx) (t = py * cx - pz * sx), (pz = py * sx + pz * cx), (py = t);
+      if (rz) (t = px * cz - py * sz), (py = px * sz + py * cz), (px = t);
+      if (ry) (t = px * cy + pz * sy2), (pz = -px * sy2 + pz * cy), (px = t);
+      px += u;
+      py += y;
+      pz += v;
+      corner[i * 3] = px * cosR + pz * sinR + offX;
+      corner[i * 3 + 1] = py;
+      corner[i * 3 + 2] = -px * sinR + pz * cosR + offZ;
+    }
+    for (let fi = 0; fi < 6; fi++) {
+      if (!(mask & (1 << fi))) continue;
+      const q = BOX_FACES[fi];
+      for (const tri of [[q[0], q[1], q[2]], [q[0], q[2], q[3]]]) {
+        const a = tri[0] * 3, b = tri[1] * 3, d = tri[2] * 3;
+        const e1x = corner[b] - corner[a], e1y = corner[b + 1] - corner[a + 1], e1z = corner[b + 2] - corner[a + 2];
+        const e2x = corner[d] - corner[a], e2y = corner[d + 1] - corner[a + 1], e2z = corner[d + 2] - corner[a + 2];
+        nrm[0] = e1y * e2z - e1z * e2y;
+        nrm[1] = e1z * e2x - e1x * e2z;
+        nrm[2] = e1x * e2y - e1y * e2x;
+        const l = Math.hypot(nrm[0], nrm[1], nrm[2]) || 1;
+        const sh = 1 - 0.08 + rand() * 0.16;
+        for (const k of tri) {
+          f.pos.push(corner[k * 3], corner[k * 3 + 1], corner[k * 3 + 2]);
+          f.nor.push(nrm[0] / l, nrm[1] / l, nrm[2] / l);
+          f.col.push(c.r * sh, c.g * sh, c.b * sh);
+        }
+      }
+    }
+  };
+  const bricks = (u, v, y, su, sy, sv, hex, rx, ry, rz) => {
+    const ny = Math.max(1, Math.round(sy / 0.42)), nv = Math.max(1, Math.round(sv / 0.62)), cy = sy / ny, cv = sv / nv;
+    const nu = Math.max(1, Math.round(su / 0.62)), cu = su / nu, mossy = MOSS.includes(hex);
+    for (let j = 0; j < ny; j++) {
+      // (This course's bricks along u: half a brick at each end of every other one.)
+      const runs = [];
+      if (j % 2 && nu > 1) {
+        runs.push([-su / 2, cu / 2]);
+        for (let i = 0; i < nu - 1; i++) runs.push([-su / 2 + cu / 2 + i * cu, cu]);
+        runs.push([su / 2 - cu / 2, cu / 2]);
+      } else for (let i = 0; i < nu; i++) runs.push([-su / 2 + i * cu, cu]);
+      for (let k = 0; k < nv; k++) {
+        for (let i = 0; i < runs.length; i++) {
+          if (j > 0 && j < ny - 1 && k > 0 && k < nv - 1 && i > 0 && i < runs.length - 1) continue; // (hidden inside)
+          const [a, l] = runs[i];
+          box(a + l / 2, -sy / 2 + (j + 0.5) * cy, -sv / 2 + (k + 0.5) * cv, l - 0.035, cy - 0.03, cv - 0.035, rx, ry, rz, u, y, v, mossy && rand() < 0.5 ? moss() : stone());
+        }
+      }
+    }
+  };
+  // A clump of leaves (or moss): a few small flattened leafy lumps, flat to a
+  // face turned `turn` (squashed by `flat` across it), at (u, y, v).
+  const leaves = (u, v, y, r, palette, turn = 0, flat = 0.4) => {
+    if (coarse) return;
+    const g = new OctahedronGeometry(r, 0);
+    g.scale(1.25, flat < 0.5 ? 0.7 : 1, flat);
+    g.rotateZ(rand() * Math.PI);
+    g.rotateY(turn);
     g.translate(u, y, v);
-    put(g, hex);
+    put(g, palette[Math.floor(rand() * palette.length)], 0.3);
+  };
+  // Ivy (or a jungle vine, `hanging`: a thin trailing strand) down a face from
+  // `top`, `len` long, `width` across at the top, thinning out downwards:
+  // leafy clumps, not a sheet.
+  const ivy = (u, v, top, len, turn, width, palette, hanging = false) => {
+    if (coarse) return;
+    const n = Math.max(2, Math.round(len / (hanging ? 0.22 : 0.26))), cu = Math.cos(turn), cv = -Math.sin(turn);
+    if (hanging) block(u, v, top - len / 2, 0.035, len, 0.035, 0x3a4a22, [0, turn, 0]); // (its stem)
+    for (let k = 0; k < n; k++) {
+      const f = k / n, y = top - f * len - rand() * 0.08;
+      const o = (rand() - 0.5) * width * (hanging ? 0.5 : 1 - 0.65 * f);
+      const r = (hanging ? 0.1 : 0.15) + rand() * (hanging ? 0.07 : 0.12) * (1 - 0.5 * f);
+      leaves(u + cu * o, v + cv * o, y, r, palette, turn, 0.3);
+      if (!hanging && rand() < 0.5) leaves(u + cu * (o + (rand() - 0.5) * 0.3), v + cv * (o + (rand() - 0.5) * 0.3), y - 0.12, r * 0.8, palette, turn, 0.3);
+    }
   };
   // Something solid: a box in the ruin's frame (half-sizes), bottom to top (world heights).
   const solid = (u, v, hu, hv, bottom, top, turn = 0, gate = false) => solids.push({ x: wx(u, v), z: wz(u, v), hx: hu, hz: hv, rot: rot + turn, bottom, top, r: Math.hypot(hu, hv), gate });
@@ -150,26 +283,52 @@ function buildRuin(site, generator, x0, z0, parts, solids, onChest, gateParts = 
   // `gaps` ([t0, t1, y0, y1], along it and up it) are doorways and windows.
   // `level`: the run's top a set height (world), whatever the ground under it
   // does (under a roof, a floor or a walk: all of it meets it, never a gap).
-  const wallRun = (u1, v1, u2, v2, thick, height, { gaps = [], mossy = 0.35, level = null } = {}) => {
+  const wallRun = (u1, v1, u2, v2, thick, height, { gaps = [], mossy = 0.35, level = null, floor = -Infinity } = {}) => {
     const len = Math.hypot(u2 - u1, v2 - v1), du = (u2 - u1) / len, dv = (v2 - v1) / len;
     const turn = Math.atan2(-dv, du); // (the run's own direction, as a turn of the frame)
     const n = Math.max(1, Math.round(len / 0.6)), step = len / n;
+    const standing = []; // (each stretch: its ground and top, and whether a gap's in it: for a mural's place, see muralSpot)
+    // (First how high each stretch stands, so each brick knows whether its
+    // neighbours' hide its ends: only the faces that show are made.)
+    const G0 = new Float32Array(n), Hs = new Float32Array(n), tops = new Float32Array(n).fill(-Infinity), gapOf = [];
     for (let i = 0; i < n; i++) {
       const t = (i + 0.5) / n, mu = u1 + du * step * (i + 0.5), mv = v1 + dv * step * (i + 0.5);
-      const g0 = Math.min(ground(mu - dv * thick / 2, mv + du * thick / 2), ground(mu + dv * thick / 2, mv - du * thick / 2));
-      const h = height(t, i);
+      G0[i] = Math.min(ground(mu - dv * thick / 2, mv + du * thick / 2), ground(mu + dv * thick / 2, mv - du * thick / 2));
+      Hs[i] = height(t, i);
+      gapOf[i] = gaps.find((q) => t > q[0] && t < q[1]) ?? null;
+      if (Hs[i] > 0.05) tops[i] = level ?? G0[i] + Hs[i];
+    }
+    // (Whether stretch k has stone at heights y0..y1: standing up past it, and no opening there.)
+    const covers = (k, y0, y1) => k >= 0 && k < n && tops[k] >= y1 - 0.01 && !(gapOf[k] && y1 - G0[k] > gapOf[k][2] - 0.2 && y0 - G0[k] < gapOf[k][3]);
+    for (let i = 0; i < n; i++) {
+      const t = (i + 0.5) / n, mu = u1 + du * step * (i + 0.5), mv = v1 + dv * step * (i + 0.5);
+      const g0 = G0[i], h = Hs[i];
       if (h <= 0.05) continue;
       const base = g0 - 0.5, top = level ?? g0 + h;
-      const gap = gaps.find((q) => t > q[0] && t < q[1]);
-      for (let y = base, row = 0; y < top - 0.05; y += 0.42, row++) {
+      const gap = gapOf[i];
+      standing[i] = { g0: Math.max(g0, floor), top, gap: !!gap }; // (`floor`: a raised floor it stands round, a mural's foot on that)
+      if (coarse) {
+        // (From off: the stretch one block, or two round a gap in it.)
+        const spans = gap ? [[base, g0 + Math.max(0, gap[2] - 0.2)], [g0 + gap[3], top]] : [[base, top]];
+        for (const [b0, b1] of spans) if (b1 - b0 > 0.05) block(mu, mv, (b0 + b1) / 2, step + 0.02, b1 - b0, thick, stone(), [0, turn, 0]);
+      }
+      const inGap = (y) => gap && y - g0 > gap[2] - 0.2 && y - g0 < gap[3];
+      for (let y = base, row = 0; !coarse && y < top - 0.05; y += 0.42, row++) {
         const ch = Math.min(0.4, top - y);
-        if (gap && y - g0 > gap[2] - 0.2 && y - g0 < gap[3]) continue;
+        if (inGap(y)) continue;
+        // (Its faces that show: front and back always; its top on the top
+        // course or under an opening; its underside over one; its ends where
+        // the stretch beside it doesn't stand as high, or has an opening there.)
+        const upper = y + ch > top - 0.06 || inGap(y + 0.42), under = row > 0 && inGap(y - 0.42);
+        const leftOpen = !covers(i - 1, y, y + ch), rightOpen = !covers(i + 1, y, y + ch);
         // (Each other course set off by half a block: two half blocks to the column.)
         const split = (row + i) % 2 === 0;
-        for (const [off, l] of split ? [[0, step]] : [[-step / 4, step / 2], [step / 4, step / 2]]) {
+        const halves = split ? [[0, step, leftOpen, rightOpen]] : [[-step / 4, step / 2, leftOpen, false], [step / 4, step / 2, false, rightOpen]];
+        for (const [off, l, lo, ro] of halves) {
           const bu = mu + du * off, bv = mv + dv * off;
-          const top3 = y + ch > top - 0.42 && rand() < mossy;
-          block(bu, bv, y + ch / 2, l - 0.03, ch - 0.02, thick * (0.94 + rand() * 0.1), top3 ? moss() : stone(), [0, turn + (rand() - 0.5) * 0.04, (rand() - 0.5) * 0.03]);
+          const top3 = y + ch > top - 0.42 && rand() < mossy * 0.4;
+          const mask = 48 | (ro ? 1 : 0) | (lo ? 2 : 0) | (upper ? 4 : 0) | (under ? 8 : 0);
+          block(bu, bv, y + ch / 2, l - 0.03, ch - 0.02, thick * (0.94 + rand() * 0.1), top3 ? moss() : stone(), [0, turn + (rand() - 0.5) * 0.04, (rand() - 0.5) * 0.03], mask);
         }
       }
       if (gap) {
@@ -178,17 +337,22 @@ function buildRuin(site, generator, x0, z0, parts, solids, onChest, gateParts = 
           solid(mu, mv, step / 2, thick / 2, base, g0 + gap[2], turn);
           block(mu, mv, (base + g0 + gap[2] - 0.2) / 2, step, g0 + gap[2] - 0.2 - base, thick * 0.4, 0x7a776e, [0, turn, 0]);
         }
-        if (h > gap[3]) solid(mu, mv, step / 2, thick / 2, g0 + gap[3], top, turn);
+        if (h > gap[3]) {
+          solid(mu, mv, step / 2, thick / 2, g0 + gap[3], top, turn);
+          if (!coarse) block(mu, mv, (g0 + gap[3] + top) / 2, step, top - g0 - gap[3] - 0.04, thick * 0.4, 0x7a776e, [0, turn, 0]); // (mortar behind, over it too)
+        }
       } else {
         // (Mortar behind, so no light shows between the blocks.)
-        block(mu, mv, (base + top) / 2, step, top - base - 0.04, thick * 0.4, 0x7a776e, [0, turn, 0]);
+        if (!coarse) block(mu, mv, (base + top) / 2, step, top - base - 0.04, thick * 0.4, 0x7a776e, [0, turn, 0]);
         solid(mu, mv, step / 2 + 0.02, thick / 2, base, top, turn);
       }
       // Ivy hanging down its faces.
-      if (rand() < 0.18 && h > 1.4) {
+      if (rand() < 0.22 && h > 1.4) {
         const side = rand() < 0.5 ? 1 : -1, len2 = h * (0.4 + rand() * 0.5);
-        block(mu - dv * side * (thick / 2 + 0.03), mv + du * side * (thick / 2 + 0.03), top - len2 / 2, 0.5 + rand() * 0.4, len2, 0.06, IVY[Math.floor(rand() * IVY.length)], [0, turn, 0]);
+        ivy(mu - dv * side * (thick / 2 + 0.04), mv + du * side * (thick / 2 + 0.04), top, len2, turn, 0.6 + rand() * 0.6, IVY);
       }
+      // (And moss in tufts along its broken top.)
+      if (rand() < 0.3 && h > 0.6) leaves(mu, mv, top + 0.04, 0.22 + rand() * 0.12, MOSS, turn, 0.35);
       // Bushes and long grass at its foot.
       if (rand() < 0.12) {
         const side = rand() < 0.5 ? 1 : -1, r = 0.35 + rand() * 0.45, g = new DodecahedronGeometry(r, 0);
@@ -196,6 +360,20 @@ function buildRuin(site, generator, x0, z0, parts, solids, onChest, gateParts = 
         g.translate(mu - dv * side * (thick / 2 + r * 0.8), g0 + r * 0.5, mv + du * side * (thick / 2 + r * 0.8));
         put(g, moss(), 0.3);
       }
+    }
+    // (Where a stretch of it stands whole, 2.4 m and more along and 2.6 m up, with no gap in it: a place a mural could be painted.)
+    const need = Math.ceil(2.4 / step);
+    for (let i = 0; i + need <= n; i++) {
+      let ok = true, g0 = -Infinity;
+      for (let k = i; k < i + need && ok; k++) {
+        const q = standing[k];
+        ok = !!q && !q.gap && q.top - q.g0 >= 2.6;
+        if (ok) g0 = Math.max(g0, q.g0);
+      }
+      if (!ok) continue;
+      const mid = (i + need / 2) * step;
+      muralSpots.push({ u: u1 + du * mid, v: v1 + dv * mid, du, dv, thick, g0, top: Math.min(...standing.slice(i, i + need).map((q) => q.top)) });
+      i += need;
     }
   };
   // A closed run of wall round the points given.
@@ -279,7 +457,7 @@ function buildRuin(site, generator, x0, z0, parts, solids, onChest, gateParts = 
       block(u, v, y + h / 2, s, h, s + (row % 2) * 0.08, stone(), [0, (rand() - 0.5) * 0.05, 0]);
     }
     solid(u, v, s / 2, s / 2, g0 - 0.4, top);
-    if (rand() < 0.4) block(u + s / 2 + 0.03, v, top - 0.6, 0.06, 1.2, s * 0.9, IVY[Math.floor(rand() * 3)]);
+    if (rand() < 0.4) ivy(u + s / 2 + 0.04, v, top, 1.2 + rand() * 1.4, Math.PI / 2, s * 0.8, IVY);
   };
   // The gateway: two piers and an arch over the way between them (along u).
   const gateway = (gu, gv = 0, R = 1.75) => {
@@ -378,7 +556,7 @@ function buildRuin(site, generator, x0, z0, parts, solids, onChest, gateParts = 
   const vines = (u, v, top, len, turn = 0) => {
     for (let k = 0; k < 3; k++) {
       const l = len * (0.5 + rand() * 0.5), o = (k - 1) * 0.35;
-      block(u + o * Math.cos(turn), v - o * Math.sin(turn), top - l / 2, 0.14, l, 0.05, VINE[Math.floor(rand() * VINE.length)], [0, turn, 0]);
+      ivy(u + o * Math.cos(turn), v - o * Math.sin(turn), top, l, turn, 0.35, VINE, true);
     }
   };
   // Big roots over the stone, thick and twisting, from a strangler fig long gone.
@@ -400,6 +578,65 @@ function buildRuin(site, generator, x0, z0, parts, solids, onChest, gateParts = 
     solid(u, v, 0.45, 0.45, y0 - 0.3, y0 + h + 0.3);
     if (rand() < 0.45) vines(u + 0.45, v, y0 + h, h * 0.7);
     return y0 + h + 0.3;
+  };
+
+  // Grown up round it over the long years: old trees (dark yews, mostly, and
+  // the odd broadleaf) standing in and about it, never in a wall; bushes
+  // and brambles at their feet. Few in the dry country; none in the jungle's
+  // (their own green's grown over them already).
+  const overgrow = () => {
+    if (jungle) return;
+    const dry = (w.desert ?? 0) + (w.savanna ?? 0) + (w.badlands ?? 0) + (w.saltFlat ?? 0) > 0.5;
+    const count = dry ? (rand() < 0.4 ? 1 : 0) : site.keep ? 14 : 2 + Math.floor(rand() * 4);
+    const YEW = [0x2a4426, 0x2f4a2a, 0x355430, 0x28402a], LEAF = [0x4a6e30, 0x557a36, 0x3f6228], BARK = 0x4e3a2a;
+    const reach = site.keep ? 60 : site.size;
+    const clear = (x, z, m) => !solids.some((b) => {
+      if (Math.abs(b.x - x) > b.r + m || Math.abs(b.z - z) > b.r + m) return false;
+      const c = Math.cos(b.rot), s2 = Math.sin(b.rot), ox = x - b.x, oz = z - b.z;
+      return Math.abs(ox * c - oz * s2) < b.hx + m && Math.abs(ox * s2 + oz * c) < b.hz + m;
+    });
+    for (let t = 0, made = 0; t < count * 4 && made < count; t++) {
+      const a = rand() * Math.PI * 2, d = reach * (0.35 + rand() * 0.95), u = Math.cos(a) * d, v = Math.sin(a) * d;
+      if (!clear(wx(u, v), wz(u, v), 1.6)) continue;
+      made++;
+      const g0 = ground(u, v), yew = dry || rand() < 0.65, H = (yew ? 1.6 : 3.6) + rand() * (yew ? 1.2 : 2.2), r = (yew ? 0.32 : 0.22) + rand() * 0.16;
+      const trunk = new CylinderGeometry(r * 0.75, r * 1.25, H, 6, 1);
+      trunk.translate(u, g0 + H / 2 - 0.2, v);
+      put(trunk, BARK, 0.15);
+      solid(u, v, r + 0.05, r + 0.05, g0 - 0.3, g0 + H * 0.8);
+      // (Its crown: a few rounded lumps of leaves, dark and dense on a yew.)
+      // (A yew: a broad, dense dome of dark needles from low on its short, thick trunk, in lumps;
+      // a broadleaf: its lumps spread wider, higher up.)
+      const C = yew ? YEW : LEAF, R = (yew ? 1.7 : 1.8) + rand() * 0.8;
+      for (let k = 0; k < (yew ? 7 : 5); k++) {
+        const ka = (k / (yew ? 6 : 4)) * Math.PI * 2 + rand(), kd = k ? R * (yew ? 0.62 : 0.6) : 0, layer = yew ? (k ? -0.2 - rand() * 0.9 : 0.5) : (k ? -0.2 + rand() * 0.5 : 0.3);
+        const g = new DodecahedronGeometry(R * (k ? 0.68 : 0.95) * (0.85 + rand() * 0.3), 0);
+        g.scale(1, yew ? 0.9 : 0.72, 1);
+        g.translate(u + Math.cos(ka) * kd, g0 + H + R * 0.5 + layer, v + Math.sin(ka) * kd);
+        put(g, C[Math.floor(rand() * C.length)], 0.18);
+      }
+      // (Bushes round its foot.)
+      for (let k = 0; k < 3; k++) {
+        const ka = rand() * Math.PI * 2, kd = 0.8 + rand() * 1.4, bu = u + Math.cos(ka) * kd, bv = v + Math.sin(ka) * kd, br = 0.35 + rand() * 0.4;
+        const g = new DodecahedronGeometry(br, 0);
+        g.scale(1.3, 0.75, 1.1);
+        g.translate(bu, ground(bu, bv) + br * 0.4, bv);
+        put(g, moss(), 0.3);
+      }
+    }
+  };
+
+  // A mural, in about half the old places: painted on the inner face of one
+  // of its walls still standing whole (see wallRun's spots), nearest its
+  // middle; a great beast and where it roams (see Game.#readMural).
+  const muralOn = () => {
+    if (!onChest || site.keep || !muralSpots.length || hash2(Math.floor(site.x), Math.floor(site.z), 0x6a11) > 0.55) return;
+    muralSpots.sort((a, b) => Math.hypot(a.u, a.v) - Math.hypot(b.u, b.v));
+    const q = muralSpots[Math.floor(hash2(Math.floor(site.x), Math.floor(site.z), 0x6a12) * Math.min(3, muralSpots.length))];
+    let nu = -q.dv, nv = q.du;
+    if (nu * -q.u + nv * -q.v < 0) (nu = -nu), (nv = -nv); // (facing in)
+    const pu = q.u + nu * (q.thick / 2 + 0.02), pv = q.v + nv * (q.thick / 2 + 0.02);
+    onChest({ key: `${site.key}:mural`, mural: true, x: wx(pu, pv), y: q.g0 + 0.35, z: wz(pu, pv), rot: Math.atan2(ca * nu + sa * nv, -sa * nu + ca * nv) });
   };
 
   if (jungle) {
@@ -502,6 +739,7 @@ function buildRuin(site, generator, x0, z0, parts, solids, onChest, gateParts = 
         rubble(8, 6, 10);
       }
     }
+    muralOn();
     return;
   }
 
@@ -1006,6 +1244,326 @@ function buildRuin(site, generator, x0, z0, parts, solids, onChest, gateParts = 
       }
       break;
     }
+    case 11: {
+      // An amphitheatre: tiers of stone seats in a ring round a sanded stage,
+      // an outer wall round the top with doorways through it, much of it fallen.
+      const g0 = ground(0, 0), N = 22;
+      for (let t = 0; t < 3; t++) {
+        const r = 7.2 + t * 1.7;
+        for (let k = 0; k < N; k++) {
+          if (rand() < 0.14 + t * 0.06) continue; // (fallen)
+          const a = ((k + 0.5) / N) * Math.PI * 2, u = Math.cos(a) * r, v = Math.sin(a) * r, gl = Math.min(ground(u, v), g0) - 0.4;
+          const top = g0 + 0.55 * (t + 1), len = (2 * Math.PI * r) / N + 0.05;
+          block(u, v, (gl + top) / 2, 1.7, top - gl, len, rand() < 0.15 ? moss() : stone(), [0, -a, 0]);
+          solid(u, v, 0.85, len / 2, gl, top, -a);
+        }
+      }
+      // (The outer wall, a ring of straight runs, a doorway in every third.)
+      const R = 13.2, M = 15, pts = [];
+      for (let k = 0; k < M; k++) pts.push([Math.cos((k / M) * Math.PI * 2) * R, Math.sin((k / M) * Math.PI * 2) * R]);
+      wallLoop(pts, 0.8, ruined(4.4, 0.7), (k) => (k % 3 === 0 ? { gaps: [[0.3, 0.7, 0, 2.6]], mossy: 0.3 } : { mossy: 0.3 }));
+      // (The stage: a low floor of slabs, and the stumps of columns behind it.)
+      const st = platform(-3.2, 3.2, -2.2, 2.2, 0.3);
+      for (const v of [-2.8, 0, 2.8]) column(4.6, v, null, 3.6, 0.3);
+      chest(0, 0, st, 'stage', true);
+      rubble(14, R + 1, R + 6);
+      break;
+    }
+    case 12: {
+      // A broch: a round tower of dry stone, its walls thick and leaning in,
+      // broken off high on one side; a low ring wall round its yard.
+      const R = 4.6, M = 12, pts = [], H = 7.5 + rand() * 2.5;
+      for (let k = 0; k < M; k++) pts.push([Math.cos((k / M) * Math.PI * 2) * R, Math.sin((k / M) * Math.PI * 2) * R]);
+      wallLoop(pts, 1.4, (t) => H - 4.5 * Math.max(0, Math.sin(t * 3 + 2)) * rand(), (k) => (k === 6 ? { gaps: [[0.3, 0.7, 0, 2.2]], mossy: 0.25 } : k === 2 ? { gaps: [[0.42, 0.58, 3.6, 4.4]], mossy: 0.25 } : { mossy: 0.25 }));
+      const ring = [];
+      for (let k = 0; k < 16; k++) ring.push([Math.cos((k / 16) * Math.PI * 2) * 10.5, Math.sin((k / 16) * Math.PI * 2) * 10.5]);
+      wallLoop(ring, 0.7, ruined(1.2, 0.6), (k) => (k === 8 ? { gaps: [[0.2, 0.8, 0, 2]] } : {}));
+      // (A ledge inside, part way up, where the floor once lay: and a chest on it.)
+      const gb = ground(0, 0);
+      block(1.2, 0, gb + 2.6, 2.2, 0.3, 3.4, stone());
+      solid(1.2, 0, 1.1, 1.7, gb + 2.3, gb + 2.75);
+      for (let k = 0; k < 7; k++) {
+        const y = gb + 0.37 * (k + 1), v = -2.4 + k * 0.45;
+        block(-1.2, v, y - 0.15, 1.1, 0.3, 0.45, stone());
+        solid(-1.2, v, 0.55, 0.23, y - 0.3, y);
+      }
+      chest(1.4, 0.6, gb + 2.75, 'ledge', true);
+      rubble(12, 6, 10);
+      break;
+    }
+    case 13: {
+      // A barrow: a long grassy mound over a passage of great slabs to a
+      // burial chamber, its mouth facing the sunrise; standing stones before it.
+      const L = 9, Wd = 4.2, gm = ground(0, 0), TURF = [0x5a7a3a, 0x4f6e34, 0x648440];
+      // (The mound: one long, low, rounded hump of turf, the passage running in under it.)
+      {
+        // (Its turf the colour of the grass round about: green, or the savanna's straw.)
+        const c = new Color();
+        generator.surfaceColor(site.x, site.z, gm + generator.getColorJitter(site.x, site.z), 1, c);
+        TURF.length = 0;
+        for (const f of [1, 0.9, 1.08]) TURF.push(new Color(c.r * f, c.g * f, c.b * f).getHex());
+        const g = new DodecahedronGeometry(1, 1);
+        g.scale(L + 0.6, 3.6, Wd + 0.6);
+        g.translate(0, gm - 0.9, 0);
+        put(g, TURF[0], 0.1);
+        for (const side of [-1, 1]) solid(0, side * (Wd / 2 + 0.9), L - 1, Wd / 2 - 0.2, gm - 1, gm + 2.2, 0);
+        solid(1.5 + (L - 1.5) / 2, 0, (L - 1.5) / 2, 1.2, gm - 1, gm + 2.4, 0);
+        // (Grassy tussocks and a stone or two on its back.)
+        for (let k = 0; k < 6; k++) {
+          const u = (rand() - 0.5) * L * 1.4, v = (rand() - 0.5) * Wd, f = 1 - Math.pow(u / (L + 0.6), 2) - Math.pow(v / (Wd + 0.6), 2);
+          if (f <= 0.1) continue;
+          const t = new DodecahedronGeometry(0.4 + rand() * 0.3, 0);
+          t.scale(1.4, 0.6, 1.2);
+          t.translate(u, gm - 0.9 + 3.6 * Math.sqrt(f) + 0.05, v);
+          put(t, TURF[1 + Math.floor(rand() * 2)], 0.15);
+        }
+      }
+      // (The passage: slab walls, slab roof, from the mouth at -u to the chamber.)
+      wallRun(-L - 0.5, -0.95, 1.5, -0.95, 0.45, () => 2.1, { mossy: 0.5, level: gm + 2.1 });
+      wallRun(-L - 0.5, 0.95, 1.5, 0.95, 0.45, () => 2.1, { mossy: 0.5, level: gm + 2.1 });
+      wallRun(1.5, -1.9, 1.5, 1.9, 0.5, () => 2.4, { mossy: 0.4, level: gm + 2.4 });
+      for (let u = -L - 0.3; u < 1.4; u += 1.2) block(u + 0.6, 0, gm + 2.25, 1.15, 0.3, 2.5, rand() < 0.3 ? moss() : stone());
+      solid(-L / 2, 0, L / 2 + 1, 1.25, gm + 2.1, gm + 2.4);
+      // (The mouth: two tall portal stones and a capstone.)
+      for (const side of [-1, 1]) block(-L - 0.8, side * 1.35, gm + 1.3, 0.6, 3.0, 0.9, stone()), solid(-L - 0.8, side * 1.35, 0.3, 0.45, gm - 0.3, gm + 2.8);
+      block(-L - 0.8, 0, gm + 2.95, 0.8, 0.5, 3.6, stone());
+      chest(0.6, 0, gm, 'chamber', true);
+      // (Stones standing before it.)
+      for (let k = 0; k < 5; k++) {
+        const a = Math.PI + (k - 2) * 0.32, u = -L - 6 + Math.cos(a) * 3, v = Math.sin(a) * 5, g0 = ground(u, v), h = 2 + rand() * 1.4;
+        block(u, v, g0 + h / 2 - 0.3, 0.9, h, 0.55, rand() < 0.25 ? MOSS[3] : stone(), [0, a, (rand() - 0.5) * 0.12]);
+        solid(u, v, 0.45, 0.3, g0 - 0.3, g0 + h - 0.3, a);
+      }
+      break;
+    }
+    case 14: {
+      // An abbey: the church's long nave, its tall windows empty, the end
+      // gable still standing; a cloister beside it, its arcade of arches round a garth.
+      const L = 12, W = 4.5;
+      const win = [[0.12, 0.2, 2.2, 5.2], [0.32, 0.4, 2.2, 5.2], [0.55, 0.63, 2.2, 5.2], [0.78, 0.86, 2.2, 5.2]];
+      wallRun(-L, -W, L, -W, 0.9, ruined(6.4, 0.92), { gaps: win });
+      wallRun(-L, W, L, W, 0.9, ruined(6.4, 0.92), { gaps: win });
+      wallRun(-L, -W, -L, W, 0.9, () => 7.6, { gaps: [[0.36, 0.64, 0, 3.4], [0.42, 0.58, 4.4, 6.6]], mossy: 0.2 });
+      wallRun(L, -W, L, W, 0.9, ruined(5, 0.95), { gaps: [[0.38, 0.62, 1.8, 5.6]] });
+      // (The west door: an arch over it.)
+      arch(-L, 0, ground(-L, 0) + 2.2, 1.25, true, 0.9);
+      // (The gable over the west front, stepped up.)
+      const gw = ground(-L, 0);
+      for (let k = 0; k < 4; k++) block(-L, 0, gw + 7.6 + k * 0.5 + 0.25, 0.9, 0.5, 2 * W * (1 - (k + 1) / 5), stone());
+      for (let u = -L + 3; u < L - 1; u += 3) for (const v of [-2, 2]) column(u, v, null, 5.2, 0.25);
+      // (The cloister, to the south: four ranges of arches on piers round the garth.)
+      const cu0 = -6, cu1 = 6, cv0 = W + 1.5, cv1 = W + 12.5, step = 3;
+      for (let u = cu0; u <= cu1 + 0.01; u += step) for (const v of [cv0, cv1]) pier(u, v, ground(u, v) + 2.4, 0.7);
+      for (let v = cv0 + step; v < cv1 - 0.01; v += step) for (const u of [cu0, cu1]) pier(u, v, ground(u, v) + 2.4, 0.7);
+      for (let u = cu0 + step / 2; u < cu1; u += step) for (const v of [cv0, cv1]) if (rand() < 0.75) arch(u, v, ground(u, v) + 2.4, step / 2 - 0.35, false, 0.7);
+      for (let v = cv0 + step / 2; v < cv1; v += step) for (const u of [cu0, cu1]) if (rand() < 0.75) arch(u, v, ground(u, v) + 2.4, step / 2 - 0.35, true, 0.7);
+      wallRun(cu0 - 2.2, cv1 + 2.2, cu1 + 2.2, cv1 + 2.2, 0.7, ruined(3.4, 0.85));
+      wallRun(cu1 + 2.2, cv0, cu1 + 2.2, cv1 + 2.2, 0.7, ruined(3.4, 0.85), { gaps: [[0.45, 0.6, 0, 2.3]] });
+      const ga = ground(L - 2, 0);
+      block(L - 2, 0, ga + 0.5, 1.2, 1.0, 2.6, 0xd8d0c0);
+      solid(L - 2, 0, 0.6, 1.3, ga - 0.3, ga + 1.0);
+      chest(L - 3.2, 0, ga, 'altar', true);
+      chest(0, (cv0 + cv1) / 2, ground(0, (cv0 + cv1) / 2), 'garth');
+      rubble(18, 6, 15);
+      break;
+    }
+    case 15: {
+      // A bathhouse: a broad floor of slabs, its pools sunk in it (still
+      // half full of green rainwater), columns round them, a vaulted room at one end.
+      const top = platform(-9, 9, -6, 6, 0.6);
+      stepsDown(-9, -2, 2, top);
+      for (const [pu, pv, pw, pl] of [[-3, -1.5, 3.2, 4.6], [3.5, 1.5, 2.6, 3.2]]) {
+        // (The pool: its rim, a lip of stone, and the water low in it.)
+        for (const s of [-1, 1]) {
+          block(pu + s * (pw + 0.2), pv, top + 0.18, 0.4, 0.36, pl * 2 + 0.8, stone());
+          block(pu, pv + s * (pl + 0.2), top + 0.18, pw * 2 + 0.8, 0.36, 0.4, stone());
+          solid(pu + s * (pw + 0.2), pv, 0.2, pl + 0.4, top, top + 0.36);
+          solid(pu, pv + s * (pl + 0.2), pw + 0.4, 0.2, top, top + 0.36);
+        }
+        block(pu, pv, top + 0.03, pw * 2, 0.04, pl * 2, rand() < 0.5 ? 0x3a5a4a : 0x46624a);
+      }
+      for (let u = -7.5; u <= 7.6; u += 3) for (const v of [-4.8, 4.8]) column(u, v, top, 4.4, 0.4);
+      // (The warm room at the far end, its walls whole, a vault of slabs.)
+      wallRun(6, -3, 9.5, -3, 0.7, () => 3.6, { level: top + 3.6, floor: top });
+      wallRun(6, 3, 9.5, 3, 0.7, () => 3.6, { level: top + 3.6, floor: top });
+      wallRun(9.5, -3, 9.5, 3, 0.7, () => 3.6, { level: top + 3.6, floor: top });
+      block(7.75, 0, top + 3.75, 4.4, 0.3, 6.8, stone());
+      solid(7.75, 0, 2.2, 3.4, top + 3.6, top + 3.9);
+      chest(8.4, 0, top, 'warm room', true);
+      rubble(12, 10, 14);
+      break;
+    }
+    case 16: {
+      // A windmill: a round stone tower, its cap fallen in, the sails lying
+      // where they came down in the grass; a millstone by its door.
+      const R = 3.1, M = 10, pts = [], H = 8.5 + rand() * 2;
+      for (let k = 0; k < M; k++) pts.push([Math.cos((k / M) * Math.PI * 2) * R, Math.sin((k / M) * Math.PI * 2) * R]);
+      wallLoop(pts, 0.7, (t) => H - 2.2 * Math.max(0, Math.sin(t * 5 + 1)), (k) => (k === 5 ? { gaps: [[0.25, 0.75, 0, 2.2]], mossy: 0.3 } : k === 2 || k === 8 ? { gaps: [[0.4, 0.6, 3.4, 4.4], [0.4, 0.6, 6.2, 7.0]], mossy: 0.3 } : { mossy: 0.3 }));
+      const gw = ground(0, 0), WOOD = 0x6a4c34, WOOD2 = 0x5a3e2a;
+      // (The cap, fallen in: its boards in a heap inside, one beam still across the top.)
+      block(0, 0, gw + H - 0.5, 2 * R + 0.4, 0.3, 0.35, WOOD);
+      for (let k = 0; k < 5; k++) block((rand() - 0.5) * 2, (rand() - 0.5) * 2, gw + 0.2 + k * 0.12, 2.6, 0.1, 0.35, WOOD2, [0, rand() * 3, (rand() - 0.5) * 0.4]);
+      // (The sails: long frames lying out in the grass, one still on its stub high up.)
+      for (const [a, d] of [[0.6, 8], [2.2, 9.5]]) {
+        const u = Math.cos(a) * d, v = Math.sin(a) * d, g0 = ground(u, v);
+        block(u, v, g0 + 0.12, 9, 0.2, 0.3, WOOD, [0, -a, 0]);
+        for (let k = -3; k <= 3; k++) block(u + Math.cos(a) * k * 1.2, v + Math.sin(a) * k * 1.2, g0 + 0.2, 0.12, 0.08, 1.6, WOOD2, [0, -a, 0]);
+      }
+      block(-R - 0.3, 0, gw + H - 1.8, 0.4, 0.4, 0.4, WOOD);
+      block(-R - 0.5, 0, gw + H - 3.4, 0.25, 4.0, 0.3, WOOD, [0.3, 0, 0]);
+      // (A millstone by the door.)
+      const ms = new CylinderGeometry(0.9, 0.9, 0.3, 12, 1);
+      ms.rotateX(1.4);
+      ms.translate(-R - 1.2, ground(-R - 1.2, 1.6) + 0.85, 1.6);
+      put(ms, stone(), 0.1);
+      solid(-R - 1.2, 1.6, 0.9, 0.2, ground(-R - 1.2, 1.6), ground(-R - 1.2, 1.6) + 1.7);
+      chest(0.8, 0.8, gw, 'mill', true);
+      rubble(8, 4, 9);
+      break;
+    }
+    case 17: {
+      // A manor house: two storeys, its walls whole to the eaves, windows in
+      // rows, a great chimney up one end; half its roof fallen in, the
+      // rafters bare; a garden wall round it, its gate between pillars.
+      const A = 7, B = 4.5, H = 6.4;
+      const g0 = Math.max(ground(-A, -B), ground(A, -B), ground(-A, B), ground(A, B), ground(0, 0)), eave = g0 + H;
+      const rows = (door) => [...(door ? [[0.44, 0.56, 0, 2.4]] : [[0.44, 0.56, 1.1, 2.4]]), [0.16, 0.26, 1.1, 2.4], [0.74, 0.84, 1.1, 2.4], [0.16, 0.26, 4.0, 5.2], [0.44, 0.56, 4.0, 5.2], [0.74, 0.84, 4.0, 5.2]];
+      wallRun(-A, -B, A, -B, 0.7, () => H, { gaps: rows(true), level: eave });
+      wallRun(-A, B, A, B, 0.7, () => H, { gaps: rows(false), level: eave });
+      wallRun(-A, -B, -A, B, 0.7, () => H, { level: eave });
+      wallRun(A, -B, A, B, 0.7, () => H, { gaps: [[0.4, 0.6, 4.0, 5.2]], level: eave });
+      // (The upper floor: half of it left, on its beams.)
+      block(-A / 2, 0, g0 + 3.1, A - 0.6, 0.25, 2 * B - 0.6, 0x6a4c34);
+      solid(-A / 2, 0, A / 2 - 0.3, B - 0.3, g0 + 2.95, g0 + 3.25);
+      for (let u = 0.5; u < A - 0.5; u += 1.4) block(u, 0, g0 + 3.05, 0.25, 0.25, 2 * B - 0.6, 0x5a3e2a);
+      // (The chimney, up the west end, above the roof.)
+      for (let y = g0 - 0.3; y < eave + 3.2; y += 0.45) block(-A - 0.7, 0, y + 0.22, 1.2, 0.43, 1.8, stone());
+      solid(-A - 0.7, 0, 0.6, 0.9, g0 - 0.3, eave + 3.2);
+      // (The roof: its south pitch of slates still on, its north fallen in, the rafters bare.)
+      const rise = 2.6, half = B + 0.4, slope = Math.atan2(rise, half), len = Math.hypot(half, rise) + 0.1;
+      block(0.3, -half / 2, eave + rise / 2, 2 * A + 0.8, 0.22, len, 0x5a5258, [-slope, 0, 0]);
+      for (let u = -A + 0.5; u < A; u += 1.1) block(u, half / 2, eave + rise / 2, 0.18, 0.18, len, 0x5a3e2a, [slope, 0, 0]);
+      block(0, 0, eave + rise, 2 * A + 0.6, 0.22, 0.22, 0x5a3e2a); // (the ridge beam)
+      for (const ue of [-A, A]) for (let k = 0; k < 4; k++) block(ue, 0, eave + 0.3 + k * 0.6, 0.7, 0.6, 2 * B * (1 - (k + 0.5) / 4.4), stone());
+      // (The garden wall, and its gate.)
+      const gw = 13, gd = 10;
+      wallLoop([[-gw, -gd], [gw, -gd], [gw, gd], [-gw, gd]], 0.5, ruined(1.8, 0.7), (k) => (k === 0 ? { gaps: [[0.44, 0.56, 0, 2.5]] } : {}));
+      for (const side of [-1, 1]) {
+        const u = side * 1.6, h = ground(u, -gd);
+        block(u, -gd, h + 1.3, 0.8, 2.6, 0.8, stone());
+        block(u, -gd, h + 2.75, 0.7, 0.3, 0.7, moss());
+        solid(u, -gd, 0.4, 0.4, h - 0.2, h + 2.9);
+      }
+      cobbles(-1.2, 1.2, -gd, -B, 0.35);
+      chest(A - 1.2, B - 1.1, g0, 'hall', false);
+      chest(-A + 1.2, B - 1.2, g0 + 3.25, 'upstairs', true);
+      // (Stairs up to it, along the north wall.)
+      for (let k = 0; k < 10; k++) {
+        const y = g0 + (k + 1) * 0.31, u = -0.4 - k * 0.32;
+        block(u, B - 0.85, y - 0.15, 0.34, 0.3, 1.0, 0x6a4c34);
+        solid(u, B - 0.85, 0.17, 0.5, y - 0.3, y);
+      }
+      break;
+    }
+    case 18: {
+      // A mausoleum: a square tomb of dressed stone on a stepped base, a porch
+      // of columns before its door under a pediment; inside, a carved
+      // sarcophagus. Old gravestones round it, leaning.
+      const top = platform(-5.5, 5.5, -4.5, 4.5, 0.8);
+      stepsDown(-5.5, -2.5, 2.5, top);
+      const A = 3.2, B = 3.2, H = 4.6, u0 = -1.2;
+      wallRun(u0, -B, u0 + 2 * A, -B, 0.7, () => H, { level: top + H, mossy: 0.15, floor: top });
+      wallRun(u0, B, u0 + 2 * A, B, 0.7, () => H, { level: top + H, mossy: 0.15, floor: top });
+      wallRun(u0 + 2 * A, -B, u0 + 2 * A, B, 0.7, () => H, { level: top + H, mossy: 0.15, floor: top });
+      wallRun(u0, -B, u0, B, 0.7, () => H, { gaps: [[0.36, 0.64, 0, 2.6]], level: top + H, mossy: 0.15, floor: top });
+      block(u0 + A, 0, top + H + 0.2, 2 * A + 0.9, 0.4, 2 * B + 0.9, stone());
+      solid(u0 + A, 0, A + 0.45, B + 0.45, top + H, top + H + 0.4);
+      // (The porch: four columns, a lintel, the pediment over it.)
+      const tops = [];
+      for (const v of [-2.4, -0.8, 0.8, 2.4]) tops.push(column(-3.6, v, top, H - 0.4, 0.85));
+      if (tops.every((t) => t)) {
+        block(-3.0, 0, top + H + 0.05, 1.9, 0.5, 6.0, stone());
+        for (let k = 0; k < 3; k++) block(-3.0, 0, top + H + 0.5 + k * 0.4, 1.6, 0.4, 5.4 * (1 - (k + 1) / 4), stone());
+      }
+      // (The sarcophagus.)
+      block(u0 + A + 0.6, 0, top + 0.5, 2.4, 1.0, 1.1, 0xc8c2b4);
+      block(u0 + A + 0.6, 0, top + 1.08, 2.6, 0.16, 1.25, 0xb4ae9e);
+      solid(u0 + A + 0.6, 0, 1.3, 0.62, top, top + 1.16);
+      chest(u0 + A - 1.4, 1.6, top, 'tomb', true);
+      // (Gravestones round it.)
+      for (let k = 0; k < 14; k++) {
+        const u = -9 + (k % 7) * 3 + (rand() - 0.5), v = (k < 7 ? -8 : 8) + (rand() - 0.5) * 1.5, g = ground(u, v);
+        block(u, v, g + 0.45, 0.7, 1.0, 0.18, rand() < 0.3 ? MOSS[2] : stone(), [(rand() - 0.5) * 0.3, (rand() - 0.5) * 0.3, (rand() - 0.5) * 0.2]);
+      }
+      break;
+    }
+    case 19: {
+      // A forum: a great paved square, colonnades down two sides (a few still
+      // under their lintels), a speakers' platform at its head, and a broken
+      // statue on a plinth in its middle.
+      cobbles(-12, 12, -8, 8, 0.25);
+      for (const v of [-9, 9]) {
+        const tops = [];
+        for (let u = -11; u <= 11.1; u += 2.75) tops.push([u, column(u, v, null, 4.6, 0.5)]);
+        for (let k = 0; k + 1 < tops.length; k++) if (tops[k][1] && tops[k + 1][1]) block((tops[k][0] + tops[k + 1][0]) / 2, v, Math.min(tops[k][1], tops[k + 1][1]) + 0.25, 3.6, 0.5, 0.9, stone());
+      }
+      const pt = platform(11, 15, -4, 4, 1.2);
+      for (let k = 0; k < 4; k++) {
+        const y = pt - (k + 1) * (1.2 / 4);
+        block(10.6 - k * 0.45, 0, y - 0.1, 0.45, 0.25, 3.5, stone());
+        solid(10.6 - k * 0.45, 0, 0.23, 1.75, y - 0.3, y);
+      }
+      const gs = ground(0, 0);
+      block(0, 0, gs + 0.9, 2.2, 1.8, 2.2, stone());
+      solid(0, 0, 1.1, 1.1, gs - 0.2, gs + 1.8);
+      // (The statue: its legs and a broken torso on the plinth; its head and an arm in the paving.)
+      for (const s of [-1, 1]) block(s * 0.3, 0, gs + 2.4, 0.4, 1.2, 0.5, 0xd8d2c4);
+      block(0, 0, gs + 3.4, 1.0, 0.9, 0.6, 0xd8d2c4, [0, 0, 0.12]);
+      put(new DodecahedronGeometry(0.35, 0).translate(2.4, gs + 0.3, 1.4), 0xd8d2c4, 0.08);
+      block(-2.2, -1.6, gs + 0.2, 1.4, 0.35, 0.35, 0xd8d2c4, [0, 0.8, 0]);
+      chest(13, 2.6, pt, 'rostra', true);
+      rubble(16, 10, 16);
+      break;
+    }
+    case 20: {
+      // An avenue of obelisks: a paved way between two rows of plinths (the
+      // beasts that crouched on them worn to lumps) up to a great obelisk on
+      // a stepped base, broken, its top lying beside it.
+      cobbles(-14, 8, -1.4, 1.4, 0.3);
+      for (let u = -12; u <= 6; u += 3) {
+        for (const v of [-3.2, 3.2]) {
+          const g0 = ground(u, v);
+          block(u, v, g0 + 0.5, 1.6, 1.0, 1.0, stone());
+          solid(u, v, 0.8, 0.5, g0 - 0.2, g0 + 1.0);
+          if (rand() < 0.7) {
+            const g = new DodecahedronGeometry(0.6, 0);
+            g.scale(1.4, 0.8, 0.8);
+            g.translate(u, g0 + 1.4, v);
+            put(g, rand() < 0.3 ? MOSS[0] : stone(), 0.12);
+          }
+        }
+      }
+      const base = platform(8, 14, -3, 3, 0.5);
+      block(11, 0, base + 0.4, 4.2, 0.8, 4.2, stone());
+      solid(11, 0, 2.1, 2.1, base, base + 0.8);
+      const ob = base + 0.8, oh = 7 + rand() * 3;
+      for (let k = 0; k < 6; k++) {
+        const s = 1.4 - k * 0.14, y = ob + (k + 0.5) * (oh / 6);
+        block(11, 0, y, s, oh / 6 + 0.02, s, stone());
+      }
+      solid(11, 0, 0.7, 0.7, ob, ob + oh);
+      // (Its broken-off top, lying in the grass.)
+      const tu = 16.5, g1 = ground(tu, 2.5);
+      block(tu, 2.5, g1 + 0.4, 3.2, 0.8, 0.8, stone(), [0, 0.5, 0]);
+      const tip = new CylinderGeometry(0, 0.55, 1.2, 4, 1);
+      tip.rotateZ(Math.PI / 2);
+      tip.rotateY(0.5);
+      tip.translate(tu + 2.0, g1 + 0.4, 1.4);
+      put(tip, stone(), 0.08);
+      chest(9, 2.2, base, 'obelisk', true);
+      rubble(10, 4, 14);
+      break;
+    }
     default: {
       // A stronghold: a courtyard's walls, a tower in its far corner, a gateway standing before it, columns down one side.
       const S = 8, T = 0.7;
@@ -1024,6 +1582,8 @@ function buildRuin(site, generator, x0, z0, parts, solids, onChest, gateParts = 
       chest(top.u, top.v, top.y, 'tower', true);
     }
   }
+  overgrow();
+  muralOn();
 }
 
 export function createRuinLayer(config) {
@@ -1254,12 +1814,12 @@ export function createRuinLayer(config) {
       const I0 = Math.floor(x0 / CELL), K0 = Math.floor(z0 / CELL);
       const parts = [], list = [], gateParts = [], traps = [], glass = { panes: [], glow: [] };
       const keep = keepSite(generator, config.seaLevel);
-      if (Math.floor(keep.x / size) === cx && Math.floor(keep.z / size) === cz) buildRuin(keep, generator, x0, z0, parts, list, lod === 0 ? layer.onChest : null, gateParts, null, glass);
+      if (Math.floor(keep.x / size) === cx && Math.floor(keep.z / size) === cz) buildRuin(keep, generator, x0, z0, parts, list, lod === 0 ? layer.onChest : null, gateParts, null, glass, lod > 0);
       for (let K = K0 - 1; K <= K0 + 1; K++) {
         for (let I = I0 - 1; I <= I0 + 1; I++) {
           const s = site(I, K, generator);
           if (!s || Math.floor(s.x / size) !== cx || Math.floor(s.z / size) !== cz) continue;
-          buildRuin(s, generator, x0, z0, parts, list, lod === 0 ? layer.onChest : null, null, lod === 0 ? traps : null);
+          buildRuin(s, generator, x0, z0, parts, list, lod === 0 ? layer.onChest : null, null, lod === 0 ? traps : null, null, lod > 0);
         }
       }
       if (!parts.length) return null;
