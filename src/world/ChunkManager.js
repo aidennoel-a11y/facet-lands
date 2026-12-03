@@ -638,7 +638,10 @@ export class ChunkManager {
         i--;
         continue;
       }
-      const worker = this.#idleWorker();
+      // (Far-off land only to a builder with at most one job in hand: so the
+      // land round you, its grass and all, never waits behind a queue of
+      // far-off land when you're moving fast. Near land, up to three ahead.)
+      const worker = this.#idleWorker(this.queue[i].lod <= 1 ? 3 : 2);
       if (!worker) break;
       this.#send(worker, this.queue.splice(i, 1)[0]);
       i--;
@@ -700,9 +703,9 @@ export class ChunkManager {
     return this.workers.length ? -1 : this.queue.length - 1;
   }
 
-  #idleWorker() {
+  #idleWorker(most = 3) {
     let best = null;
-    for (const w of this.workers) if (w.busy < 3 && (!best || w.busy < best.busy)) best = w;
+    for (const w of this.workers) if (w.busy < most && (!best || w.busy < best.busy)) best = w;
     return best;
   }
 
