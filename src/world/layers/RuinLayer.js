@@ -148,7 +148,9 @@ function buildRuin(site, generator, x0, z0, parts, solids, onChest, gateParts = 
   // standing as high as `height(t)` says (0 where it's fallen), in courses
   // of rough blocks; moss on the tops; ivy down the faces here and there.
   // `gaps` ([t0, t1, y0, y1], along it and up it) are doorways and windows.
-  const wallRun = (u1, v1, u2, v2, thick, height, { gaps = [], mossy = 0.35 } = {}) => {
+  // `level`: the run's top a set height (world), whatever the ground under it
+  // does (under a roof, a floor or a walk: all of it meets it, never a gap).
+  const wallRun = (u1, v1, u2, v2, thick, height, { gaps = [], mossy = 0.35, level = null } = {}) => {
     const len = Math.hypot(u2 - u1, v2 - v1), du = (u2 - u1) / len, dv = (v2 - v1) / len;
     const turn = Math.atan2(-dv, du); // (the run's own direction, as a turn of the frame)
     const n = Math.max(1, Math.round(len / 0.6)), step = len / n;
@@ -157,7 +159,7 @@ function buildRuin(site, generator, x0, z0, parts, solids, onChest, gateParts = 
       const g0 = Math.min(ground(mu - dv * thick / 2, mv + du * thick / 2), ground(mu + dv * thick / 2, mv - du * thick / 2));
       const h = height(t, i);
       if (h <= 0.05) continue;
-      const base = g0 - 0.5, top = g0 + h;
+      const base = g0 - 0.5, top = level ?? g0 + h;
       const gap = gaps.find((q) => t > q[0] && t < q[1]);
       for (let y = base, row = 0; y < top - 0.05; y += 0.42, row++) {
         const ch = Math.min(0.4, top - y);
@@ -197,10 +199,10 @@ function buildRuin(site, generator, x0, z0, parts, solids, onChest, gateParts = 
     }
   };
   // A closed run of wall round the points given.
-  const wallLoop = (pts, thick, height, gapsOf = () => ({})) => {
+  const wallLoop = (pts, thick, height, gapsOf = () => ({}), level = null) => {
     for (let k = 0; k < pts.length; k++) {
       const [u1, v1] = pts[k], [u2, v2] = pts[(k + 1) % pts.length];
-      wallRun(u1, v1, u2, v2, thick, height, gapsOf(k));
+      wallRun(u1, v1, u2, v2, thick, height, level === null ? gapsOf(k) : { ...gapsOf(k), level });
     }
   };
   // How high a stretch of wall still stands: in places fallen to nothing,
@@ -243,14 +245,31 @@ function buildRuin(site, generator, x0, z0, parts, solids, onChest, gateParts = 
 
   // An arch of wedged stones, its middle at (u, v), springing from height
   // y, `R` across to each side, spanning along v (`across` false: along u).
-  const arch = (u, v, y, R, across = true) => {
-    for (let k = 0; k < 9; k++) {
-      const a = ((k + 0.5) / 9) * Math.PI;
-      if (k === 4 && rand() < 0.25) continue; // (its keystone fallen)
-      const hex = k === 4 ? MOSS[1] : stone();
-      if (across) block(u, v + R * Math.cos(a), y + R * Math.sin(a), 0.95, 0.5, 0.62, hex, [Math.PI / 2 - a, 0, 0]);
-      else block(u + R * Math.cos(a), v, y + R * Math.sin(a), 0.62, 0.5, 0.95, hex, [0, 0, a - Math.PI / 2]);
+  // (Its stones wedged edge to edge round the curve, an odd number, the keystone in the middle.)
+  const arch = (u, v, y, R, across = true, depth = 0.95) => {
+    let n = Math.max(7, Math.ceil((Math.PI * (R + 0.3)) / 0.6));
+    if (n % 2 === 0) n++;
+    const mid = (n - 1) / 2, tang = (Math.PI * (R + 0.3)) / n + 0.03, r = R + 0.3;
+    for (let k = 0; k < n; k++) {
+      const a = ((k + 0.5) / n) * Math.PI;
+      const hex = k === mid ? (rand() < 0.5 ? MOSS[1] : stone()) : stone();
+      if (across) block(u, v + r * Math.cos(a), y + r * Math.sin(a), depth, 0.6, tang, hex, [Math.PI / 2 - a, 0, 0]);
+      else block(u + r * Math.cos(a), v, y + r * Math.sin(a), tang, 0.6, depth, hex, [0, 0, a - Math.PI / 2]);
     }
+  };
+  // The stone filled in over an arch (made as `arch` makes it), from its back
+  // up to `top` (world), `depth` through: so an arch stands in a wall, never
+  // a hoop on its own in the air.
+  const spandrel = (u, v, y, R, top, across = true, depth = 0.95) => {
+    const n = Math.max(2, Math.round((2 * R + 1.2) / 0.5)), w = (2 * R + 1.2) / n;
+    for (let k = 0; k < n; k++) {
+      const s = -R - 0.6 + (k + 0.5) * w, Ro = R + 0.55, back = y + Math.sqrt(Math.max(0, Ro * Ro - s * s));
+      if (top - back < 0.08) continue;
+      if (across) block(u, v + s, (back + top) / 2, depth, top - back, w + 0.02, stone());
+      else block(u + s, v, (back + top) / 2, w + 0.02, top - back, depth, stone());
+    }
+    if (across) solid(u, v, depth / 2, R, y + R * 0.6, top);
+    else solid(u, v, R, depth / 2, y + R * 0.6, top);
   };
   // A pier of squared blocks from the ground up to `top` (world height).
   const pier = (u, v, top, s = 1.0) => {
@@ -267,6 +286,11 @@ function buildRuin(site, generator, x0, z0, parts, solids, onChest, gateParts = 
     const gg = ground(gu, gv);
     for (const side of [-1, 1]) pier(gu, gv + side * R, gg + 3.2);
     arch(gu, gv, gg + 3.2, R);
+    // (Built up square over the arch, and a coping along its top.)
+    const top = gg + 3.2 + R + 0.6;
+    spandrel(gu, gv, gg + 3.2, R, top, true, 0.95);
+    for (const side of [-1, 1]) block(gu, gv + side * R, (gg + 3.2 + top) / 2, 1.0, top - gg - 3.2, 1.0, stone());
+    block(gu, gv, top + 0.15, 1.2, 0.3, 2 * R + 1.4, rand() < 0.4 ? moss() : stone());
   };
   // A column on its plinth from height `y0` (or the ground): whole, or broken off with its top lying by it.
   const column = (u, v, y0 = null, tall = 3.6, wholeChance = 0.35) => {
@@ -629,7 +653,8 @@ function buildRuin(site, generator, x0, z0, parts, solids, onChest, gateParts = 
       for (let k = 0; k + 1 < N; k++) {
         if (!standing[k] || !standing[k + 1]) continue;
         const u = (k - (N - 1) / 2 + 0.5) * gap;
-        arch(u, 0, Y - Rr - 0.35, Rr, false);
+        arch(u, 0, Y - Rr - 0.65, Rr, false, 1.2);
+        spandrel(u, 0, Y - Rr - 0.65, Rr, Y, false, 1.2); // (the masonry over it, up to the channel)
         if (rand() < 0.75) {
           block(u, 0, Y + 0.3, gap + 0.02, 0.6, 1.5, stone());
           for (const side of [-1, 1]) block(u, side * 0.6, Y + 0.85, gap, 0.5, 0.3, rand() < 0.3 ? moss() : stone());
@@ -656,16 +681,21 @@ function buildRuin(site, generator, x0, z0, parts, solids, onChest, gateParts = 
       tower(-S - 4, -8.6, 6, 13, false);
       tower(-S - 4, 2.6, 6, 13, false);
       // (Over the gate: a high arch, and a walk of stone across from tower to tower.)
+      // (The arch springs from the towers' faces either side, the wall built up
+      // solid over it to the walk, the walk laid on top: all of one piece.)
       const gg = ground(-S, 0);
-      arch(-S, 0, gg + 5.2, 2.6);
-      block(-S, 0, gg + W - 0.3, 1.6, 0.8, 6.2, stone());
+      arch(-S, 0, gg + 3.5, 2.6, true, 1.4);
+      spandrel(-S, 0, gg + 3.5, 2.6, gg + W - 0.4, true, 1.4);
+      block(-S, 0, gg + W - 0.2, 1.6, 0.4, 6.4, stone());
+      solid(-S, 0, 0.8, 3.2, gg + W - 0.4, gg + W);
       // The great keep in the middle: square and whole, 17 m to its flat
       // top, a stair winding up round its outside, the altar up on its top.
       const K = 5, P = 17, gk = ground(0, 0), keepTop = gk + P;
-      wallRun(-K, -K, K, -K, 0.9, () => P, { gaps: [[0.4, 0.6, 0, 2.6]], mossy: 0.15 });
-      wallRun(K, -K, K, K, 0.9, () => P, { gaps: [[0.45, 0.55, 8, 9.4]], mossy: 0.15 });
-      wallRun(K, K, -K, K, 0.9, () => P, { gaps: [[0.45, 0.55, 12, 13.4]], mossy: 0.15 });
-      wallRun(-K, K, -K, -K, 0.9, () => P, { mossy: 0.15 });
+      // (Its walls all up to the one height, its top: whatever the ground does under them.)
+      wallRun(-K, -K, K, -K, 0.9, () => P, { gaps: [[0.4, 0.6, 0, 2.6]], mossy: 0.15, level: keepTop - 0.3 });
+      wallRun(K, -K, K, K, 0.9, () => P, { gaps: [[0.45, 0.55, 8, 9.4]], mossy: 0.15, level: keepTop - 0.3 });
+      wallRun(K, K, -K, K, 0.9, () => P, { gaps: [[0.45, 0.55, 12, 13.4]], mossy: 0.15, level: keepTop - 0.3 });
+      wallRun(-K, K, -K, -K, 0.9, () => P, { mossy: 0.15, level: keepTop - 0.3 });
       // (Its top: flags on a slab, and a parapet round three sides; open on the side the stair comes up.)
       block(0, 0, keepTop - 0.15, 2 * K + 0.6, 0.3, 2 * K + 0.6, stone());
       solid(0, 0, K + 0.3, K + 0.3, keepTop - 0.6, keepTop);
@@ -727,7 +757,11 @@ function buildRuin(site, generator, x0, z0, parts, solids, onChest, gateParts = 
         const gu = -T * Math.cos(Math.PI / 8);
         tower(gu - 2.5, 3.3, 5, 9.5, false);
         tower(gu - 2.5, -8.3, 5, 9.5, false);
-        arch(gu, 0, ground(gu, 0) + 3.6, 2.9);
+        // (Its arch from tower to tower, the wall built up over it, and a walk across.)
+        const tg = ground(gu, 0);
+        arch(gu, 0, tg + 2.8, 3.3, true, 1.2);
+        spandrel(gu, 0, tg + 2.8, 3.3, tg + TW + 2, true, 1.2);
+        block(gu, 0, tg + TW + 2.2, 1.4, 0.4, 7, stone());
         cobbles(gu - 6, -S - 26, -1.8, 1.8, 0.3);
         cobbles(-S - 4, S + 4, S + 3, S + 6, 0.45); // (a lane round behind the castle)
         // The market square, by the road: a well, and stalls.
@@ -759,10 +793,12 @@ function buildRuin(site, generator, x0, z0, parts, solids, onChest, gateParts = 
             const a = 4.6 + rand() * 2.4, b = 4 + rand() * 1.4, u0 = u - a / 2, v0 = v - b / 2;
             const roofed = rand() < 0.55, H = roofed ? 2.7 : 0;
             const doorSide = v > 0 ? 0 : 2; // (its door to the street on the castle's side)
-            wallLoop([[u0, v0], [u0 + a, v0], [u0 + a, v0 + b], [u0, v0 + b]], 0.5, roofed ? () => H : ruined(2 + rand(), 0.72), (k) => (k === doorSide ? { gaps: [[0.38, 0.6, 0, 2.1]], mossy: 0.25 } : k === 1 ? { gaps: [[0.4, 0.6, 1.1, 1.9]], mossy: 0.25 } : { mossy: 0.25 }));
+            // (A roofed one's walls all up to the one height, under its eaves, whatever the ground does.)
+            const gTop = Math.max(ground(u0, v0), ground(u0 + a, v0), ground(u0, v0 + b), ground(u0 + a, v0 + b), ground(u, v));
+            wallLoop([[u0, v0], [u0 + a, v0], [u0 + a, v0 + b], [u0, v0 + b]], 0.5, roofed ? () => H : ruined(2 + rand(), 0.72), (k) => (k === doorSide ? { gaps: [[0.38, 0.6, 0, 2.1]], mossy: 0.25 } : k === 1 ? { gaps: [[0.4, 0.6, 1.1, 1.9]], mossy: 0.25 } : { mossy: 0.25 }), roofed ? gTop + H : null);
             if (roofed) {
               // (A pitched roof along it, of old slate or of thatch.)
-              const g0 = Math.max(ground(u0, v0), ground(u0 + a, v0), ground(u0, v0 + b), ground(u0 + a, v0 + b));
+              const g0 = gTop;
               const rise = 1.7, half = b / 2 + 0.35, slope = Math.atan2(rise, half), len = Math.hypot(half, rise) + 0.1;
               const roof = rand() < 0.5 ? 0x5a5258 : 0x8a7044;
               block(u, v - half / 2, g0 + H + rise / 2, a + 0.6, 0.22, len, roof, [-slope, 0, 0]);
@@ -780,12 +816,12 @@ function buildRuin(site, generator, x0, z0, parts, solids, onChest, gateParts = 
       // A hall in the court: walls whole, a flat stone roof, a doorway in
       // its side facing the keep (at `doorV`), high windows; gives its floor.
       const hall = (u0, v0, u1, v1, H, doorV, { windows = true, roof = true, endGaps = [] } = {}) => {
-        const g0 = ground((u0 + u1) / 2, (v0 + v1) / 2), solidH = () => H;
+        const g0 = ground((u0 + u1) / 2, (v0 + v1) / 2), solidH = () => H, level = g0 + H;
         const door = [[0.42, 0.58, 0, 2.5]], win = windows ? [[0.25, 0.32, 2.6, 3.8], [0.68, 0.75, 2.6, 3.8]] : [];
-        wallRun(u0, v0, u1, v0, 0.7, solidH, { gaps: doorV === v0 ? door : win, mossy: 0.2 });
-        wallRun(u0, v1, u1, v1, 0.7, solidH, { gaps: doorV === v1 ? door : endGaps.length ? endGaps : win, mossy: 0.2 });
-        wallRun(u0, v0, u0, v1, 0.7, solidH, { gaps: win, mossy: 0.2 });
-        wallRun(u1, v0, u1, v1, 0.7, solidH, { gaps: win, mossy: 0.2 });
+        wallRun(u0, v0, u1, v0, 0.7, solidH, { gaps: doorV === v0 ? door : win, mossy: 0.2, level });
+        wallRun(u0, v1, u1, v1, 0.7, solidH, { gaps: doorV === v1 ? door : endGaps.length ? endGaps : win, mossy: 0.2, level });
+        wallRun(u0, v0, u0, v1, 0.7, solidH, { gaps: win, mossy: 0.2, level });
+        wallRun(u1, v0, u1, v1, 0.7, solidH, { gaps: win, mossy: 0.2, level });
         if (roof) {
           block((u0 + u1) / 2, (v0 + v1) / 2, g0 + H + 0.1, u1 - u0 + 0.9, 0.35, v1 - v0 + 0.9, stone());
           solid((u0 + u1) / 2, (v0 + v1) / 2, (u1 - u0) / 2 + 0.45, (v1 - v0) / 2 + 0.45, g0 + H - 0.1, g0 + H + 0.3);
@@ -1012,6 +1048,35 @@ export function createRuinLayer(config) {
     }
     return out;
   };
+  const nearIn = (x, z, reach) => {
+    const size = config.chunkSize, out = [];
+    // (A ruin's stone is kept by the chunk its middle's in: the ones round about looked in too.)
+    for (let cz = Math.floor((z - reach) / size) - 1; cz <= Math.floor((z + reach) / size) + 1; cz++) {
+      for (let cx = Math.floor((x - reach) / size) - 1; cx <= Math.floor((x + reach) / size) + 1; cx++) {
+        const list = solids.get(`${cx},${cz}`);
+        if (!list?.length) continue;
+        // (A great ruin's thousands of stones: sorted once into 8 m squares, each kept in every square it reaches into.)
+        if (!list.grid) {
+          list.grid = new Map();
+          for (const b of list) {
+            for (let j = Math.floor((b.z - b.r) / 8); j <= Math.floor((b.z + b.r) / 8); j++) {
+              for (let i = Math.floor((b.x - b.r) / 8); i <= Math.floor((b.x + b.r) / 8); i++) {
+                const k = i * 100003 + j;
+                if (!list.grid.has(k)) list.grid.set(k, []);
+                list.grid.get(k).push(b);
+              }
+            }
+          }
+        }
+        for (let j = Math.floor((z - reach) / 8); j <= Math.floor((z + reach) / 8); j++) {
+          for (let i = Math.floor((x - reach) / 8); i <= Math.floor((x + reach) / 8); i++) {
+            for (const b of list.grid.get(i * 100003 + j) ?? []) if (!out.includes(b) && Math.abs(b.x - x) < b.r + reach && Math.abs(b.z - z) < b.r + reach) out.push(b);
+          }
+        }
+      }
+    }
+    return out;
+  };
   const frame = (b, x, z) => {
     const c = Math.cos(b.rot), s = Math.sin(b.rot), ox = x - b.x, oz = z - b.z;
     return [ox * c - oz * s, ox * s + oz * c, c, s];
@@ -1112,6 +1177,27 @@ export function createRuinLayer(config) {
       if (!list) return null;
       for (const t of list) if (Math.abs(feetY - t.y) < 0.5 && Math.hypot(x - t.x, z - t.z) < t.r) return t;
       return null;
+    },
+
+    /**
+     * The ruins' walls and stone standing near (x, z), for the animals to
+     * steer round and keep out of, as [x, z, radius, ...] (each block a row
+     * of circles along it): what stands up off the ground there (`ground`),
+     * not the steps and floors they walk on, nor the arches and walks over them.
+     */
+    obstacles(x, z, reach, ground) {
+      const out = [];
+      for (const b of nearIn(x, z, reach)) {
+        if (b.top < ground + 0.7 || b.bottom > ground + 2.2 || (b.gate && layer.keepOpen)) continue;
+        const c = Math.cos(b.rot), s = Math.sin(b.rot), alongU = b.hx >= b.hz;
+        const r = Math.min(b.hx, b.hz), L = Math.max(b.hx, b.hz), du = alongU ? c : s, dv = alongU ? -s : c;
+        const n = Math.max(1, Math.ceil(L / Math.max(r, 0.3)));
+        for (let k = 0; k < n; k++) {
+          const t = n === 1 ? 0 : -L + r + ((2 * (L - r)) * k) / (n - 1);
+          out.push(b.x + du * t, b.z + dv * t, r * 1.15);
+        }
+      }
+      return out;
     },
 
     /** Pushes a circle (you, walking, feet at `feetY`) out of the ruins' stone. */

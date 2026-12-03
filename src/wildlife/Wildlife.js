@@ -3545,6 +3545,8 @@ export class Wildlife {
     // (The thick of low leaves, and whatever you've built.)
     if (ctx.trees.leafObstacles) out.push(...ctx.trees.leafObstacles(x, z, reach, ctx.ground(x, z), tall));
     if (ctx.structures) out.push(...ctx.structures.obstacles(x, z, reach));
+    // (And the ruins' walls: the Royal Keep's, and every old ruin's.)
+    if (ctx.ruins?.obstacles) out.push(...ctx.ruins.obstacles(x, z, reach, ctx.ground(x, z)));
     const C = ctx.chunkSize, cx = Math.floor(x / C), cz = Math.floor(z / C);
     for (let dz = -1; dz <= 1; dz++) {
       for (let dx = -1; dx <= 1; dx++) {
