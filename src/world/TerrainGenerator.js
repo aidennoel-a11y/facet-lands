@@ -69,10 +69,10 @@ export const BIOME_TUNING = {
   // Cactus blooms in the deserts: the chance per 3.8 km square.
   cactusBloom: 0.6,
   // How much of the wetlands is glowing swamp: lower, more.
-  glowSwamp: 0.55,
+  glowSwamp: 0.3,
   // Glowing swamps of their own in the green lowlands: the chance of one per square this size (m).
   glowCell: 5000,
-  glowChance: 0.45,
+  glowChance: 0.9,
   // Badlands in the savanna and the desert: the chance of a patch per 6 km square, and their size.
   badlands: 0.2,
   badlandsSize: 0.78, // (radius: 0.78 ≈ 40% smaller patches)
@@ -1939,7 +1939,7 @@ export class TerrainGenerator {
    * ranges, volcanic country and the sea.
    */
   #glowBlob(x, z) {
-    return this.#blobs('glow', x, z, T.glowCell, T.glowChance, 520, 980, 0x610b, (px, pz) => {
+    return this.#blobs('glow', x, z, T.glowCell, T.glowChance, 650, 1150, 0x610b, (px, pz) => {
       const r = this.#rangeField(px, pz, {}).value;
       if (!(r < 0.05 && this.getAridity(px, pz, r) < 0.44 && this.#volcanoBelt(px, pz) < 0.3 && this.#mountainsAround(px, pz) < 0.05 && this.#seaCoast(px, pz) < 0.05 && this.getOceanness(px, pz) < 0.1)) return 0;
       // (Never touching dry country.)
@@ -1975,10 +1975,12 @@ export class TerrainGenerator {
       // (Out into the savanna too: they bring their own wet with them.)
       return this.getAridity(px, pz, r) < 0.55 && this.#continentBase(px, pz) - this._contLift > -0.32 ? 1 : 0;
     }, (px, pz, rad) => {
-      // (No mountain range within 2 km of its edge, so it never runs into one. See also #jungleMtn.)
+      // (No mountain range within 2 km of its edge, so it never runs into one;
+      // nor any range's ground in it anywhere, so it never rings one round. See also #jungleMtn.)
       for (let k = 0; k < 12; k++) {
         const a = (k / 12) * Math.PI * 2;
         for (const d of [rad + 840, rad + 1680]) if (this.getMountainness(px + Math.cos(a) * d, pz + Math.sin(a) * d) > 0.62) return false;
+        for (const d of [rad * 0.3, rad * 0.6, rad * 0.9, rad * 1.2]) if (this.getMountainness(px + Math.cos(a + 0.26) * d, pz + Math.sin(a + 0.26) * d) > 0.3) return false;
       }
       return true;
     }, 0.4); // (a wide fade: the land eases up into them over a kilometre or so)

@@ -205,6 +205,8 @@ if (TEST.get('vd')) WORLD.viewDistance = +TEST.get('vd');
 let generator = new TerrainGenerator(WORLD.seed, WORLD);
 const chunks = new ChunkManager(scene, generator, WORLD, terrainMaterial);
 chunks.takeCaveRivers(); // (the cave builders' rivers handed on to the land's, and back)
+// (Each cave's materials made ready on the graphics card in the background as it's built: see ChunkManager.#warm.)
+chunks.precompile = (object) => renderer.compileAsync?.(object, camera, scene).catch(() => {});
 const water = createWaterLayer({ skyColor: dayNight.horizon, skyTop: dayNight.top });
 const rocks = createRockLayer(WORLD);
 // The great boulders of the Black Hills and Bristlecone heights: real rock standing on the land (see GreatBoulderLayer).

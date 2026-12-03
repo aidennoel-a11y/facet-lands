@@ -127,7 +127,41 @@ export class ChunkManager {
     }
   }
 
+  /**
+   * A cave's materials got ready on the graphics card in the background, as
+   * soon as it's built, while it's still hidden (see setCaveVisibility): else
+   * the first time you come near its mouth, or go down into it, they're
+   * made all at once in the middle of a frame, and on some machines that
+   * holds everything up for seconds. Each material (and kind of mesh) once.
+   * `precompile` (object) is given by whoever has the renderer.
+   */
+  warm(object) {
+    if (!this.precompile) return;
+    this.warmed ??= new Set();
+    let fresh = false;
+    object.traverse((o) => {
+      if (!o.material) return;
+      for (const m of [].concat(o.material)) {
+        const key = `${m.uuid}:${o.isInstancedMesh ? 'i' : ''}${o.isPoints ? 'p' : ''}${o.isLine ? 'l' : ''}${o.geometry?.attributes?.color ? 'c' : ''}`;
+        if (!this.warmed.has(key)) (this.warmed.add(key), (fresh = true));
+      }
+    });
+    if (!fresh) return;
+    // (Shown for a moment, as it's looked over: only what's shown is made ready.)
+    const was = [];
+    object.traverse((o) => (was.push([o, o.visible]), (o.visible = true)));
+    try {
+      this.precompile(object);
+    } catch {
+      // (Not ready-made then: made when it's first drawn, as before.)
+    } finally {
+      for (const [o, v] of was) o.visible = v;
+    }
+  }
+
   addLayer(layer) {
+    // (A cave layer's caves, once filled in: their materials got ready ahead of time. See warm.)
+    if (layer.name === 'caves') layer.onBuilt = (group) => this.warm(group);
     this.layers.push(layer);
     // (A layer that merges its far chunks' meshes into squares: those drawn from here too. See tileMerge.)
     if (layer.tilesFor) this.root.add(layer.tilesFor(this.config));

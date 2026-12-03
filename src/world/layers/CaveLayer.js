@@ -1048,6 +1048,7 @@ export function createCaveLayer(config) {
             group.userData.glowSet = gs;
           }
         }
+        layer.onBuilt?.(group); // (its materials got ready on the graphics card, while it's hidden: see ChunkManager.warm)
       });
   }
   return layer;
