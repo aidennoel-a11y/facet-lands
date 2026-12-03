@@ -716,16 +716,31 @@ function buildRuin(site, generator, x0, z0, parts, solids, onChest, gateParts = 
         const side = Math.min(3, Math.floor(d / (2 * h))), t = d - side * 2 * h;
         return [[-h + t, h, 0], [h, h - t, 1], [h - t, -h, 0], [-h, -h + t, 1]][side];
       };
+      // (Each step a slab set into the tower's wall, a stone bracket under
+      // it; the first few, low down, built up solid from the ground.)
+      const tread = (u, v, top, su, sv, across) => {
+        const g0 = Math.min(ground(u, v), gk) - 0.3;
+        if (top - g0 < 1.6) {
+          block(u, v, (g0 + top) / 2, su, top - g0, sv, stone());
+          solid(u, v, su / 2, sv / 2, g0, top);
+          return;
+        }
+        block(u, v, top - 0.17, su, 0.34, sv, stone());
+        // (The bracket: against the wall, under the step's inner half. The wall's
+        // across u on the sides running along it (`across` false), across v on the others.)
+        const inward = (x) => x - Math.sign(x) * 0.3;
+        if (across) block(inward(u), v, top - 0.6, 0.55, 0.55, Math.min(sv, 0.9), stone());
+        else block(u, inward(v), top - 0.6, Math.min(su, 0.9), 0.55, 0.55, stone());
+        solid(u, v, su / 2, sv / 2, top - 0.34, top);
+      };
       for (let k = 0; k < n; k++) {
-        const [u, v, across] = along(start + run * (k + 0.5)), stepTop = gk + ((k + 1) * P) / n, g0 = Math.min(ground(u, v), gk) - 0.3;
-        block(u, v, (g0 + stepTop) / 2, across ? 1.2 : run + 0.06, stepTop - g0, across ? run + 0.06 : 1.2, stone());
-        solid(u, v, across ? 0.6 : run / 2 + 0.02, across ? run / 2 + 0.02 : 0.6, g0, stepTop);
+        const [u, v, across] = along(start + run * (k + 0.5)), stepTop = gk + ((k + 1) * P) / n;
+        tread(u, v, stepTop, across ? 1.2 : run + 0.06, across ? run + 0.06 : 1.2, across);
       }
       // (Landings at the turns.)
       for (const [u, v, k] of [[h, h, 0.25], [h, -h, 0.5], [-h, -h, 0.75], [-h, h, 1]]) {
-        const top = gk + Math.min(P, P * ((k * perim - start) / (perim - start))), g0 = Math.min(ground(u, v), gk) - 0.3;
-        block(u, v, (g0 + top) / 2, 1.2, top - g0, 1.2, stone());
-        solid(u, v, 0.6, 0.6, g0, top);
+        const top = gk + Math.min(P, P * ((k * perim - start) / (perim - start)));
+        tread(u, v, top, 1.2, 1.2, Math.abs(u) >= Math.abs(v));
       }
       // (Over the gate: no door now; the way stands open.)
       // The court: cobbled from the gate to the keep's door.
