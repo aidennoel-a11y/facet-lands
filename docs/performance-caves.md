@@ -134,3 +134,15 @@ What changed:
 - Rocks: the "is there a cliff above this spot" test reads a coarse 8 m height grid; land beyond 400 m only works out its own rocks, not its neighbours'.
 
 Not done (bigger jobs): the terrain's biome checks are most of the cost of every height sample; the first frame after loading compiles shaders (about 2 s here) and could be done during the loading screen.
+
+## Far land and the start-spot search (v310)
+
+The big cause of slow loading was landmark pools (sinkholes, meres, waterfall pools): every piece of land asked for the pools of the landmarks in the squares round about, and working out a pool's water level needs the exact ground all round it, so the rivers there, kilometres off, on every builder separately. Now a site's pools are worked out only for land within 500 m of it (landmarkSites HOLLOW_REACH), and a landmark's lie uses the land before rivers.
+
+Headless test (graphics off, 4 cores): loading screen 61 s -> 48 s, whole view filled 89 s -> 55 s (seed abc123); 67 -> 52 s and 75 -> 57 s (zq77).
+
+## Ruins (v311-312)
+
+- Every stone piece over 1.3 m is laid in bricks (RuinLayer bricks); plain boxes are written straight into one buffer per mesh (box), with faces that can't be seen left out of wall bricks (mask).
+- From off (lod >= 1) each stretch of wall is one block, no leaves: the Royal Keep's chunk is 79k triangles / 0.07 s there; close up 618k / 0.6 s (it was 1M / 2.1 s).
+- Ground under a ruin read from a remembered 2 m grid of heights.

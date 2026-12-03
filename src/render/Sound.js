@@ -37,7 +37,7 @@ function hash01(...n) {
 }
 
 // The calls that aren't creatures' (see call): heard on the effects channel.
-const EFFECTS = new Set(['brush', 'chop', 'clang', 'click', 'crack', 'crackle', 'craft', 'crash', 'creak', 'crit', 'dig', 'drink', 'drip', 'eat', 'grind', 'heartbeat', 'hurt', 'ignite', 'paddle', 'pickup', 'place', 'pour', 'rumble', 'sandslide', 'scrape', 'scree', 'shake', 'splash', 'bigsplash', 'stab', 'strike', 'thump', 'thunk', 'treebump', 'treefall', 'twang', 'twig', 'wave', 'whoosh', 'winch']);
+const EFFECTS = new Set(['plate', 'darts', 'trapReset', 'spikes', 'stoneSettle', 'pebbles', 'chamberDrip', 'vines', 'templeWind', 'brush', 'chop', 'clang', 'click', 'crack', 'crackle', 'craft', 'crash', 'creak', 'crit', 'dig', 'drink', 'drip', 'eat', 'grind', 'heartbeat', 'hurt', 'ignite', 'paddle', 'pickup', 'place', 'pour', 'rumble', 'sandslide', 'scrape', 'scree', 'shake', 'splash', 'bigsplash', 'stab', 'strike', 'thump', 'thunk', 'treebump', 'treefall', 'twang', 'twig', 'wave', 'whoosh', 'winch']);
 
 export class Sound {
   constructor() {
@@ -1242,6 +1242,75 @@ export class Sound {
       // A camel's gurgling grumble.
       tone(t, 0.9, 'sawtooth', 150, 110, 360, 1.5, 0.16, 32);
       noise(t, 0.9, 260, 1.3, 0.1, 28);
+    } else if (kind === 'plate') {
+      // A temple's pressure plate going down underfoot: a stone clack, the
+      // grate of it sinking, and the catch below letting go (one, two or three ticks).
+      const p = 0.8 + Math.random() * 0.4;
+      noise(t, 0.05, 2200 * p, 3, 0.2);
+      wash(t + 0.02, 0.22 + Math.random() * 0.15, 'bandpass', 420 * p, 0.12, 0.01, 260 * p);
+      const n = 1 + Math.floor(Math.random() * 3);
+      for (let k = 0; k < n; k++) tone(t + 0.18 + k * (0.05 + Math.random() * 0.05), 0.03, 'square', 1500 * p, 1100 * p, 1800 * p, 3, 0.05);
+    } else if (kind === 'darts') {
+      // The darts: a volley of them out of holes in the walls, each a short
+      // whistle going by (higher or lower, nearer or further), and the
+      // thunks and clicks of the ones that hit stone across the way.
+      const n = 3 + Math.floor(Math.random() * 5);
+      for (let k = 0; k < n; k++) {
+        const at = t + k * (0.03 + Math.random() * 0.07), f = 2600 + Math.random() * 2400;
+        tone(at, 0.12 + Math.random() * 0.08, 'sine', f, f * (0.55 + Math.random() * 0.2), f * 0.8, 2.5, 0.05 + Math.random() * 0.04);
+        noise(at, 0.1, f * 0.7, 2, 0.05);
+        if (Math.random() < 0.7) {
+          const hit = at + 0.15 + Math.random() * 0.12;
+          if (Math.random() < 0.5) noise(hit, 0.04, 3000 + Math.random() * 1500, 4, 0.12); // (a click off the stone)
+          else tone(hit, 0.08, 'sine', 320 + Math.random() * 200, 160, 400, 1, 0.12); // (a thunk into old wood or moss)
+        }
+      }
+    } else if (kind === 'trapReset') {
+      // A trap setting itself again, somewhere in the walls: a slow grinding of stone on stone, and a catch clicking home.
+      const p = 0.75 + Math.random() * 0.5, len = 0.8 + Math.random() * 0.9;
+      noise(t, len, 300 * p, 1.4, 0.1, 6 + Math.random() * 8);
+      wash(t, len, 'lowpass', 220 * p, 0.12, 0.2);
+      tone(t + len + 0.05, 0.04, 'square', 1300 * p, 900 * p, 1500 * p, 3, 0.06);
+      noise(t + len + 0.05, 0.04, 2600 * p, 4, 0.1);
+    } else if (kind === 'spikes') {
+      // Stone spikes: a sharp crunch into you, the grit of them, a dull thud.
+      const p = 0.85 + Math.random() * 0.3;
+      noise(t, 0.06, 2600 * p, 2.5, 0.22);
+      tone(t + 0.01, 0.18, 'sine', 140 * p, 60, 180 * p, 0.8, 0.4);
+      for (let k = 0; k < 3 + Math.floor(Math.random() * 3); k++) noise(t + 0.03 + Math.random() * 0.12, 0.03, 4000 + Math.random() * 3000, 3, 0.05);
+    } else if (kind === 'stoneSettle') {
+      // Old stone settling, somewhere in the walls: a low creak and groan, now
+      // and then a grain of grit after it. Never twice alike.
+      const p = 0.6 + Math.random() * 0.8, len = 0.4 + Math.random() * 1.2;
+      tone(t, len, 'sawtooth', 70 * p, 55 * p, 180 * p, 3, 0.04, 3 + Math.random() * 6);
+      noise(t, len, 260 * p, 2, 0.05, 4 + Math.random() * 10);
+      if (Math.random() < 0.6) drops(t + len * 0.8, 2 + Math.floor(Math.random() * 4), 0.5, 0.05, true);
+    } else if (kind === 'pebbles') {
+      // Pebbles and grit trickling down off a ledge, bouncing on the stone below.
+      const n = 4 + Math.floor(Math.random() * 9);
+      for (let k = 0, at = t; k < n; k++, at += 0.03 + Math.random() * 0.12 * (1 + k * 0.15)) {
+        noise(at, 0.025, 2000 + Math.random() * 3500, 3, 0.09 * (1 - (k / n) * 0.6));
+        if (Math.random() < 0.3) tone(at, 0.04, 'sine', 900 + Math.random() * 900, 600, 1200, 2, 0.03);
+      }
+    } else if (kind === 'chamberDrip') {
+      // A drop of water in a stone chamber: a plink, and the stone's long echo of it, once or in a short run.
+      const n = Math.random() < 0.3 ? 2 + Math.floor(Math.random() * 3) : 1;
+      for (let k = 0; k < n; k++) {
+        const at = t + k * (0.25 + Math.random() * 0.6), f0 = 900 + Math.random() * 1600;
+        tone(at, 0.1, 'sine', f0, f0 * (0.5 + Math.random() * 0.15), f0 * 0.8, 1.2, 0.08);
+        for (let e = 1; e <= 3; e++) tone(at + e * (0.11 + Math.random() * 0.04), 0.09, 'sine', f0 * 0.92, f0 * 0.5, f0 * 0.75, 1.2, 0.035 / e);
+      }
+    } else if (kind === 'vines') {
+      // Leaves and hanging vines stirring: a soft dry rustle, swelling and falling, sometimes a creak of a thick stem.
+      const len = 0.5 + Math.random() * 1.2;
+      noise(t, len, 2400 + Math.random() * 1800, 0.9, 0.07, 3 + Math.random() * 9);
+      if (Math.random() < 0.35) tone(t + Math.random() * len, 0.25, 'sawtooth', 260 + Math.random() * 120, 200, 600, 4, 0.02, 9);
+    } else if (kind === 'templeWind') {
+      // The wind across a doorway or a gap in the stone: a hollow, wavering moan, a bottle's note.
+      const f = 110 + Math.random() * 130, len = 1.5 + Math.random() * 2.5;
+      tone(t, len, 'sine', f, f * (0.92 + Math.random() * 0.16), f, 2, 0.05, 0.6 + Math.random() * 1.4);
+      tone(t, len, 'sine', f * 2.01, f * 1.95, f * 2, 3, 0.012, 0.9);
+      wash(t, len, 'bandpass', f * 3, 0.03, len * 0.4);
     } else if (kind === 'drip') {
       // A drop of water falling into a pool in the dark: a soft plink, and its echo.
       const f0 = 1400 + Math.random() * 900;

@@ -1684,23 +1684,71 @@ const controls = new PlayerControls(camera, canvas, {
 const trapState = { sprung: new Map(), spikeWait: 0 };
 function templeTraps(dt) {
   trapState.spikeWait = Math.max(0, trapState.spikeWait - dt);
+  const p = camera.position, now = performance.now() / 1000;
+  // (A sprung trap setting itself again, after a while: heard if you're near it.)
+  for (const [key, at] of trapState.sprung) {
+    if (now - at < 20) continue;
+    trapState.sprung.delete(key);
+    const [x, z] = trapState.where?.get(key) ?? [p.x, p.z], d = Math.hypot(x - p.x, z - p.z);
+    if (d < 40) sound.from(x, z), sound.call('trapReset', panTowards(camera, x, z), 0.7 * (1 - d / 40));
+  }
   if (controls.mode !== 'walk' || !game.survival.alive || (peaceful?.checked ?? false)) return;
-  const p = camera.position, feet = p.y - controls.eyeHeight, t = ruins.trapAt(p.x, p.z, feet);
+  const feet = p.y - controls.eyeHeight, t = ruins.trapAt(p.x, p.z, feet);
   if (!t) return;
-  const now = performance.now() / 1000;
   if (t.kind === 'darts') {
-    if ((trapState.sprung.get(t.key) ?? -1e9) > now - 20) return;
+    if (trapState.sprung.has(t.key)) return;
     trapState.sprung.set(t.key, now);
-    sound.call('crack', 0, 0.9);
-    sound.call('hiss', (Math.random() - 0.5) * 0.8, 0.5);
+    (trapState.where ??= new Map()).set(t.key, [t.x, t.z]);
+    sound.call('plate', 0, 0.9);
+    // (The darts from the walls either side, a moment after the plate goes down.)
+    setTimeout(() => sound.call('darts', (Math.random() - 0.5) * 1.2, 0.85), 120 + Math.random() * 120);
     game.hurt(controls.crouch ? 6 : 14, 'a dart trap');
     if (Math.random() < 0.4) game.survival.poison(15);
     game.hotbar?.flash('Click... darts fly from the walls!');
   } else if (trapState.spikeWait <= 0) {
     trapState.spikeWait = 0.7;
     game.hurt(9, 'a spike pit');
-    sound.call('thump', 0, 0.6);
+    sound.call('spikes', (Math.random() - 0.5) * 0.4, 0.8);
     game.hotbar?.flash('Spikes!');
+  }
+}
+
+// The jungle's lost temples, heard as you come near and go in among them:
+// water dripping in their chambers, the old stone settling and grit
+// trickling down, the vines stirring, the wind moaning through their
+// doorways, bats in the dark, a snake in the stones; and round about, up in
+// the canopy, the monkeys, parrots and frogs. Each from somewhere of its own
+// in or round the temple, and never twice alike (see Sound's own).
+const TEMPLE_SOUNDS = [
+  // [sound, how often (a second, close by), where ('in' its middle, 'walls', 'canopy' round about), how loud]
+  ['chamberDrip', 0.3, 'in', 0.7],
+  ['stoneSettle', 0.05, 'walls', 0.7],
+  ['pebbles', 0.06, 'walls', 0.55],
+  ['vines', 0.18, 'walls', 0.55],
+  ['templeWind', 0.04, 'in', 0.6],
+  ['bats', 0.02, 'in', 0.5],
+  ['whine', 0.06, 'walls', 0.35],
+  ['flybuzz', 0.05, 'walls', 0.35],
+  ['hiss', 0.012, 'walls', 0.35],
+  ['chatter', 0.035, 'canopy', 0.7],
+  ['howler', 0.01, 'canopy', 0.9],
+  ['parrot', 0.03, 'canopy', 0.6],
+  ['toucan', 0.02, 'canopy', 0.6],
+  ['treefrog', 0.03, 'canopy', 0.5],
+];
+function templeAmbience(dt) {
+  if (!ruins.templesNear || game.sleeping) return;
+  const p = camera.position, t = ruins.templesNear(p.x, p.z, 50)[0];
+  if (!t) return;
+  const d = Math.hypot(p.x - t.x, p.z - t.z), near = Math.max(0, Math.min(1, 1.3 - d / (t.r + 40)));
+  if (near <= 0) return;
+  for (const [kind, rate, where, vol] of TEMPLE_SOUNDS) {
+    if (Math.random() > rate * dt * near) continue;
+    const a = Math.random() * Math.PI * 2, rr = where === 'in' ? Math.random() * t.r * 0.4 : where === 'walls' ? t.r * (0.5 + Math.random() * 0.6) : t.r + 8 + Math.random() * 25;
+    const x = t.x + Math.cos(a) * rr, z = t.z + Math.sin(a) * rr, v = vol * Math.max(0, 1 - Math.hypot(x - p.x, z - p.z) / 45);
+    if (v < 0.04) continue;
+    sound.from(x, z);
+    sound.call(kind, panTowards(camera, x, z), v);
   }
 }
 
@@ -3750,6 +3798,7 @@ function tick(now) {
   }
   prof.mark('landmarks & mines');
   templeTraps(dt);
+  templeAmbience(dt);
   quicksand(dt);
   spiders.update(Math.min(dt, 0.1), {
     eye: camera.position, under: caveFocus.under && controls.mode === 'walk', caves: generator.caves, terrain: (x, z) => chunks.groundHeightAt(x, z),

@@ -1611,6 +1611,7 @@ export function createRuinLayer(config) {
     return fits.get(key);
   };
   const solids = new Map(); // "cx,cz" -> [{ x, z, hx, hz, rot, bottom, top, r }] (world)
+  const temples = new Map(); // site key -> { x, z, r, kind }: the jungle's lost temples built close by (see templesNear)
   const trapLists = new Map(); // "cx,cz" -> [{ x, z, y, r, kind, key }] (world: the jungle temples' traps)
   const gates = new Set(); // (the Keep's sealed gate, while it's built)
   const rough = new Map(); // (the big map's rough guesses: see sitesRoughly)
@@ -1746,6 +1747,13 @@ export function createRuinLayer(config) {
       return top;
     },
 
+    /** The jungle's lost temples within `r` of (x, z), nearest first: { key, x, z, r (its size), kind }. */
+    templesNear(x, z, r) {
+      const out = [];
+      for (const t of temples.values()) if (Math.hypot(t.x - x, t.z - z) < r + t.r) out.push(t);
+      return out.sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z));
+    },
+
     /** A temple's trap under your feet at (x, z) (feet at `feetY`): { kind, key, x, y, z } or null. */
     trapAt(x, z, feetY) {
       const size = config.chunkSize, list = trapLists.get(`${Math.floor(x / size)},${Math.floor(z / size)}`);
@@ -1820,6 +1828,8 @@ export function createRuinLayer(config) {
           const s = site(I, K, generator);
           if (!s || Math.floor(s.x / size) !== cx || Math.floor(s.z / size) !== cz) continue;
           buildRuin(s, generator, x0, z0, parts, list, lod === 0 ? layer.onChest : null, null, lod === 0 ? traps : null, null, lod > 0);
+          // (A jungle's lost temple, close by: for its sounds, see templesNear.)
+          if (lod === 0 && isJungle(generator.getBiomeWeights(s.x, s.z, {}))) temples.set(s.key, { key: s.key, x: s.x, z: s.z, r: Math.max(9, s.size), kind: s.seed % 3 });
         }
       }
       if (!parts.length) return null;
