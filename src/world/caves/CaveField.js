@@ -138,9 +138,9 @@ export class CaveField {
     if (c !== undefined) return c;
     const rand = mulberry32(hash2(ix, iz, this.seed + 77) * 4294967296);
     c = null;
-    if (rand() < 0.56) {
+    if (rand() < 0.42) {
       const C = this.chamberCell;
-      const rx = 75 + rand() * 120, rz = 75 + rand() * 120, ry = 28 + rand() * 36;
+      const rx = 60 + rand() * 110, rz = 60 + rand() * 110, ry = 26 + rand() * 34;
       const yaw = rand() * Math.PI;
       c = {
         x: (ix + 0.32 + rand() * 0.36) * C, z: (iz + 0.32 + rand() * 0.36) * C,
@@ -158,9 +158,9 @@ export class CaveField {
         c.floor = c.y - c.ry * 0.5;
         c.lake = c.floor + lake;
       }
-      // (Getting on for half of them flooded: a deep, still underground lake
-      // filling the cavern's low half, its rises standing out of it as islands.)
-      if (rand() < 0.42) {
+      // (About one in four, flooded: a deep, still underground lake filling
+      // the cavern's low half, its rises standing out of it as islands.)
+      if (rand() < 0.26) {
         c.flooded = true;
         c.lake = c.floor + 3.5 + rand() * 4;
       }

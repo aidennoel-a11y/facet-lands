@@ -1,4 +1,4 @@
-import { TORCH_GLINT, waterLit } from '../../render/torchGlint.js';
+import { ICE_GLSL, TORCH_GLINT, waterLit } from '../../render/torchGlint.js';
 import { createTiler } from '../tileMerge.js';
 import { BufferAttribute, BufferGeometry, Color, DoubleSide, Group, Mesh, MeshPhongMaterial } from 'three';
 import { waterData } from '../waterData.js';
@@ -134,7 +134,8 @@ export function createWaterLayer({ resolution = 16, waveHeight = 0.45, skyColor 
           n += vec3(-d.x * k * a * co, -q * k * a * si, -d.y * k * a * co);
           crest += share * si;
         }
-        ${BREAKERS}`,
+        ${BREAKERS}
+        ${ICE_GLSL}`,
       )
       .replace(
         '#include <beginnormal_vertex>',
@@ -397,7 +398,7 @@ export function createWaterLayer({ resolution = 16, waveHeight = 0.45, skyColor 
           #endif
           gl_FragColor.a = mix(gl_FragColor.a, 0.92, below);
           // Winter: lakes freeze over.
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.74, 0.84, 0.9) * uWaterLit, vIce * 0.85);
+          if (vIce > 0.001) gl_FragColor.rgb = mix(gl_FragColor.rgb, iceColour(vWorld, uWaterLit), vIce); // (see ICE_GLSL)
           gl_FragColor.a = mix(gl_FragColor.a, 0.95, vIce);
         }
         #include <fog_fragment>`,
