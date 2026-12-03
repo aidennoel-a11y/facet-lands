@@ -223,9 +223,9 @@ function vineGeometry(kind) {
       add(new BoxGeometry(0.07, l, 0.03).translate((k - 3) * 0.09, -l / 2, (k % 2) * 0.03), k % 3 ? 0x46722e : 0x548a36);
     }
   } else {
-    // Hung with glowberries.
+    // Hung with berries.
     add(new BoxGeometry(0.05, 1, 0.05).translate(0, -0.5, 0), 0x3e6a2a);
-    for (let k = 1; k < 6; k++) add(new BoxGeometry(0.09, 0.05, 0.09).translate(0.05 * (k % 2 ? 1 : -1), -k * 0.17, 0), 0xf0c860, [0.6, 0.42, 0.1]);
+    for (let k = 1; k < 6; k++) add(new BoxGeometry(0.09, 0.05, 0.09).translate(0.05 * (k % 2 ? 1 : -1), -k * 0.17, 0), 0xc86a30); // (berries: no glow)
   }
   const g = mergeGeometries(parts);
   g.computeVertexNormals();

@@ -1,3 +1,4 @@
+import { createFlame } from '../items/flame.js';
 import { difficulty, pressure } from '../settings.js';
 import { mulberry32 } from '../noise/random.js';
 import { keyOf } from '../keys.js';
@@ -4763,8 +4764,9 @@ export class Game {
       before: (renderer) => renderer.getContext().depthRange(0, 0.01),
       after: (renderer) => renderer.getContext().depthRange(0, 1),
     };
-    this.handFlame = new Mesh(new OctahedronGeometry(0.06, 0), new MeshBasicMaterial({ color: 0xffa040, depthTest: false, transparent: true }));
-    this.handFlame.scale.set(1, 1.7, 1);
+    // (The flame of a torch in your hand: drawn over everything, close as it is. See flame.js.)
+    this.handFlameFx = createFlame(0.38, { onTop: true });
+    this.handFlame = this.handFlameFx.group;
     this.heldId = null;
     this.anim = null;
   }
@@ -4978,7 +4980,7 @@ export class Game {
           this.rodTip.position.set(0, 1.8, 0);
           mesh.add(this.rodTip);
         } else if (TORCHES.has(id)) {
-          this.handFlame.position.set(0.02, 0.33, 0);
+          this.handFlame.position.set(0.02, 0.27, 0);
           this.grip.add(this.handFlame);
         } else if (BOWS.has(id)) {
           // Its string, in two (drawn back to a point as you draw), and an
@@ -5092,7 +5094,7 @@ export class Game {
     this.#gliderView(dt);
     if (TORCHES.has(this.heldId)) {
       const f = 0.85 + 0.15 * Math.sin(this.time * 17) * Math.sin(this.time * 7);
-      this.handFlame.scale.set(f, 1.7 * f, f);
+      this.handFlameFx.update(this.time, f);
     }
     // The jolt of being hit.
     if (this.shake > 0) {

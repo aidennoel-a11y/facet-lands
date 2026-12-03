@@ -76,7 +76,7 @@ export class CaveField {
 
   /** Are there caves anywhere in this column? Cheap 2D check, used to skip work. */
   regionRock(x, z) {
-    return (0.12 - this.region.noise2D(x * 0.0021, z * 0.0021)) * 60;
+    return (0.286 - this.region.noise2D(x * 0.0021, z * 0.0021)) * 60; // (0.286: caves under about a third of the land, a quarter fewer than at 0.12)
   }
 
   /**
@@ -138,9 +138,9 @@ export class CaveField {
     if (c !== undefined) return c;
     const rand = mulberry32(hash2(ix, iz, this.seed + 77) * 4294967296);
     c = null;
-    if (rand() < 0.42) {
+    if (rand() < 0.56) {
       const C = this.chamberCell;
-      const rx = 60 + rand() * 110, rz = 60 + rand() * 110, ry = 26 + rand() * 34;
+      const rx = 75 + rand() * 120, rz = 75 + rand() * 120, ry = 28 + rand() * 36;
       const yaw = rand() * Math.PI;
       c = {
         x: (ix + 0.32 + rand() * 0.36) * C, z: (iz + 0.32 + rand() * 0.36) * C,
@@ -158,9 +158,9 @@ export class CaveField {
         c.floor = c.y - c.ry * 0.5;
         c.lake = c.floor + lake;
       }
-      // (About one in four, flooded: a deep, still underground lake filling
-      // the cavern's low half, its rises standing out of it as islands.)
-      if (rand() < 0.26) {
+      // (Getting on for half of them flooded: a deep, still underground lake
+      // filling the cavern's low half, its rises standing out of it as islands.)
+      if (rand() < 0.42) {
         c.flooded = true;
         c.lake = c.floor + 3.5 + rand() * 4;
       }
@@ -238,7 +238,7 @@ export class CaveField {
    * its chamber, its river, whether spaghetti runs here. `H` its ground.
    */
   column(x, z, H) {
-    const spag = this.spagRegion.noise2D(x * 0.0016, z * 0.0016) + 0.15;
+    const spag = this.spagRegion.noise2D(x * 0.0016, z * 0.0016) - 0.1; // (-0.1: a quarter fewer than at +0.15)
     return {
       H,
       lush: this.lushAt(x, z),

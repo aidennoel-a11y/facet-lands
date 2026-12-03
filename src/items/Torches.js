@@ -1,3 +1,4 @@
+import { createFlame } from './flame.js';
 import {
   AdditiveBlending,
   CanvasTexture,
@@ -140,9 +141,10 @@ export class Torches {
     const stick = new Mesh(this.stickGeometry, this.stickMaterial);
     stick.castShadow = true;
     const head = new Mesh(this.headGeometry, this.headMaterial);
-    const outer = new Mesh(this.outerFlame, this.outerMaterial);
-    const inner = new Mesh(this.innerFlame, this.innerMaterial);
-    outer.position.y = inner.position.y = FLAME_HEIGHT + 0.08;
+    // (Its flame: see flame.js. `outer` the whole of it, `inner` kept for the old code's sake.)
+    const flame = createFlame(1, { palette: coal ? 'coal' : 'wood' });
+    const outer = flame.group, inner = new Group();
+    outer.position.y = FLAME_HEIGHT - 0.05;
     const glow = new Sprite(this.glowMaterial);
     glow.position.y = FLAME_HEIGHT + 0.1;
     glow.scale.setScalar(1.6);
@@ -159,11 +161,9 @@ export class Torches {
 
     if (coal) {
       head.material = this.coalHeadMaterial ??= new MeshLambertMaterial({ color: 0x141210, flatShading: true });
-      outer.material = this.coalOuterMaterial ??= new MeshBasicMaterial({ color: 0xffd9a0, transparent: true, opacity: 0.9 });
-      inner.material = this.coalInnerMaterial ??= new MeshBasicMaterial({ color: 0xffffff });
       glow.scale.setScalar(2.2);
     }
-    const torch = { group, outer, inner, glow, coal, phase: Math.random() * 100, point: point.clone(), normal: normal.clone(), lit };
+    const torch = { group, outer, inner, glow, coal, flame, phase: Math.random() * 100, point: point.clone(), normal: normal.clone(), lit };
     outer.visible = inner.visible = glow.visible = lit;
     this.torches.push(torch);
     if (save) this.#save();
@@ -399,9 +399,12 @@ export class Torches {
         continue;
       }
       const f = 0.85 + 0.15 * Math.sin(time * 13 + t.phase) * Math.sin(time * 7.3 + t.phase * 1.7);
-      t.outer.scale.set(f, 0.9 + 0.2 * f, f);
-      t.outer.rotation.y = time * 2 + t.phase;
-      t.inner.scale.setScalar(0.9 + 0.15 * f);
+      if (t.flame) t.flame.update(time, f);
+      else {
+        t.outer.scale.set(f, 0.9 + 0.2 * f, f);
+        t.outer.rotation.y = time * 2 + t.phase;
+        t.inner.scale.setScalar(0.9 + 0.15 * f);
+      }
       t.distance = t.group.position.distanceToSquared(cameraPosition);
       // (The glow smaller close to: its light is on everything round
       // about, and up close a big halo only dazzles.)

@@ -1290,7 +1290,7 @@ export function decorateChunk(grid, field) {
             const r = Math.min(0.45 + 1.1 * t + big, gap * 0.45);
             boulder(x + 0.6, floor, z - 0.4, r, PALETTES[kind].wall[Math.floor(r1 * 5) % PALETTES[kind].wall.length], r1, kind === 3 ? [0.03, 0.06, 0.09] : null);
           }
-          // Lush: ferns, moss in soft clumps and small glowing growths over the floor.
+          // Lush: ferns, moss in soft clumps and small mushrooms over the floor.
           if (kind === 1 && !inEntrance && gap > 1.6) {
             into = plants;
             // (Each growing out square from the rock it's on: leaning with
@@ -1340,16 +1340,15 @@ export function decorateChunk(grid, field) {
                   piece(tuft, x, fy, z, (c) => c.set(t % 2 ? 0x6a9a44 : 0x7aaa50));
                 }
               } else {
-                // A clump of little glowing mushrooms, giving a soft light.
+                // A clump of little pale mushrooms in the moss (none of them glowing: the lush caves are dark, like any).
                 for (let m = 0; m < 5; m++) {
                   const mx = x + ox + Math.cos(m * 2.4 + pick * 9) * 0.18 * (m % 3), mz = z + oz + Math.sin(m * 2.4 + pick * 9) * 0.18 * (m % 3), h = 0.08 + (m % 3) * 0.06;
-                  box(mx, fy + h / 2, mz, 0.025, h, 0.025, 0xd8f0e0, [0.1, 0.3, 0.22]);
+                  box(mx, fy + h / 2, mz, 0.025, h, 0.025, 0xd8cfb8);
                   const cap = new ConeGeometry(0.06 + (m % 2) * 0.03, 0.05, 7).toNonIndexed();
                   cap.deleteAttribute('uv');
                   cap.translate(mx - x0, fy + h + 0.02, mz - z0);
-                  piece(cap, mx, fy, mz, (c) => c.set(0x9affd0), [0.35, 0.95, 0.7]);
+                  piece(cap, mx, fy, mz, (c) => c.set(m % 2 ? 0xb89a72 : 0xc8b08a));
                 }
-                lights.push(x + ox, fy + 0.4, z + oz, 1);
               }
               lean(from, x + ox, fy, z + oz);
             }
@@ -1359,7 +1358,8 @@ export function decorateChunk(grid, field) {
           // caves, and elsewhere only a cluster here and there. (The nearest
           // of them light the cave round them: see CaveLayer.) Each just a
           // speck: a little four-sided point of light.
-          const worms = kind === 1 ? gap > 4 : kind === 0 && gap > 7 && r3 < 0.05;
+          // (Not in the lush caves: no glowing there.)
+          const worms = kind === 0 && gap > 7 && r3 < 0.05;
           if (worms) {
             lights.push(x, roof - 0.8, z, 0);
             const big = gap > 25 ? 0.13 : 0.08;
@@ -1418,7 +1418,7 @@ export function decorateChunk(grid, field) {
       [10, deep > 0.4 ? 0.03 * deep : 0],
       [6, y < -60 ? 0.012 + 0.02 * deep : 0],
       [2, kind === 3 ? 0.07 : kind === 5 ? 0.16 : 0.025 + 0.03 * deep],
-      [3, kind === 1 || kind === 6 ? 0.16 : kind === 2 || kind === 3 || kind === 5 ? 0 : 0.04],
+      [3, kind === 6 ? 0.16 : kind === 1 || kind === 2 || kind === 3 || kind === 5 ? 0 : 0.05], // (glowcaps: none in the lush caves, which have no glowing in them)
       [7, kind === 6 ? 0.12 : kind === 1 ? 0.07 : kind === 0 || kind === 4 ? 0.035 : 0],
       [8, kind === 2 || kind === 3 || kind === 5 ? 0 : kind === 6 ? 0.04 : 0.018],
       [4, 0.015],
