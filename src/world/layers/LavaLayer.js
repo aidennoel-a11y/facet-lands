@@ -71,10 +71,13 @@ export function createLavaLayer(config) {
         float crack = (1.0 - smoothstep(0.0, 0.035, abs(lavaFbm(p * 0.35 + 5.0) - 0.5))) * (1.0 - 0.7 * cool);
         vec3 black = mix(vec3(0.03, 0.022, 0.02), vec3(0.09, 0.05, 0.035), grain);
         vec3 crustColour = mix(black, deep * 0.9, crack * 0.85);
-        diffuseColor.rgb = mix(molten, crustColour, crust);`,
+        diffuseColor.rgb = mix(molten, crustColour, crust);
+        // (Cooled along its edges against the ground: a solid dark rim, only a dull red in its cracks.)
+        float rim = smoothstep(0.7, 0.97, edge + 0.08 * (grain - 0.5));
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(black, deep * 0.55, crack * 0.5), rim * 0.9);`,
       );
   };
-  material.customProgramCacheKey = () => 'lava-flow';
+  material.customProgramCacheKey = () => 'lava-flow 2';
 
   // The flows built, to settle onto the land as it's drawn (see drape).
   const meshes = new Set();

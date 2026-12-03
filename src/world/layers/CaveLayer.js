@@ -83,6 +83,7 @@ function liquidMaterial(lava) {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vLiquidAt;\nuniform float uCaveTime;')
       .replace('#include <color_fragment>', `#include <color_fragment>
+        ${lava ? 'float heat = clamp(diffuseColor.r, 0.0, 1.0); // (0 cooled against the rock .. 1 out in the deep)' : ''}
         float ripple = sin(vLiquidAt.x * 0.9 + uCaveTime * ${lava ? '0.4' : '1.1'}) * sin(vLiquidAt.z * 0.7 - uCaveTime * ${lava ? '0.3' : '0.8'});
         diffuseColor.rgb *= ${lava ? '0.85 + 0.3 * ripple' : '0.9 + 0.2 * ripple'};
         ${lava ? `{
@@ -101,12 +102,19 @@ function liquidMaterial(lava) {
           float crust = smoothstep(-0.1, 0.5, swirl * 0.5 + 0.35) * (1.0 - seam);
           vec3 melt = vec3(1.0, 0.36, 0.06) * (0.85 + 0.3 * (swirl * 0.5 + 0.5)) + vec3(0.25, 0.2, 0.0) * seam;
           vec3 skin = vec3(0.16, 0.05, 0.03) + vec3(0.25, 0.06, 0.0) * smoothstep(0.3, 0.0, abs(plates) - 0.2);
-          float edge = 1.0 - clamp(diffuseColor.r, 0.0, 1.0) * 0.0 - (1.0 - diffuseColor.g / 0.42) * 0.0;
-          vec3 base = diffuseColor.rgb / vec3(1.0, 0.42, 0.1); // (1 where it's deep and hot; less where cooled by the rock)
-          diffuseColor.rgb = mix(melt, skin, clamp(crust * 0.8 + (1.0 - base.g) * 1.1, 0.0, 1.0)) * mix(0.3, 1.0, base.r); // (dark, near black, against the rock)
+          vec3 hot = mix(melt, skin, clamp(crust * 0.8, 0.0, 1.0)) * (0.85 + 0.3 * ripple);
+          // (Cooling towards the rock, as real lava does: the crust closing up
+          // into one dark skin, only a dull red glowing in its cracks, then
+          // set solid and near black where it meets the rock.)
+          float jag = sin(lp.x * 1.3 + lp.y * 0.7) * sin(lp.y * 1.1 - lp.x * 0.5) * 0.12; // (the line ragged, not a smooth ring)
+          float h2 = clamp(heat + jag, 0.0, 1.0);
+          vec3 warm = vec3(0.2, 0.05, 0.025) + vec3(0.45, 0.07, 0.0) * seam * 0.55;
+          vec3 cold = mix(vec3(0.05, 0.03, 0.025), vec3(0.09, 0.045, 0.03), smoothstep(-0.5, 0.5, plates));
+          vec3 c = mix(cold, warm, smoothstep(0.08, 0.4, h2));
+          diffuseColor.rgb = mix(c, hot, smoothstep(0.35, 0.85, h2));
         }` : ''}`);
   };
-  material.customProgramCacheKey = () => (lava ? 'cave lava 3' : 'cave water');
+  material.customProgramCacheKey = () => (lava ? 'cave lava 4' : 'cave water');
   return material;
 }
 

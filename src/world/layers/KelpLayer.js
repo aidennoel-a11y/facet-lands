@@ -108,7 +108,7 @@ export function createKelpLayer(config) {
       if (!list.length) return null;
       const mesh = new InstancedMesh(geometry, material, list.length);
       list.forEach(([x, y, z, r, c], k) => {
-        const tall = sea - 0.12 - y;
+        const tall = sea - 1.35 - y; // (its top kept well under: the tide and the swell drop the sea a metre and more, and it should never stand out of it)
         p.set(x, y, z);
         q.setFromAxisAngle(yAxis, r * Math.PI * 2);
         s.set(1.2 + r * 0.6, tall, 1.2 + r * 0.6);

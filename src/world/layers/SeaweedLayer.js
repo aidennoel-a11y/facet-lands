@@ -65,7 +65,7 @@ const COLORS = [
   [0x8a3a3a, 0xa04a4a, 0x7a3040, 0x8a5a2a, 0x6a4a24], // red and brown weed
 ].map((l) => l.map((c) => new Color(c)));
 
-const m4 = new Matrix4(), p = new Vector3(), q = new Quaternion(), s = new Vector3(), yAxis = new Vector3(0, 1, 0);
+const m4 = new Matrix4(), p = new Vector3(), q = new Quaternion(), s = new Vector3(), yAxis = new Vector3(0, 1, 0), nrm = new Vector3(), tilt = new Quaternion();
 
 /**
  * The sea floor's plants (beside the kelp and the corals): meadows of
@@ -113,7 +113,18 @@ export function createSeaweedLayer(config) {
         const mesh = new InstancedMesh(shapes[k], material, list.length);
         list.forEach(([x, y, z, r, c, tall], i) => {
           const sz = (k === 0 ? 0.8 + 0.6 * c : 0.8 + 0.8 * r) * tall;
-          mesh.setMatrixAt(i, m4.compose(p.set(x, y, z), q.setFromAxisAngle(yAxis, r * Math.PI * 2), s.set(sz, sz * (0.85 + 0.3 * r), sz)));
+          // (Leaning with the slope it grows on, part way, and set down into
+          // it, so no side of its root stands off the ground.)
+          const e = 0.6, hx = groundHeightAt(x + e, z) - groundHeightAt(x - e, z), hz = groundHeightAt(x, z + e) - groundHeightAt(x, z - e);
+          let slope = 0;
+          q.setFromAxisAngle(yAxis, r * Math.PI * 2);
+          if (Number.isFinite(hx) && Number.isFinite(hz)) {
+            nrm.set(-hx / (2 * e), 1, -hz / (2 * e)).normalize();
+            slope = Math.sqrt(1 - nrm.y * nrm.y) / Math.max(0.2, nrm.y);
+            nrm.lerp(yAxis, 0.35).normalize();
+            q.premultiply(tilt.setFromUnitVectors(yAxis, nrm));
+          }
+          mesh.setMatrixAt(i, m4.compose(p.set(x, y - Math.min(0.5, slope * 0.25 * sz), z), q, s.set(sz, sz * (0.85 + 0.3 * r), sz)));
           mesh.setColorAt(i, COLORS[k][Math.floor(c * COLORS[k].length)]);
         });
         mesh.computeBoundingSphere();

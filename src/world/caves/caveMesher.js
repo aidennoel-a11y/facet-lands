@@ -671,9 +671,9 @@ export function meshChunk(grid, field, out = {}) {
  * and small pools on ordinary cave floors (`pools`: [x, y, z, r, ...]).
  * Flat sheets, a little under 2 m square each. { water, lava } (chunk-local).
  */
-export function liquidChunk(grid, field, pools) {
+export function liquidChunk(grid, field, pools, obstacles = []) {
   const { x0, z0, n, cell, cols } = grid;
-  const parts = { water: [], lava: [] }, lavaDepth = []; // (how deep the lava is at each corner: shallow by the rock, it's cooled to a dark crust)
+  const parts = { water: [], lava: [] }, lavaDepth = [], lavaCorner = new Map(); // (how deep the lava is at each corner: shallow by the rock, it's cooled to a dark crust)
   const step = 2;
   const f = (x, y, z) => Math.min(gridHeight(grid, x, z) - y, sampleGrid(grid, x, y, z));
   // (Each corner at its own water's level there, worked out from where the
@@ -721,16 +721,28 @@ export function liquidChunk(grid, field, pools) {
       if (isLava) {
         // (Its depth there, and how near the rock is round it, at its own level: the
         // wall, the shore, a boulder or a pillar standing in it. Cooled dark by either.)
+        // (A wide band: some 5 m in from the rock it's still cooling, crusted dark.)
         const near = (px, py, pz) => {
-          for (const r of [0.6, 1.2, 2, 3]) for (let k = 0; k < 8; k++) {
+          for (const r of [0.6, 1.2, 2, 3, 4.5, 6]) for (let k = 0; k < 8; k++) {
             const a = (k / 8) * Math.PI * 2 + r;
             if (f(px + Math.cos(a) * r, py + 0.35, pz + Math.sin(a) * r) >= 0) return r;
           }
-          return 4;
+          return 7;
         };
         const h = step / 2, dep = (px, pz) => {
+          const key = `${px},${pz}`; // (the corners shared by the squares round them: worked out once)
+          if (lavaCorner.has(key)) return lavaCorner.get(key);
           const lv = levelAt(px, pz), d = molten ? lv - field.volcanicFloor(px, pz).floor : 3;
-          return Math.min(d, (near(px, lv, pz) - 0.6) * 0.6);
+          // (And round a stalagmite or column standing up out of it: cooled dark against that too.)
+          let r = near(px, lv, pz);
+          for (let k = 0; k < obstacles.length; k += 5) {
+            if (obstacles[k + 3] > lv + 0.5 || obstacles[k + 4] < lv) continue;
+            const gap = Math.hypot(px - obstacles[k], pz - obstacles[k + 1]) - obstacles[k + 2];
+            if (gap + 0.6 < r) r = Math.max(0.5, gap + 0.6);
+          }
+          const v = Math.min(d * 0.8, (r - 0.5) * 0.5);
+          lavaCorner.set(key, v);
+          return v;
         };
         lavaDepth.push(dep(x - h, z - h), dep(x - h, z + h), dep(x + h, z + h), dep(x - h, z - h), dep(x + h, z + h), dep(x + h, z - h));
       }
@@ -739,7 +751,7 @@ export function liquidChunk(grid, field, pools) {
   for (let k = 0; k < pools.length; k += 4) {
     const [px, py, pz, r] = [pools[k], pools[k + 1], pools[k + 2], pools[k + 3]];
     const lavaPool = biomeIn(grid, px, py, pz) === 2, list = lavaPool ? parts.lava : parts.water;
-    if (lavaPool) for (let a = 0; a < 14; a++) lavaDepth.push(r, 0, 0); // (the middle deep, the rim cooled)
+    if (lavaPool) for (let a = 0; a < 14; a++) lavaDepth.push(r * 1.6, 0, 0); // (the middle deep, the rim cooled)
     const N = 14, rr = (a) => r * (0.85 + 0.3 * hash2(Math.round(px * 3) + (a % N), Math.round(pz * 3), 77));
     for (let a = 0; a < N; a++) {
       const a0 = (a / N) * Math.PI * 2, a1 = ((a + 1) / N) * Math.PI * 2, r0 = rr(a), r1 = rr(a + 1);
@@ -753,12 +765,10 @@ export function liquidChunk(grid, field, pools) {
     const colour = new Float32Array(list.length), c = key === 'lava' ? LAVA_COLOUR : WATER_COLOUR;
     for (let v = 0; v < list.length; v += 3) colour.set(c, v);
     if (key === 'lava') {
-      // (Cooler by the rock: a dark red crust where it's shallow at the edges, glowing orange out in the deep.)
+      // (How hot it is, 0 cooled solid against the rock .. 1 out in the deep: the shader colours it from that.)
       for (let v = 0; v < list.length; v += 3) {
-        const t = Math.min(1, Math.max(0, (lavaDepth[v / 3] ?? 3) / 1.6)), k = t * t * (3 - 2 * t);
-        colour[v] = 0.32 + (c[0] - 0.32) * k;
-        colour[v + 1] = 0.07 + (c[1] - 0.07) * k;
-        colour[v + 2] = 0.03 + (c[2] - 0.03) * k;
+        const t = Math.min(1, Math.max(0, (lavaDepth[v / 3] ?? 3) / 2.2));
+        colour[v] = colour[v + 1] = colour[v + 2] = t;
       }
     }
     out[key] = { position, colour };
@@ -1573,7 +1583,7 @@ export function buildChunkData(field, cx, cz, chunkSize) {
   const plain = {};
   const rock = meshChunk(grid, field, plain);
   const deco = decorateChunk(grid, field);
-  const liquid = liquidChunk(grid, field, deco.pools);
+  const liquid = liquidChunk(grid, field, deco.pools, deco.obstacles);
   // (The crystals and glowcaps lying about to be picked up glow too.)
   const glowing = [...deco.lights];
   for (let k = 0; k < deco.features.length; k += 6) {

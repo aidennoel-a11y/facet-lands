@@ -176,6 +176,9 @@ const m4 = new Matrix4(), q = new Quaternion(), e = new Euler(0, 0, 0, 'YXZ'), p
  * online, by the room's shared clock, everyone sees the same fish doing
  * the same thing (ctx.netTime).
  */
+// How much bigger every fish is drawn (and is to hit) than it's made: see update.
+const FISH_SCALE = 2;
+
 export class Fish {
   constructor(scene, materialHook = (m) => m) {
     const geometry = fishGeometry();
@@ -519,6 +522,18 @@ export class Fish {
 
     // Into the instanced mesh (the swimming itself, the bend of the body, is
     // the shader's: see fishMaterial; its beat kept here, so it never jumps).
+    // (Every fish twice the size it was made: easier to see, and to spear.
+    // And never into the ground: each set clear of the bed under it, its
+    // nose and its tail, and under the surface; where there isn't room,
+    // not drawn at all.)
+    for (const f of list) {
+      f.made = f.size; // (its size as made: what it is, for a spear or a harpoon and what's on it)
+      f.size *= FISH_SCALE;
+      if (f.leap || f.hidden) continue;
+      const room = this.#room(f.x, f.z, f.size, Math.sin(f.heading), Math.cos(f.heading), ctx);
+      if (!room) f.hidden = true;
+      else f.y = Math.min(room.high, Math.max(room.low, f.y));
+    }
     let n = 0;
     const sw = this.swim.array;
     for (const f of list) {

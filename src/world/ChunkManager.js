@@ -806,7 +806,7 @@ export class ChunkManager {
     const level = this.noRugged ? 0 : this.rugged.get(key);
     // (Plain land, open sea or deep woods, off away from you: coarser, for
     // nothing shows the difference there; full detail again as you come near.)
-    if (level === -2) return Math.max(2, base / 4); // (the sea bed out in open water: a quarter the detail, near or far)
+    if (level === -2) return lod <= 1 ? base : Math.max(2, base / 4); // (the sea bed out in open water: a quarter the detail off away from you; full round you, where you swim down to it)
     if (level < 0 && lod >= 1) return Math.max(4, base / 2);
     if (!level || level < 0) return base;
     // (The steepest, spikiest land, seen from far off: as fine as the land

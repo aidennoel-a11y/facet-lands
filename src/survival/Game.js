@@ -2882,14 +2882,14 @@ export class Game {
       const r = Math.max(wide, (f.size ?? 0.3) * 0.7);
       if (ox * ox + oy * oy + oz * oz - t * t > r * r) continue;
       // (A big fish: a spear tears out of it; a harpoon's barbs hold, and you haul it in on the line.)
-      const big = (f.size ?? 0.3) > 1;
+      const big = (f.made ?? f.size ?? 0.3) > 1; // (as made, not as drawn: see Fish's FISH_SCALE)
       if (big && !harpoon) {
         this.sound?.call('bigsplash', 0, 0.5);
         this.hotbar?.flash('The spear tears out of it: too big to hold on a spear. A harpoon would');
         return true;
       }
       this.fish.take(f);
-      this.#give('rawFish', big ? Math.round(2 + (f.size ?? 1) * 2) : 1);
+      this.#give('rawFish', big ? Math.round(2 + (f.made ?? f.size ?? 1) * 2) : 1);
       this.sound?.call(big ? 'bigsplash' : 'splash', 0, 0.5);
       this.hotbar?.flash(big ? 'Harpooned: you haul the big fish in on the line, fighting all the way' : 'You speared a fish');
       if (big) this.skill('fishing', 4);
