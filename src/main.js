@@ -96,6 +96,13 @@ import { applyQuality, MAX_VIEW } from './quality.js';
 // (How much to ask of this computer: see quality.js, chosen on the start menu.)
 let QUALITY = applyQuality();
 const canvas = document.getElementById('scene');
+// (The fog's fade: three.js's own, an S-curve, clear and then quickly gone; but
+// under the water, flagged by a fog that starts behind you (near < 0), a haze
+// thickening from right in front of you, as real water's does: see applyUnderwater.)
+THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace(
+  'float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );',
+  'float fogFactor = fogNear < 0.0 ? clamp((1.0 - exp(-3.2 * vFogDepth / fogFar)) / 0.959, 0.0, 1.0) : smoothstep( fogNear, fogFar, vFogDepth );',
+);
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: QUALITY.antialias, powerPreference: 'high-performance' }); // (the strong graphics chip, on a laptop with two)
 // (Where each frame's time goes: see Profiler; U shows it, testing.)
 const prof = new Profiler(renderer);
@@ -3258,8 +3265,8 @@ function applyUnderwater() {
   }
   const clear = underwaterClear.v;
   scene.fog.color.copy(UNDERWATER).lerp(SEA_BLUE, clear).multiplyScalar(light);
-  scene.fog.near = 0.5 + 3 * clear;
-  scene.fog.far = (38 + 34 * clear) - (14 + 10 * clear) * smoothstep(5, 30, depth);
+  scene.fog.near = -1; // (the underwater haze: see the fog_fragment above)
+  scene.fog.far = 1.3 * ((38 + 34 * clear) - (14 + 10 * clear) * smoothstep(5, 30, depth));
   dayNight.sky.visible = false;
   scene.background = scene.fog.color;
   const murk = scene.fog.far + 25;

@@ -177,7 +177,9 @@ const m4 = new Matrix4(), q = new Quaternion(), e = new Euler(0, 0, 0, 'YXZ'), p
  * the same thing (ctx.netTime).
  */
 // How much bigger every fish is drawn (and is to hit) than it's made: see update.
-const FISH_SCALE = 2;
+// (The little ones twice the size they were made, easier to see and to spear;
+// the big ones, already big, only a little bigger: a shark not grown into a whale.)
+const grown = (size) => (size <= 0.4 ? size * 2 : size + 0.4);
 
 export class Fish {
   constructor(scene, materialHook = (m) => m) {
@@ -528,7 +530,7 @@ export class Fish {
     // not drawn at all.)
     for (const f of list) {
       f.made = f.size; // (its size as made: what it is, for a spear or a harpoon and what's on it)
-      f.size *= FISH_SCALE;
+      f.size = grown(f.size);
       if (f.leap || f.hidden) continue;
       const room = this.#room(f.x, f.z, f.size, Math.sin(f.heading), Math.cos(f.heading), ctx);
       if (!room) f.hidden = true;
@@ -566,7 +568,8 @@ export class Fish {
       if (!Number.isFinite(g)) return null;
       bed = Math.max(bed, g);
     }
-    const low = bed + size * 0.22 + 0.06, high = w.level - 0.08 - size * 0.12;
+    // (In the sea, down below the waves' troughs as well: never its back out through a wave.)
+    const low = bed + size * 0.22 + 0.06, high = w.level - 0.08 - size * 0.12 - (w.lake ? 0.75 : 0);
     return high - low > 0.02 ? { low, high, level: w.level } : null;
   }
 
