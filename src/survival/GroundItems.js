@@ -253,15 +253,17 @@ export class GroundItems {
         // High in the mountains, some of the loose stone is coal, or the dark
         // ore that steel is made from (see Game.#mine).
         // Now and then, among the loose stones, a lump of rusty iron ore showing
-        // through: once in a while anywhere, far more often in the mountains and
-        // their foothills.
-        if (id === 'rock' && hash2(gi, gj, seed + 8) < 0.01 + 0.035 * smoothstep(0.3, 0.6, mount)) id = 'iron';
-        // (Copper, green-stained, among the stones of the hills and the dry country; tin, rarer, up in the mountains.)
+        // through: up in the mountains only (none in the lowlands: there it's
+        // found only down in the caves).
+        if (id === 'rock' && hash2(gi, gj, seed + 8) < 0.045 * smoothstep(0.38, 0.62, mount)) id = 'iron';
+        // (Copper, green-stained, among the stones of the hills and the dry country; more by the boulders, see below.)
         else if (id === 'rock' && hash2(gi, gj, seed + 14) < 0.03 * Math.min(1, 0.3 + mount + w.badlands + w.blackHills + 0.6 * w.savanna)) id = 'copperOre';
-        else if (id === 'rock' && hash2(gi, gj, seed + 15) < 0.012 * smoothstep(0.35, 0.7, mount)) id = 'tinOre';
+        // (Tin, dark and heavy, washed out into the stream beds: among the stones along a river's banks. And by the boulders, see below.)
+        else if (id === 'rock' && hash2(gi, gj, seed + 15) < 0.09 && !generator.rivers?.at(x0 + lx, z0 + lz, 0.5) && generator.rivers?.at(x0 + lx, z0 + lz, 7)) id = 'tinOre';
         else if (id === 'rock' && y > 150) {
+          // (High up, coal; and in the hearts of the great ranges, magnetite, the dark ore steel is made from.)
           const r = hash2(gi, gj, seed + 6) * smoothstep(150, 200, y);
-          if (r > 0.82) id = 'mountainOre';
+          if (r > 0.82 && mount > 0.62) id = 'mountainOre';
           else if (r > 0.6) id = 'coal';
         }
         if ((id === 'rock' || id === 'flint') && y > snowLine - 10) continue; // (nor plain stones lying out on the snow: the ore and coal up there show through it)
@@ -269,6 +271,28 @@ export class GroundItems {
         const turn = hash2(gi, gj, seed + 3) * Math.PI * 2;
         const item = { key, id, x: x0 + lx, y, z: z0 + lz, turn, index: found[id].length, node: ORE_NODES.has(id) };
         if (id === 'iron') (item.size = 2.1), (item.boulder = true); // (a boulder with iron in it: see ironBoulderModel)
+        found[id].push(item);
+        items.push(item);
+      }
+    }
+    // By the boulders: now and then a lump of tin or copper ore lying at a
+    // boulder's foot, broken off it (each boulder's own: the same every time).
+    if (this.rocksIn) {
+      const rocks = this.rocksIn(cx, cz, generator) ?? [];
+      for (let k = 0; k < rocks.length; k++) {
+        const b = rocks[k];
+        if (!b.boulder) continue;
+        const bi = Math.round(b.wx * 4), bj = Math.round(b.wz * 4), r = hash2(bi, bj, seed + 31);
+        const id = r < 0.07 ? 'tinOre' : r < 0.17 ? 'copperOre' : null;
+        if (!id) continue;
+        const key = `b:${bi},${bj}`;
+        if (this.taken.has(key)) continue;
+        const a = hash2(bi, bj, seed + 32) * Math.PI * 2, d = Math.max(b.sx, b.sz) * 0.55 + 0.5;
+        const x = b.wx + Math.cos(a) * d, z = b.wz + Math.sin(a) * d;
+        if (Math.floor(x / size) !== cx || Math.floor(z / size) !== cz) continue;
+        const y = groundHeightAt(x - x0, z - z0, surface);
+        if (!Number.isFinite(y) || y < sea + 0.3) continue;
+        const item = { key, id, x, y, z, turn: a, index: found[id].length, node: true };
         found[id].push(item);
         items.push(item);
       }
@@ -335,7 +359,7 @@ export class GroundItems {
    */
   addCave(cx, cz, features, parent) {
     // (What lies on the cave floors to be picked up, by kind: see decorateChunk.)
-    const PICK = { 1: 'iron', 2: 'crystal', 3: 'glowcap', 5: 'coal', 6: 'goldOre', 7: 'caveMushroom', 8: 'deathcap', 10: 'mountainOre', 11: 'guano' };
+    const PICK = { 1: 'iron', 2: 'crystal', 3: 'glowcap', 5: 'coal', 6: 'goldOre', 7: 'caveMushroom', 8: 'deathcap', 10: 'mountainOre', 11: 'guano', 13: 'starMetal' };
     const byId = {};
     for (let k = 0; k < features.length; k += 6) {
       const id = PICK[features[k]];

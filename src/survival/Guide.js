@@ -31,10 +31,10 @@ export const STEPS = [
 /** Ambitions: three of these for each life (rolled when it begins), each with a reward. */
 export const AMBITIONS = [
   { id: 'fish5', text: 'Catch five fish', done: (g) => life(g, 'fish') >= 5, reward: [['cookedMeat', 4]] },
-  { id: 'trees20', text: 'Fell twenty trees', done: (g) => life(g, 'trees') >= 20, reward: [['ironBar', 1]] },
+  { id: 'trees20', text: 'Fell twenty trees', done: (g) => life(g, 'trees') >= 20, reward: [['copperBar', 2]] },
   { id: 'day10', text: 'Live to see day ten', done: (g) => g.age >= 9, reward: [['salt', 4], ['cookedMeat', 3]] },
   { id: 'walk5', text: 'Walk five kilometres', done: (g) => life(g, 'walked') >= 5000, reward: [['torch', 3]] },
-  { id: 'horse', text: 'Tame a wild horse', done: (g) => did(g, 'horse'), reward: [['ironBar', 2]] },
+  { id: 'horse', text: 'Tame a wild horse', done: (g) => did(g, 'horse'), reward: [['bronzeBar', 2]] },
   { id: 'honey', text: 'Take wild honey', done: (g) => did(g, 'honey'), reward: [['arrow', 10]] },
   { id: 'harvest', text: 'Harvest a crop you sowed', done: (g) => did(g, 'harvest'), reward: [['salt', 4]] },
   { id: 'cave', text: 'Go deep underground', done: (g) => did(g, 'cave'), reward: [['torch', 4]] },

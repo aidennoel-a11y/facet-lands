@@ -322,6 +322,23 @@ export const fishModel = (cooked = false) =>
     .build();
 
 /** A stone furnace: a squat dome of stones with a fire-mouth at the front. */
+/**
+ * A pair of bellows fitted at a furnace's side: two boards hinged at the
+ * nose, the leather between them, a bronze nozzle into the fire (pointing
+ * along +x, its tip at the origin), and the handles at the back.
+ */
+export function bellowsModel() {
+  const b = new Parts(71);
+  b.add(new BoxGeometry(0.55, 0.035, 0.32), 0x8a6440, [-0.32, 0.47, 0], [0, 0, -0.12], [1, 1, 1], 0.04); // (the top board, tipped up at the back)
+  b.add(new BoxGeometry(0.55, 0.035, 0.32), 0x7a5636, [-0.32, 0.27, 0], [0, 0, 0.04], [1, 1, 1], 0.04);
+  b.add(new BoxGeometry(0.5, 0.17, 0.28), 0x5a3a24, [-0.34, 0.37, 0], [0, 0, -0.04], [1, 1, 1], 0.06); // (the leather)
+  b.add(new CylinderGeometry(0.035, 0.065, 0.36, 7), 0xc89a4a, [-0.02, 0.36, 0], [0, 0, Math.PI / 2], [1, 1, 1], 0.03); // (the bronze nozzle)
+  b.add(new TorusGeometry(0.05, 0.015, 5, 8), 0xb08838, [-0.14, 0.36, 0], [0, Math.PI / 2, 0], [1, 1, 1], 0.02); // (its bronze band)
+  for (const y of [0.27, 0.5]) b.add(new BoxGeometry(0.22, 0.03, 0.06), 0x6a4a30, [-0.68, y, 0], [0, 0, 0], [1, 1, 1], 0.03); // (the handles)
+  b.add(new BoxGeometry(0.06, 0.27, 0.06), 0x5a4030, [-0.5, 0.13, 0]); // (the prop it rests on)
+  return b.build();
+}
+
 export function furnaceModel() {
   const b = new Parts(57);
   const rand = mulberry32(3);

@@ -1209,12 +1209,12 @@ function bleed(x, z, amount = 1) {
 }
 // Your own heart, loud in your ears: when you're badly hurt, or when
 // something is stalking you, coming for you (quicker, the nearer it is).
-const pulse = { wait: 0 };
+const pulse = { wait: 0 }, hushState = { v: 0 }, daySeason = { wait: 0, k: 0 }, chill = { blur: 0 };
 function heartbeat(dt) {
   if (controls.mode !== 'walk' || !game.survival?.alive || game.mode === 'creative') return;
   const p = camera.position;
   const near = wildlife.menace(p.x, p.z);
-  const fear = Math.max(Math.min(1, Math.max(0, (35 - near) / 30)), Math.min(1, Math.max(0, (35 - game.survival.health) / 30)));
+  const fear = Math.max(Math.min(1, Math.max(0, (35 - near) / 30)), Math.min(1, Math.max(0, (35 - game.survival.health) / 30)), Math.min(1, Math.max(0, ((game.survival.deepHot ?? 0) - 40) / 80)));
   if (fear <= 0.02) return void (pulse.wait = 0);
   pulse.wait -= dt;
   if (pulse.wait > 0) return;
@@ -1979,6 +1979,8 @@ const game = new Game({
     return Number.isFinite(h) ? Math.max(h, rocks.surfaceAt(x, z)) : generator.getHeight(x, z);
   },
 });
+// (Tin and copper lying at the boulders' feet: see GroundItems.)
+game.items.rocksIn = (cx, cz, g) => rocks.candidates(cx, cz, g);
 felledTop = (x, z) => game.felling.trunkTopAt(x, z);
 // The deep snow lying over the land round about you (see SnowBlanket).
 const snowColds = new Map();
@@ -2949,19 +2951,28 @@ function nightSight(dt) {
   const e = dayNight.sunDir.y, moon = dayNight.moonlight ?? 0;
   const dark = smooth(-0.04, -0.2, e) * (ui.night?.checked ? 0 : 1);
   // How far you can see: the fog closing in to it.
-  const sight = 90 + 260 * moon;
+  // (A moonless night truly black: some 55 m and gone; a full moon, far further.)
+  const sight = 55 + 295 * moon;
   scene.fog.far += (Math.min(scene.fog.far, sight) - scene.fog.far) * dark;
   scene.fog.near += (Math.min(scene.fog.near, sight * 0.02) - scene.fog.near) * dark;
   // (Into black, not a glowing haze: the land fades out, and stands dark against the sky.)
-  scene.fog.color.lerp(NIGHT_BLACK, dark * (1 - 0.6 * moon) * 0.9);
+  scene.fog.color.lerp(NIGHT_BLACK, dark * (1 - 0.6 * moon) * 0.95);
   // How bright it is where you are: daylight, the moon, a fire or a torch near.
   let lit = 0;
   for (const l of game.fearLights()) lit = Math.max(lit, 1 - Math.hypot(l.x - camera.position.x, l.z - camera.position.z) / l.r);
+  // In the firelight your eyes are set to the light: past its edge, the
+  // dark's a wall; the treeline beyond, black. (Walk out of it, and it takes
+  // your eyes a while to come round: see the veil below.)
+  if (lit > 0 && dark > 0) {
+    const blind = Math.min(1, lit * 1.3) * dark * (1 - 0.5 * moon);
+    scene.fog.far += (Math.min(scene.fog.far, 26) - scene.fog.far) * blind * 0.85;
+    scene.fog.near = Math.min(scene.fog.near, scene.fog.far * 0.3);
+  }
   const cave = caveHaze.amount;
   const bright = Math.max((1 - dark) * (1 - 0.9 * cave), 0.35 * moon * (1 - cave), 0.6 * lit);
   // Your eyes come round to it: slowly into the dark, quickly into the light.
   const want = 1 - bright;
-  eyes.adapted += (want - eyes.adapted) * (want > eyes.adapted ? Math.min(1, dt / 6) : Math.min(1, dt / 0.4));
+  eyes.adapted += (want - eyes.adapted) * (want > eyes.adapted ? Math.min(1, dt / 15) : Math.min(1, dt / 0.4)); // (into the dark: 10 to 20 seconds before you can make much out)
   // The veil: as much darker as your eyes have yet to come round to the dark.
   const veil = Math.max(0, want - eyes.adapted) * 0.85;
   const edge = 0.4 * Math.max(dark, cave) * (1 - 0.5 * lit); // (and a little darker round the edges)
@@ -3625,6 +3636,9 @@ function tick(now) {
   afterRain(dt);
   dayNight.viewDir = dir;
   dayNight.yearFrac = ((seasons.time ?? 0) / 4) % 1; // (for the constellations: which are up, and when)
+  // (How far into summer or winter it is, for the length of the days: none in the tropics, where the seasons aren't.)
+  if ((daySeason.wait -= dt) <= 0) (daySeason.wait = 3), (daySeason.k = Math.min(1, generator.getSeasonality(camera.position.x, camera.position.z) * 1.5));
+  dayNight.summerness = (Math.max(0, 1 - seasonUniforms.uSpring.value - seasonUniforms.uAutumn.value - seasonUniforms.uWinter.value) - seasonUniforms.uWinter.value) * daySeason.k;
   dayNight.update(dt, camera.position, weather);
   // (The light on the water, for its foam and ice: see waterLit. A night with no moon, near black.)
   waterLit.value = Math.min(1, 0.03 + dayNight.hemi.intensity / 1.2 + dayNight.light.intensity * 0.3);
@@ -3853,7 +3867,7 @@ function tick(now) {
     waterAt: (x, z) => waterAt(x, z),
     splash: (x, y, z, size = 1) => traces.splash(x, y, z, 6, 1.2 * size, 0.6 * size),
     bleed,
-    fires: game.fearLights(), wildfires: tornadoes.now?.strength > 0 ? [...fires.zones(), { x: tornadoes.now.x, z: tornadoes.now.z, r: tornadoes.now.r * 6 + 150 }] : fires.zones(), caches: () => game.caches(), raid: (c) => game.raid(c), forceDoor: (x, z, kind) => game.forceDoor(x, z, kind), worldDay: dayNight.day + dayNight.hour / 24, keep: keepOf, keepWon: !!game.keep?.won || game.mode === 'creative',
+    fires: game.fearLights(), cooking: () => game.cooking(), wildfires: tornadoes.now?.strength > 0 ? [...fires.zones(), { x: tornadoes.now.x, z: tornadoes.now.z, r: tornadoes.now.r * 6 + 150 }] : fires.zones(), caches: () => game.caches(), raid: (c) => game.raid(c), forceDoor: (x, z, kind) => game.forceDoor(x, z, kind), worldDay: dayNight.day + dayNight.hour / 24, keep: keepOf, keepWon: !!game.keep?.won || game.mode === 'creative',
     autumn: seasonUniforms.uAutumn.value,
     step: (a, x, z, running) => {
       const [shape, size] = ANIMAL_PRINTS[a.kind] ?? [PRINT.hoof, 0.12];
@@ -3973,11 +3987,24 @@ function tick(now) {
   // (Underground the wind and the water above are shut out: only the river in the rock, if there's one near.)
   env.rush = controls.gliding ? Math.min(1, Math.max(0, ((controls.glideSpeed ?? 0) - 5) / 30)) : 0;
   sound.approaching(weather.auto !== false ? weather.coming : null, dt, sheltered || (game.indoors?.walls ?? 0) > 0.5); // (rain on its way, heard before it's here)
+  // (The woods going still: a hunter near. See Wildlife.hushAt; the silence falls quickly and lifts slowly.)
+  {
+    const h = sheltered || controls.mode !== 'walk' ? 0 : wildlife.hushAt(camera.position.x, camera.position.z);
+    hushState.v += (h - hushState.v) * Math.min(1, dt / (h > hushState.v ? 1.5 : 12));
+    env.hush = hushState.v;
+  }
   sound.ambience(sheltered ? { ...env, woods: 0, jungle: 0, grass: 0, wetland: 0, wind: 0, gust: 0, fall: 0, river: 0, brook: caveSounds.brook ?? 0, brookPan: 0, canopy: 0, exposure: 0, storm: 0 } : env);
   // (The ground trembles as a volcano rumbles.)
   lavaHeat(dt);
   const tremble = !controls.swimming ? (volcanoes.shake > 0 ? Math.sin(now * 0.05) * 0.07 * volcanoes.shake : 0) + (quake.shake > 0 ? (Math.sin(now * 0.041) + 0.6 * Math.sin(now * 0.097 + 1.3)) * 0.16 * quake.shake : 0) + ((game.shake ?? 0) > 0.3 ? Math.sin(now * 0.06) * 0.09 * Math.min(1.5, game.shake) : 0) : 0; // (and a great beast's blows: see Game.bossEvent)
   camera.position.y += tremble;
+  // (Shaking with the cold: hypothermia. And the world blurring with it.)
+  const hypo = controls.mode === 'walk' ? game.survival?.hypo ?? 0 : 0;
+  const shiverX = hypo > 0.05 ? Math.sin(now * 0.13) * 0.006 * hypo : 0, shiverY = hypo > 0.05 ? Math.sin(now * 0.171 + 1) * 0.008 * hypo : 0;
+  camera.position.x += shiverX;
+  camera.position.y += shiverY;
+  const blur = hypo > 0.35 ? Math.round((hypo - 0.35) * 40) / 10 : 0;
+  if (blur !== chill.blur) (chill.blur = blur), (canvas.style.filter = blur ? `blur(${blur}px)` : '');
   prof.mark('ambient sound');
   const eye = thirdPersonView(dt, now);
   camera.updateMatrixWorld();
@@ -4007,7 +4034,8 @@ function tick(now) {
   prof.mark('drawing (CPU side)');
 
   if (eye) camera.position.copy(eye); // (back to your own eyes, for everything else)
-  camera.position.y -= tremble;
+  camera.position.y -= tremble + shiverY;
+  camera.position.x -= shiverX;
   // (On the map: the ruins you've been to, and where an old map showed more.)
   // (Testing: every ruin for 2 km round, the far ones pointed to from the map's edge.)
   const testing = game.mode === 'testing';
@@ -4068,7 +4096,7 @@ function tick(now) {
     ui.wind.textContent = describeWind(wind);
     ui.weatherAuto.textContent = `Auto · ${weather.label}`;
     ui.seasonAuto.textContent = `Auto · ${seasons.name}`;
-    ui.clock.textContent = dayNight.clock;
+    ui.clock.textContent = game.mode === 'survival' ? dayNight.roughClock : dayNight.clock; // (living, you judge it by the light)
     if (document.activeElement !== ui.time) ui.time.value = dayNight.hour.toFixed(2);
     ui.alt.textContent = `${Math.round(camera.position.y)} m`;
     // (Where you are, so a screenshot says where to look.)

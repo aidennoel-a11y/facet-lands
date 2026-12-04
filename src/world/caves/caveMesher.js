@@ -1394,10 +1394,11 @@ export function decorateChunk(grid, field) {
   }
   // What's to be found on the cave floors: [kind, x, y, z, turn, size, ...].
   // Kinds: 1 iron ore, 2 crystals, 3 glowcaps, 4 bones, 5 coal, 6 gold ore,
-  // 7 cave mushrooms, 8 deathcaps, 10 mountain iron ore, 11 bat guano,
+  // 7 cave mushrooms, 8 deathcaps, 10 magnetite, 11 bat guano, 13 star metal,
   // 12 a bat roost (on the roof over it). The deeper, the richer: iron
-  // and coal everywhere; the dark ore that steel is made from below 40 m
-  // down; gold only far down, past 60.
+  // and coal everywhere; magnetite, the dark ore steel is made from, in a
+  // band just above the volcanic depths; gold only far down, past 60; star
+  // metal down in the volcanic caves themselves.
   const features = [];
   let iron = 0;
   for (let k = 0; k < floors.length; k += 5) {
@@ -1425,7 +1426,9 @@ export function decorateChunk(grid, field) {
     const table = [
       [1, 0.04 + 0.03 * deep],
       [5, kind === 2 ? 0.01 : 0.03],
-      [10, deep > 0.4 ? 0.03 * deep : 0],
+      // (Magnetite in a band just above the volcanic depths, 60 to 90 m down; star metal only down in the volcanic caves themselves.)
+      [10, y < -55 && y > -95 ? (kind === 2 ? 0.02 : 0.05) : 0],
+      [13, kind === 2 && y < -85 ? 0.014 : 0],
       [6, y < -60 ? 0.012 + 0.02 * deep : 0],
       [2, kind === 3 ? 0.07 : kind === 5 ? 0.16 : 0.025 + 0.03 * deep],
       [3, kind === 6 ? 0.16 : kind === 1 || kind === 2 || kind === 3 || kind === 5 ? 0 : 0.05], // (glowcaps: none in the lush caves, which have no glowing in them)

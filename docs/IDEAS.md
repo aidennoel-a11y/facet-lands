@@ -24,6 +24,8 @@ the code is the check of what's in the game.
 ## Built so far from the lists
 
 - List E (Nov 2026): 1, 3, 12, 16, 20, 23, 24, 28, 31, 32, 38, 41, 49, 57, 60, 62, 70, 71, 72, 77, 78, plus everyone shown on the maps online
+- Ores and progression (Dec 2026): bronze as a real step (no lowland iron; tin by rivers and boulders; copper by boulders too; bronze bellows for iron and steel), magnetite (renamed mountain iron), star metal in the volcanic caves, overheating in the volcanic depths, gold beast statues
+- Survival dread (Dec 2026): 1 to 5, 8, 10, 12 (darker nights and eyes adjusting, the woods going quiet, firelight and cooking drawing predators, noise at night, the cougar that follows you, hypothermia, seasonal day length and a rough clock, deep heat)
 - List F (Nov 2026): 3 (flags, now plantable anywhere), 60 (temperate rainforest), 61 (kopjes), 63 (sunflowers, as the flowers of some meadows)
 
 ## Suggested in conversation (not in a list)

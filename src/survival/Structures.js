@@ -1,3 +1,4 @@
+import { goldStatueModel } from './goldStatue.js';
 import { Box3, Matrix4, Ray, BufferAttribute, BufferGeometry, CanvasTexture, Color, Group, Mesh, MeshLambertMaterial, PlaneGeometry, Quaternion, Sprite, SpriteMaterial, SRGBColorSpace, Vector3 } from 'three';
 import { Puffs } from '../render/Puffs.js';
 import { seasonUniforms, withering } from '../render/Seasons.js';
@@ -5,7 +6,7 @@ import { addWind, CROP_WIND } from '../render/wind.js';
 import { Inventory } from './Inventory.js';
 import {
   stallModel, hitchPostModel, troughModel, hayRackModel, anvilModel, bedModel, campfireModel, caughtModel, chestModel, cropModel, dryingRackModel, FENCE_LENGTH, fenceGateDoorModel, fenceGatePostsModel, fenceModel,
-  furnaceModel, GATE_DOOR_WIDTH, gateDoorModel, gateFrameModel, grindstoneModel, meatStripModel, plotModel, raftModel, ROOF_SIZE, roofModel,
+  furnaceModel, bellowsModel, GATE_DOOR_WIDTH, gateDoorModel, gateFrameModel, grindstoneModel, meatStripModel, plotModel, raftModel, ROOF_SIZE, roofModel,
   ropeLengthModel, ropePathModel, ropeStakeModel, stoneWallModel, stoneFenceModel, chimneyModel, CHIMNEY_TOP, slateRoofModel, woodFloorModel, stoneFloorModel, FLOOR_SIZE, FLOOR_TOP, cellarModel, fishTrapModel, smokingRackModel, stoneWindowModel, woodWindowModel, thatchRoofModel, slateRoofPieceModel, ROOF_RISE, snareModel, stakeModel, stretchedHideModel, tanningRackModel, WALL_LENGTH, wallModel,
   logWallModel, plankWallModel, cutStoneWallModel, logFloorModel, cutStoneFloorModel, logStairsModel, plankStairsModel, stoneStairsModel, cutStairsModel, STAIRS_LENGTH, STAIRS_WIDTH, STAIRS_RISE,
   logRoofModel, shingleRoofModel, tileRoofModel, bedrollModel, strawBedModel, fancyBedModel, openWallModel, houseDoorModel, HOUSE_DOOR_WIDTH, altarModel, muralModel, altarSocket, altarStoneModel, leanToModel, waterFilterModel, repairBenchModel, workbenchModel, bridgeModel, bridgeSag, BRIDGE_WIDTH, chairModel, tableModel, shelfModel, trophyRackModel, plantingModel, waterMillModel, millWheelModel, windmillModel, windmillSailsModel, barnWallModel, barnDoorModel, barnRoofModel, stoneRoadModel, zipLineModel, ditchModel, gatehouseModel, fireplaceModel, chimneyWallModel, roofGableModel, flatRoofModel, withLogLift, stepModel, lanternPostModel, flowerBedModel, dockModel, coopModel, beeBoxModel, signModel, canoeModel, sailboatModel, ladderModel, ladderLean, RAISED_MODELS, wallFootingModel,
@@ -127,6 +128,7 @@ const KINDS = {
   table: { make: tableModel, box: [0.7, 0.43], tall: 0.8 },
   shelf: { make: shelfModel, box: [0.65, 0.2], tall: 1.6 },
   trophyRack: { make: trophyRackModel, circle: 0.2, tall: 1.9 },
+  goldStatue: { make: () => goldStatueModel('grizzly'), circle: 0.5, tall: 1.2 }, // (a great beast you brought down, cast in gold: see goldStatue)
   // (The big ones go up in stages: a site marked out, then each stage
   // built as you bring its materials: see addToSite.)
   waterMill: { make: waterMillModel, box: [0.5, 0.5], tall: 1.7, jobs: 4, mill: 'water', stages: [
@@ -1175,7 +1177,7 @@ export class Structures {
     const bk = KINDS[s.type].bridge;
     const ys = s.data?.ys ?? [0, 0];
     const spanModel = s.type === 'stoneRoad' ? stoneRoadModel(s.len ?? 1, ys) : s.type === 'zipLine' ? zipLineModel(s.len ?? 10, s.rise ?? -3) : s.type === 'ditch' ? ditchModel(s.len ?? 1, ys) : null;
-    const body = new Mesh(spanModel ? spanModel : bk ? bridgeModel(bk, s.len ?? 6, s.rise ?? 0) : s.type === 'ladder' ? ladderModel(s.len ?? 3) : KINDS[s.type].steps ? (this.models[`step:${(s.len ?? 0.6).toFixed(2)}`] ??= stepModel(s.len ?? 0.6)) : KINDS[s.type].raised ? RAISED_MODELS[s.type](s.len ?? 3) : s.type === 'painting' ? (this.models[`painting${s.data.variant}`] ??= paintingModel(s.data.variant)) : s.type === 'banner' ? this.#bannerGeo(s.data) : s.type === 'flag' ? this.#flagGeo(s.data) : s.data?.dye ? this.#dyed(s.type, s.data.dye) : this.model(s.type, !!s.upper, s.rot), this.material);
+    const body = new Mesh(s.type === 'goldStatue' ? (this.models[`goldStatue:${s.data?.kind}`] ??= goldStatueModel(s.data?.kind)) : spanModel ? spanModel : bk ? bridgeModel(bk, s.len ?? 6, s.rise ?? 0) : s.type === 'ladder' ? ladderModel(s.len ?? 3) : KINDS[s.type].steps ? (this.models[`step:${(s.len ?? 0.6).toFixed(2)}`] ??= stepModel(s.len ?? 0.6)) : KINDS[s.type].raised ? RAISED_MODELS[s.type](s.len ?? 3) : s.type === 'painting' ? (this.models[`painting${s.data.variant}`] ??= paintingModel(s.data.variant)) : s.type === 'banner' ? this.#bannerGeo(s.data) : s.type === 'flag' ? this.#flagGeo(s.data) : s.data?.dye ? this.#dyed(s.type, s.data.dye) : this.model(s.type, !!s.upper, s.rot), this.material);
     body.castShadow = true;
     body.receiveShadow = true;
     mesh.add(body);
@@ -1190,6 +1192,7 @@ export class Structures {
         return m;
       });
     }
+    if (s.type === 'furnace' && s.data?.bellows) this.fitBellows(s, mesh);
     if (KINDS[s.type].line === 'wall') mesh.add((s.footing = new Mesh(this.models.wallFooting ??= wallFootingModel(), this.material))); // (its footing: see wallFootingModel)
     if (s.type === 'greenhouse') {
       // (Its glass: pale, seen through.)
@@ -2252,6 +2255,17 @@ export class Structures {
       if (!best || d < best.d) best = { s, d };
     }
     return best;
+  }
+
+  /** Bellows fitted to a furnace (see Game: iron and steel want them): set on its side, the nozzle into the fire. */
+  fitBellows(s, mesh = s.mesh) {
+    s.data = { ...(s.data ?? {}), bellows: true };
+    if (!mesh || mesh.getObjectByName('bellows')) return;
+    const b = new Mesh(this.models.bellows ??= bellowsModel(), this.material);
+    b.name = 'bellows';
+    b.position.set(-0.58, 0, 0);
+    b.castShadow = true;
+    mesh.add(b);
   }
 
   /** Whether `s` is a fire (campfire or furnace). */

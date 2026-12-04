@@ -419,6 +419,16 @@ export class DayNight {
   }
 
   /** "09:30" style label for the current hour. */
+  /** The time of day as you'd judge it by the light, not to the minute: for living by (see main). */
+  get roughClock() {
+    const y = this.sunDir.y, am = this.hour < 12;
+    if (y < -0.2) return 'Night';
+    if (y < -0.02) return am ? 'First light' : 'Dusk';
+    if (y < 0.18) return am ? 'Early morning' : 'Sunset soon';
+    if (y < 0.4) return am ? 'Morning' : 'Late afternoon';
+    return this.hour > 11 && this.hour < 13.5 ? 'Midday' : am ? 'Late morning' : 'Afternoon';
+  }
+
   get clock() {
     const h = Math.floor(this.hour);
     const m = Math.floor((this.hour - h) * 60);
@@ -522,7 +532,12 @@ export class DayNight {
     // Sun path: a circle tilted 30 degrees towards the south.
     const angle = ((this.hour - 6) / 24) * Math.PI * 2;
     const tilt = Math.PI / 6;
-    this.sunDir.set(Math.cos(angle), Math.sin(angle) * Math.cos(tilt), Math.sin(angle) * Math.sin(tilt)).normalize();
+    this.sunDir.set(Math.cos(angle), Math.sin(angle) * Math.cos(tilt), Math.sin(angle) * Math.sin(tilt));
+    // (Long days in summer, the sun up high and up early and late; short ones
+    // in winter, low all day, dark by late afternoon: some 15 hours of light
+    // at midsummer, 9 at midwinter, where the seasons are strong. See main: summerness.)
+    this.sunDir.y += 0.3 * (this.summerness ?? 0);
+    this.sunDir.normalize();
 
     // The horizon you can see, towards the sun: from up high the land's
     // edge lies below level, so the sun stays up (and the evening goes on)

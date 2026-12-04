@@ -37,9 +37,12 @@ export const ITEMS = {
   blackPowder: { name: 'Black powder', weight: 0.2, group: 'Materials' }, // (charcoal, saltpetre and sulphur, ground together)
   powderCharge: { name: 'Powder charge', weight: 0.8, group: 'Tools' }, // (right-click: lit and thrown; see Game.#lightCharge)
   steelBar: { name: 'Steel bar', weight: 2, group: 'Materials' },
-  // (Up high in the mountains: coal, and the dark ore steel is made from.
-  // On the mesa tops: gold.)
-  mountainOre: { name: 'Mountain iron ore', weight: 3, group: 'Materials' },
+  goldStatue: { name: 'Gold beast statue', place: 'goldStatue', weight: 6, group: 'Building' }, // (cast of a great beast you've brought down: see Game, goldStatue)
+  bellows: { name: 'Bronze-fitted bellows', weight: 4, group: 'Building' }, // (fitted to a furnace: hot enough for iron and steel. See Game.#use)
+  // (Up high in the mountains: coal; in the hearts of the great ranges, and in
+  // the caves just above the volcanic depths, magnetite, the dark ore steel
+  // is made from (its id still mountainOre, as saved). On the mesa tops: gold.)
+  mountainOre: { name: 'Magnetite', weight: 3, group: 'Materials' },
   coal: { name: 'Coal', weight: 0.5, group: 'Materials' },
   goldOre: { name: 'Gold ore', weight: 2, group: 'Materials' },
   // Before iron: copper (green-stained lumps on the hills and in the stream beds) and tin (rarer, dark, heavy: in the mountains' streams),
@@ -379,7 +382,7 @@ export const RECIPES = [
   { id: 'waterskin', needs: { deerSkin: 1, vine: 1 }, note: 'Fill it at water (Q); boil it on a fire to make it safe' },
   { id: 'bandage', needs: { vine: 2 }, makes: 2, note: 'Stops bleeding' },
   { id: 'campfire', needs: { log: 3 }, note: 'Set it down, then light it with flint and steel' },
-  { id: 'furnace', needs: { rock: 10 }, note: 'Burns logs; smelts iron ore into bars' },
+  { id: 'furnace', needs: { rock: 10 }, note: 'Burns logs; smelts copper, tin and gold, chars sticks, melts sand to glass. With bronze bellows fitted, hot enough for iron and steel' },
   { id: 'stake', needs: { log: 1 }, note: 'One sharpened log, stood upright' },
   { id: 'wall', needs: { log: 5 }, note: 'A section of palisade, sharpened logs: walls join end to end' },
   { id: 'logWall', needs: { log: 6 }, note: 'Whole logs laid one on another, notched at the ends: joins end to end with any wall' },
@@ -511,6 +514,7 @@ export const RECIPES = [
   { id: 'bronzeAxe', needs: { bronzeBar: 2, stick: 1, vine: 1 }, note: 'Bronze: half again the life of stone, fells trees quicker' },
   { id: 'bronzePickaxe', needs: { bronzeBar: 2, stick: 2 }, note: 'Bronze: half again the life of a stone one' },
   { id: 'harpoon', needs: { ironBar: 1, log: 1, rope: 1 }, note: 'Barbed, on a line: it holds big fish and seals, and you haul it back when thrown' },
+  { id: 'bellows', needs: { bronzeBar: 2, deerSkin: 2, log: 1 }, at: 'bench', bench: 1, note: 'Boards and leather with a bronze nozzle: click a furnace with them to fit them. Only a furnace with bellows burns hot enough to smelt iron and steel' },
   { id: 'bronzeSpear', needs: { bronzeBar: 1, log: 1, vine: 1 }, note: 'A bronze head: keener and longer-lasting than flint' },
   { id: 'bronzeSword', needs: { bronzeBar: 3, deerSkin: 1 }, note: 'A short, heavy bronze blade: cuts deep' },
   { id: 'leatherCap', needs: { deerSkin: 1, vine: 1 }, note: 'Hardened leather over your head: a bite or a blow there hurts a little less' },
@@ -560,6 +564,7 @@ export const RECIPES = [
   { id: 'crocArmour', needs: { steelArmour: 1, crocHide: 1 }, at: 'anvil', note: "Old Jaw's scaled hide over steel: the toughest armour of all" },
   { id: 'fangSword', needs: { sword: 1, alphaFang: 1 }, at: 'anvil', note: "Greymane's fang in the hilt, the edge reground: the keenest blade" },
   { id: 'antlerBow', needs: { bow: 1, greatAntlers: 1, rope: 1 }, note: "The Old Bull's antler stiffening the bow: further and harder" },
+  { id: 'goldStatue', needs: { goldBar: 3, rock: 4 }, at: 'anvil', note: 'A great beast you\'ve brought down, cast in gold on a stone plinth: one for each of them. Set it up at home' },
   { id: 'tuskPickaxe', needs: { forgedPickaxe: 1, boarTusk: 1 }, at: 'anvil', note: "Ironhide's tusks for points: breaks rock fastest, more ore" },
   { id: 'poisonArrow', needs: { arrow: 6, venomSac: 1 }, makes: 6, note: 'Arrows tipped with venom: a hit lames and weakens' },
   { id: 'poisonBolt', needs: { bolt: 6, venomSac: 1 }, makes: 6, note: 'Bolts tipped with venom: a hit lames and weakens' },
@@ -608,10 +613,10 @@ export const BLUEPRINT_MATS = {};
 export const TIERS = [
   { id: 'stone', name: 'Stone', tag: 'From the start', ids: ['glider', 'skis', 'axe', 'pickaxe', 'spear', 'sickle', 'torch', 'coalTorch', 'caveLamp', 'silkRope', 'bow', 'arrow', 'strawHat', 'fishingRod', 'bandage', 'campfire', 'flintSteel', 'hoe', 'rope', 'stake', 'flag', 'snare', 'fineFlintSteel', 'leanTo', 'strawBed'] },
   { id: 'camp', name: 'Camp', tag: 'Set down a campfire', unlock: 'campfire', ids: ['workbench', 'carpenterBench', 'gatehouse', 'fireplace', 'lanternPost', 'flowerBed', 'stall', 'hitchPost', 'trough', 'hayRack', 'dock', 'ditch', 'barnWall', 'barnWindow', 'barnDoor', 'barnRoof', 'redDye', 'whiteDye', 'blackDye', 'greenDye', 'yellowDye', 'glowDye', 'glowTonic', 'appleSapling', 'berryCutting', 'sapling', 'waterskin', 'waterFilter', 'logBridge', 'ropeBridge', 'chair', 'table', 'shelf', 'trophyRack', 'coop', 'sign', 'ladder', 'beeBox', 'candle', 'pail', 'cheese', 'boots', 'furBoots', 'gloves', 'furHat', 'longbow', 'fireArrow', 'quiver', 'backpack', 'saddlebags', 'repairBench', 'saltedMeat', 'saltedFish', 'dryingRack', 'tanningRack', 'coat', 'armour', 'leatherCap', 'camoCloak', 'furCloak', 'chest', 'bed', 'furnace', 'fence', 'fenceGate', 'wall', 'gate', 'roof', 'raft', 'grindstone', 'dough', 'stoneFloor', 'stoneWall', 'stoneStairs', 'stoneFence', 'chimney', 'chimneyWall', 'slateRoof', 'cellar', 'fishTrap', 'smokingRack', 'woodWindow', 'stoneWindow', 'logWall', 'logFloor', 'logStairs', 'logRoof', 'flatRoof', 'step', 'bedroll', 'logWindow', 'logDoor', 'stoneDoor', 'treePlatform', 'treeDeck', 'stiltFloor', 'rug', 'banner', 'gable', 'hatchFloor', 'seedPumpkin', 'greenhouse'] },
-  { id: 'bronze', name: 'Bronze', tag: 'Smelt copper ore in a furnace, then tin with two copper bars: bronze', unlock: 'bronzeBar', ids: ['bronzeAxe', 'bronzePickaxe', 'bronzeSpear', 'bronzeSword', 'bronzeArmour', 'bronzeHelmet', 'armourStand', 'weaponRack', 'painting'] },
-  { id: 'iron', name: 'Iron', tag: 'Smelt iron ore into a bar in a furnace, with charcoal (sticks charred in the furnace)', unlock: 'ironBar', ids: ['saltpetre', 'blackPowder', 'powderCharge', 'steelAxe', 'steelPickaxe', 'steelSpear', 'harpoon', 'pot', 'shears', 'saddle', 'anvil', 'masterBench', 'lantern', 'canoe', 'sailboat', 'climbingPicks', 'waterMill', 'windmill', 'fineDough'] },
-  { id: 'steel', name: 'Steel', tag: 'Smelt mountain iron ore with coal from high in the mountains, or with two charcoal, in a furnace', unlock: 'steelBar', ids: ['forgedAxe', 'forgedPickaxe', 'forgedSpear', 'sword', 'steelArmour', 'chainmail', 'steelHelmet', 'crossbow', 'bolt', 'woodFloor', 'plankWall', 'plankStairs', 'shingleRoof', 'cutStoneWall', 'cutStoneFloor', 'cutStairs', 'tileRoof', 'fancyBed', 'plankWindow', 'plankDoor', 'cutWindow', 'cutDoor', 'stoneRoad', 'zipLine', 'starBlade', 'starPickaxe'] },
-  { id: 'trophy', name: 'Trophies', tag: 'Bring down one of the great beasts', unlock: 'trophy', ids: ['scarArmour', 'lionArmour', 'tigerArmour', 'crocArmour', 'fangSword', 'antlerBow', 'tuskPickaxe', 'poisonArrow', 'poisonBolt', 'greatSaddle', 'hideRoof', 'paleCloak', 'caveCloak'] },
+  { id: 'bronze', name: 'Bronze', tag: 'Smelt copper ore in a furnace, then tin with two copper bars: bronze', unlock: 'bronzeBar', ids: ['bellows', 'bronzeAxe', 'bronzePickaxe', 'bronzeSpear', 'bronzeSword', 'bronzeArmour', 'bronzeHelmet', 'armourStand', 'weaponRack', 'painting'] },
+  { id: 'iron', name: 'Iron', tag: 'Smelt iron ore into a bar in a furnace fitted with bronze bellows, with charcoal (sticks charred in the furnace)', unlock: 'ironBar', ids: ['saltpetre', 'blackPowder', 'powderCharge', 'steelAxe', 'steelPickaxe', 'steelSpear', 'harpoon', 'pot', 'shears', 'saddle', 'anvil', 'masterBench', 'lantern', 'canoe', 'sailboat', 'climbingPicks', 'waterMill', 'windmill', 'fineDough'] },
+  { id: 'steel', name: 'Steel', tag: 'Smelt magnetite (high in the great mountain ranges, or deep in the caves above the volcanic layer) with coal or two charcoal, in a furnace with bellows', unlock: 'steelBar', ids: ['forgedAxe', 'forgedPickaxe', 'forgedSpear', 'sword', 'steelArmour', 'chainmail', 'steelHelmet', 'crossbow', 'bolt', 'woodFloor', 'plankWall', 'plankStairs', 'shingleRoof', 'cutStoneWall', 'cutStoneFloor', 'cutStairs', 'tileRoof', 'fancyBed', 'plankWindow', 'plankDoor', 'cutWindow', 'cutDoor', 'stoneRoad', 'zipLine', 'starBlade', 'starPickaxe'] },
+  { id: 'trophy', name: 'Trophies', tag: 'Bring down one of the great beasts', unlock: 'trophy', ids: ['goldStatue', 'scarArmour', 'lionArmour', 'tigerArmour', 'crocArmour', 'fangSword', 'antlerBow', 'tuskPickaxe', 'poisonArrow', 'poisonBolt', 'greatSaddle', 'hideRoof', 'paleCloak', 'caveCloak'] },
 ];
 /**
  * The Royal Keep's altar wants one of each great beast's trophy: all of
@@ -808,6 +813,8 @@ ICONS.aloe = `<path d="M16 28c-1-8-6-14-10-17 6 2 9 8 10 17zM16 28c1-8 6-14 10-1
 ICONS.willowBark = `<path d="M7 24l5-16 13 4-5 16z" fill="#8a7458"/><path d="M12 8l13 4-1 3-13-4z" fill="#c8b48c"/><path d="M10 14l10 3M9 19l10 3" stroke="#6a5640"/>`;
 ICONS.ginseng = `<path d="M16 6c4 4 3 10 0 14-2 3-6 6-8 8 3-1 6-1 8-4 1 3 4 4 7 4-3-3-5-6-6-9 2-4 2-9-1-13z" fill="#e0c89c"/><path d="M16 6l-4-3M16 6l3-4" stroke="#5a8a3a" stroke-width="1.6"/>`;
 ICONS.snakeroot = HERB('#3a7a34', '#ffffff');
+ICONS.goldStatue = `<path d="M9 24h14v4H9z" fill="#3a3634"/><path d="M8 22h16v2H8z" fill="#55504c"/><path d="M9 21l2-7 4-2 6 1 3-3 2 2-1 4-2 1 1 4h-3l-1-3-5 0-1 3z" fill="#e8b830"/><path d="M15 12l6 1-1 3-5-1z" fill="#f8d860"/>`;
+ICONS.bellows = `<path d="M4 10l14 3v6L4 22z" fill="#8a6440"/><path d="M6 13l12 1v4L6 19z" fill="#5a3a24"/><path d="M18 14l9 1.5v1.5l-9 1z" fill="#d0a050"/><path d="M2 9h4v2H2zM2 21h4v2H2z" fill="#6a4a30"/>`;
 ICONS.starMetal = `<path d="M7 20l4-9 9-3 6 7-3 9-10 2z" fill="#3a4050"/><path d="M11 11l9-3 6 7-9 1z" fill="#5a6478"/><path d="M14 16l2-1 1 2-2 1zM19 19l2-1 1 2-2 1zM12 21l2 0-1 2z" fill="#a8d0ff"/>`;
 ICONS.skis = `<path d="M9 29L13 5c.3-2 2-2.6 2.6-.6" stroke="#a87a48" stroke-width="2.6" fill="none" stroke-linecap="round"/><path d="M18 29l4-24c.3-2 2-2.6 2.6-.6" stroke="#8a5d38" stroke-width="2.6" fill="none" stroke-linecap="round"/><path d="M9 18h4M18.5 18h4" stroke="#3a2a1c" stroke-width="2"/>`;
 ICONS.glider = `<path d="M3 18L16 8l13 10-13-3z" fill="#ece6da"/><path d="M16 8v7" stroke="#8a5d38" stroke-width="1.6"/><path d="M3 18l13-3 13 3" stroke="#8a5d38" stroke-width="1.4" fill="none"/><path d="M16 15v8" stroke="#8a5d38" stroke-width="1.2"/>`;

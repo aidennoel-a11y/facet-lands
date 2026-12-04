@@ -287,6 +287,7 @@ export class Game {
     this.age = 0;
     // (The first steps from the start, and three ambitions for this life: see Guide.js.)
     this.guide = { step: 0, ambitions: rollAmbitions((Date.now() ^ (Math.random() * 1e9)) >>> 0) };
+    this.beastsDown = [];
     this.record.reset();
     this.stats.reset();
     this.dead = false;
@@ -375,6 +376,7 @@ export class Game {
       this.age = saved.player.age ?? 0;
       this.record.load(saved.player.record);
       this.stats.load(saved.player.numbers);
+      this.beastsDown = saved.player.beasts ?? [];
       this.guide = saved.player.guide ?? { step: STEPS.length, ambitions: rollAmbitions(Date.now()) }; // (a life begun before there were first steps: none for it)
       this.hud.alive();
       this.controls.frozen = false;
@@ -403,7 +405,7 @@ export class Game {
       journal: { places: [...this.journal.places], animals: [...this.journal.animals] },
       keep: this.keep,
       territories: this.territories,
-      player: this.survival.alive ? { inventory: this.inventory.toJSON(), stats: this.survival.toJSON(), record: this.record.toJSON(), numbers: this.stats.toJSON(), spawn: this.spawn, age: Math.round(this.age * 1000) / 1000, guide: this.guide } : null,
+      player: this.survival.alive ? { inventory: this.inventory.toJSON(), stats: this.survival.toJSON(), record: this.record.toJSON(), numbers: this.stats.toJSON(), spawn: this.spawn, age: Math.round(this.age * 1000) / 1000, guide: this.guide, beasts: this.beastsDown ?? [] } : null,
     };
     this.stats.saveTotals();
     try {
@@ -1882,6 +1884,16 @@ export class Game {
       const stages = this.structures.stagesOf(plan.type);
       // (A flag: its planter's name and colour on it, the day, and where it stands. See Structures.showFlag.)
       const me = plan.type === 'flag' ? this.flagger?.() ?? {} : null;
+      // (A gold statue: of the next great beast you've brought down that has none yet.)
+      if (plan.type === 'goldStatue') {
+        const cast = new Set(this.structures.list.filter((t) => t.type === 'goldStatue').map((t) => t.data?.name));
+        const beast = (this.beastsDown ?? []).find((b) => !cast.has(b.name)) ?? this.beastsDown?.at(-1) ?? { kind: 'grizzly', name: 'a great beast' };
+        this.structures.build(plan, { data: { kind: beast.kind, name: beast.name } });
+        this.inventory.take(i);
+        this.sound?.call('thump', 0, 0.5);
+        this.dirty = true;
+        return this.hotbar?.flash(`The gold statue of ${beast.name}`);
+      }
       const site = this.structures.build(plan, stages ? { data: { stage: 0, got: {} } } : me ? { data: { owner: me.name ?? 'You', colour: me.colour ?? 0xd8442e, day: Math.floor(this.age ?? 0) + 1, place: me.place ?? '' } } : {});
       if (me) this.hotbar?.flash(`Your flag, planted${me.place ? ` in the ${me.place.toLowerCase()}` : ''}: it shows on the map`);
       // (The big pieces of a building: set down as a blueprint, then put up a piece at a time.)
@@ -2063,6 +2075,17 @@ export class Game {
       this.cooldown = 0.3;
       return say(`Tin and copper in the furnace: two bronze bars soon${at.lit ? '' : ' (light it)'}`);
     }
+    // Bellows fitted to a furnace: it can burn hot enough for iron and steel.
+    if (at.type === 'furnace' && s.id === 'bellows') {
+      if (at.data?.bellows) return say('This furnace has its bellows already');
+      take();
+      this.structures.fitBellows(at);
+      this.structures.onChange?.();
+      this.sound?.call('wood', 0, 0.5);
+      return say('Bellows fitted: the furnace will burn hot enough for iron and steel');
+    }
+    const noBellows = 'Not hot enough: a furnace wants bronze-fitted bellows for that (made at a workbench from bronze, leather and a log)';
+    if (at.type === 'furnace' && (s.id === 'iron' || s.id === 'mountainOre') && !at.data?.bellows) return say(noBellows);
     if (at.type === 'furnace' && s.id === 'iron') {
       // (A wood fire's not hot enough for iron: it wants charcoal, charred from sticks in this same furnace.)
       if (!this.inventory.count('charcoal')) return say('Iron wants charcoal to smelt it, a wood fire\'s not hot enough: char sticks in the furnace first');
@@ -2098,18 +2121,18 @@ export class Game {
       this.cooldown = 0.3;
       return say(at.lit ? 'A stick in the furnace: it will char into charcoal' : 'A stick in the furnace: light it');
     }
-    if (at.type === 'furnace' && s.id === 'ironBar') return say('Steel is made from the dark ore high in the mountains, smelted with coal from up there');
+    if (at.type === 'furnace' && s.id === 'ironBar') return say('Steel is made from magnetite (high in the great ranges, or deep in the caves above the volcanic layer), smelted with coal');
     // Steel: the mountains' dark ore, smelted with their coal.
     if (at.type === 'furnace' && s.id === 'mountainOre') {
       // (Coal from up high, or, if you've none, twice as much charcoal: a lot of wood burnt.)
       const coal = this.inventory.count('coal') > 0, char = this.inventory.count('charcoal') >= 2;
-      if (!coal && !char) return say('Mountain ore wants coal with it to make steel (black seams in the rock up high), or two charcoal');
+      if (!coal && !char) return say('Magnetite wants coal with it to make steel (black seams in the rock up high), or two charcoal');
       if (!this.structures.work(at, { id: 'mountainOre', count: 1 }, Inventory.stack('steelBar', 1), TIMES.steel)) return say('The furnace is full');
       take();
       if (coal) this.inventory.remove('coal', 1);
       else this.inventory.remove('charcoal', 2);
       this.cooldown = 0.3;
-      return say(at.lit ? 'Mountain ore and coal in the furnace: steel in under a minute' : 'Mountain ore and coal in the furnace: light it');
+      return say(at.lit ? 'Magnetite and coal in the furnace: steel in under a minute' : 'Magnetite and coal in the furnace: light it');
     }
     if (at.type === 'furnace' && s.id === 'goldOre') {
       if (!this.structures.work(at, { id: 'goldOre', count: 1 }, Inventory.stack('goldBar', 1), TIMES.smelt)) return say('The furnace is full');
@@ -2682,6 +2705,7 @@ export class Game {
       const at = origin.y + direction.y * tree.distance;
       const result = this.felling.chop(tree, origin, at, this.wind?.() ?? { x: 0, z: 0 }, power);
       this.onChop?.(tree.x, tree.z, result === 'fell'); // (leaves shaken down from it: see FallingLeaves.shake)
+      this.wildlife.noise?.(tree.x, tree.z, result === 'fell' ? 1.6 : 1); // (the axe's knock carries, far by night: see Wildlife.noise)
       // (A wild bees' nest up in it: stirred up by the blows, they come out after you.)
       {
         const held = this.inventory.slots[this.hotbar.index], smoked = held?.id === 'torch' || held?.id === 'coalTorch';
@@ -2712,6 +2736,7 @@ export class Game {
     this.#animate('chop', 0.62);
     this.cooldown = 0.7 / Math.sqrt(power);
     this.#later(0.36, () => {
+      this.wildlife.noise?.(origin.x, origin.z, 0.9); // (the ring of the pick on rock)
       const vein = this.items.pick(origin, direction, REACH + 0.3);
       const boulder = this.#boulderAlong(origin, direction, REACH + 0.3);
       const face = this.solidHit(origin, direction, REACH + 0.3);
@@ -2767,9 +2792,10 @@ export class Game {
           this.dirty = true;
         }
         const flint = Math.random() < (stone ? 0.3 : 0.14);
-        // (Iron ore in the rock, now and then: more often up in the mountains and their foothills.)
-        const mount = this.generator?.()?.getMountainness?.(where.x, where.z) ?? 0;
-        const ore = Math.random() < (stone ? 0.04 : 0.02) + 0.1 * Math.min(1, Math.max(0, (mount - 0.3) / 0.3));
+        // (Iron ore in the rock, now and then: only up in the mountains, or down in the caves; never in the lowlands.)
+        const gen = this.generator?.(), mount = gen?.getMountainness?.(where.x, where.z) ?? 0;
+        const under = gen ? where.y < gen.getHeight(where.x, where.z) - 3 : false;
+        const ore = (under || mount > 0.38) && Math.random() < (stone ? 0.04 : 0.02) + 0.1 * Math.min(1, Math.max(0, (mount - 0.3) / 0.3));
         if (ore) this.#give('iron', 1, at);
         const n = 1 + (Math.random() < 0.4 ? 1 : 0) + (stone ? Math.min(2, Math.floor(stone.size)) : 0);
         this.#give('rock', n, at);
@@ -3005,7 +3031,12 @@ export class Game {
       this.stats.add(a.boss ? 'beasts' : 'hunted');
       this.#achieve('hunt');
       if (['grizzly', 'blackBear', 'moose', 'bison'].includes(a.kind)) this.#achieve('biggame');
-      if (a.boss) this.#achieve('boss');
+      if (a.boss) {
+        this.#achieve('boss');
+        // (Remembered, for its gold statue: see goldStatue.)
+        this.beastsDown ??= [];
+        if (!this.beastsDown.some((b) => b.name === a.boss.name)) this.beastsDown.push({ kind: a.boss.kind, name: a.boss.name });
+      }
     }
     if (a.boss) {
       if (outcome === 'dead') this.hotbar?.flash(`${a.boss.name} is dead`);
@@ -3159,6 +3190,7 @@ export class Game {
    * scorched, dry grass maybe set alight. `power` 1 is one charge.
    */
   #blast(p, power = 1) {
+    this.wildlife.noise?.(p.x, p.z, 3 * power); // (heard for kilometres)
     const R = 6 * power, cam = this.camera.position;
     const d = Math.hypot(p.x - cam.x, p.y - cam.y, p.z - cam.z);
     this.sound?.thunder?.(Math.max(40, d * 3), Math.max(-1, Math.min(1, (p.x - cam.x) / Math.max(1, d))));
@@ -4230,7 +4262,7 @@ export class Game {
     // What you carry weighs you down.
     const load = this.inventory.slots.reduce((n, s) => n + weightOf(s), 0) + ['back', 'head', 'hands', 'feet'].reduce((n, k) => n + weightOf(this.inventory[k]), 0);
     const heavy = this.mode === 'survival' ? Math.max(0, (load - LOAD - (this.mount ? 40 : 0)) / LOAD) : 0; // (a horse's saddlebags carry 40 kg more; testing and creative: no weight)
-    this.controls.burden = Math.max(0.45, 1 - heavy * 0.5);
+    this.controls.burden = Math.max(0.45, 1 - heavy * 0.5) * (1 - 0.4 * (this.survival.hypo ?? 0)); // (and stumbling with the cold: see Survival's hypothermia)
     // (Climbing picks in your pack: you can scramble up rock far too steep to
     // walk, an ice-axe in each hand; it's hard going, and wears them.)
     const picks = this.inventory.slots.findIndex((st) => st?.id === 'climbingPicks');
@@ -4303,6 +4335,8 @@ export class Game {
       hotSpring: this.#inHotSpring(cam),
       scald: walking && this.survival.alive ? this.#scalding(cam, dt) : undefined,
       cave, inLava: !!ctx.lava,
+      // (The volcanic depths' heat: from some 80 m down, fiercest past 110 m; the more so in the volcanic caverns themselves.)
+      deepHeat: cave !== null && walking ? Math.min(1, Math.max(0, (-80 - (cam.y - this.controls.eyeHeight)) / 30) * (cave === 2 ? 1 : 0.6)) : 0,
       sun: 1 - Math.min(1, (ctx.rain ?? 0) * 1.4), wind: Math.min(1, Math.hypot(ctx.wind?.x ?? 0, ctx.wind?.z ?? 0) / 14) * (1 - sheltered),
     };
     // Blood and dirt: building up slowly as you live rough, and washed off in
@@ -4326,6 +4360,9 @@ export class Game {
       this.runFor = 0;
     }
     if (this.survival.energy < 12 && e.active && this.controls.moving) this.panting = Math.max(this.panting ?? 0, 2);
+    // (Running through the dark: heard, crashing through the brush. See Wildlife.noise.)
+    if (e.active && e.sprinting && e.moving && (e.night ?? 0) > 0.5 && (this.runNoise = (this.runNoise ?? 0) - dt) <= 0) (this.runNoise = 2), this.wildlife.noise?.(cam.x, cam.z, 0.35);
+    if (this.survival.deepHot > 50 && e.active) this.panting = Math.max(this.panting ?? 0, 1 + (this.survival.deepHot - 50) / 40); // (gasping in the heat)
     if ((this.panting ?? 0) > 0 && e.active && !this.controls.swimming) {
       this.panting -= dt;
       if ((this.pantWait = (this.pantWait ?? 0) - dt) <= 0) {
@@ -4498,7 +4535,7 @@ export class Game {
     // (Which way the wind blows, as you look.)
     const w = this.wind?.() ?? { x: 0, z: 0 }, yaw = this.controls.euler.y;
     const along = -w.x * Math.sin(yaw) - w.z * Math.cos(yaw), across = w.x * Math.cos(yaw) - w.z * Math.sin(yaw);
-    this.hud.update(this.survival, this.inventory, { active: walking, load, heavy, wind: Math.atan2(across, along), sheltered: sheltered > 0.5, heatstroke: this.survival.hot > 90 && this.survival.thirst < 40, blizzard: (ctx.blizzard ?? 0) > 0.3 && walking, hotSpring: e.hotSpring, grime: this.survival.alive ? (this.grime ?? 0) : 0, coldWater: this.controls.swimming && !e.hotSpring ? e.waterCold : 0, drying: fire > 0.2 });
+    this.hud.update(this.survival, this.inventory, { active: walking, load, heavy, wind: Math.atan2(across, along), sheltered: sheltered > 0.5, heatstroke: this.survival.hot > 90 && this.survival.thirst < 40, overheating: this.survival.deepHot, blizzard: (ctx.blizzard ?? 0) > 0.3 && walking, hotSpring: e.hotSpring, grime: this.survival.alive ? (this.grime ?? 0) : 0, coldWater: this.controls.swimming && !e.hotSpring ? e.waterCold : 0, drying: fire > 0.2 });
 
     // Held in your hand.
     this.#drawHeld(dt, held, walking);
@@ -5108,6 +5145,16 @@ export class Game {
    * The light the hunters (wolves, bears, a cougar) won't come into: lit
    * campfires and furnaces, lit torches, a torch in your hand. [{ x, z, r }]
    */
+  /** A campfire with meat or fish cooking on it, near you: its smell carries (see Wildlife). { x, z } or null. */
+  cooking() {
+    const cam = this.camera.position;
+    for (const s of this.structures.list) {
+      if (s.type !== 'campfire' || !s.lit || !s.jobs?.length || Math.hypot(s.x - cam.x, s.z - cam.z) > 80) continue;
+      if (s.jobs.some((j) => !j.done && MEATS.includes(j.stack?.id))) return { x: s.x, z: s.z };
+    }
+    return null;
+  }
+
   fearLights() {
     const out = [];
     for (const s of this.structures.list) if (s.lit) out.push({ x: s.x, z: s.z, r: s.type === 'furnace' ? 7 : 10 });

@@ -49,6 +49,8 @@ export class Survival {
     this.bleeding = 0; // seconds of bleeding left (if not bandaged)
     this.venom = 0; // seconds of a snake's venom left in you
     this.hot = 0; // how long you've been out in the desert sun (for heatstroke)
+    this.hypo = 0; // hypothermia, 0..1 (see update)
+    this.deepHot = 0; // how long you've been down in the volcanic depths' heat (see update)
     this.alive = true;
     this.cause = '';
     this.hurtFlash = 0; // (for the red flash when you're hurt)
@@ -197,6 +199,14 @@ export class Survival {
       this.thirst = Math.max(0, this.thirst - dt * 0.15);
       if (this.hurt(dt * 0.35, 'heatstroke')) return;
     }
+    // Deep down in the volcanic layer the rock itself is hot, the air thick
+    // and burning: a minute and a half or so and the heat starts to take
+    // you (sooner the deeper), then faster; wet through, you last longer.
+    // Back up out of it, you cool off again.
+    const dh = e.deepHeat ?? 0;
+    this.deepHot = Math.max(0, Math.min(300, this.deepHot + dt * (dh > 0.02 ? dh * (1 - 0.35 * this.wet) : -2.5)));
+    if (dh > 0.02) this.thirst = Math.max(0, this.thirst - dt * 0.1 * dh);
+    if (this.deepHot > 90 && this.hurt(dt * 0.22 * (1 + (this.deepHot - 90) / 50), 'the heat of the deep rock')) return;
     // Wet from swimming and the rain; drying off slowly (fast by a fire).
     // (Drying faster in the sun and the heat.)
     // (Wading: soaked to the knees, no more; snow settling on you melts
@@ -207,6 +217,10 @@ export class Survival {
     // Wet and cold through: shivering (it tires you).
     this.shivering = this.wet > 0.3 && this.cold > 0.08 && !(e.fire > 0) ? Math.min(1, (this.shivering ?? 0) + dt * 0.2) : Math.max(0, (this.shivering ?? 0) - dt * 0.3);
     if (this.shivering > 0.5) this.energy = Math.max(0, this.energy - dt * 0.05 * this.shivering);
+    // Hypothermia: cold through, your warmth run low with no fire to get to:
+    // shaking, stumbling, the world going blurred (see Game and main). It
+    // lifts only as you warm up again.
+    this.hypo = this.warmth < 35 && this.cold > 0.03 && !(e.fire > 0) && !e.hotSpring ? Math.min(1, Math.max(this.hypo ?? 0, (35 - this.warmth) / 35)) : Math.max(0, (this.hypo ?? 0) - dt * (e.fire > 0 || e.hotSpring ? 0.05 : 0.01));
     // (A swim cools you off, out in the desert sun.)
     if (e.swimming) this.hot = Math.max(0, this.hot - dt * 8);
     // Warmth.

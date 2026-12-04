@@ -940,6 +940,65 @@ export class Wildlife {
   }
 
   /** The dead lying near (x, z), for butchering and the like. */
+  // Being followed. Now and then, in cougar country (the woods and the hills),
+  // a cougar picks up your trail by day and follows you: some 50 m back, out
+  // of sight, slipping away whenever you look its way, its fresh tracks over
+  // your own; a glimpse of it now and then at the edge of sight. After a few
+  // minutes of it, it stops following and starts its stalk, coming for you
+  // when you crouch to gather or turn your back (see #ambush).
+  #shadowing(ctx, cx, cz, day, spot) {
+    const g = ctx.generator, p = ctx.player;
+    this.shadowCool = (this.shadowCool ?? rnd(400, 900)) - 0.5 * (0.45 + 0.55 * pressure.level) * (this.worldOpts?.predators ?? 1);
+    if (this.shadowCool <= 0 && !ctx.sheltered && day > 0.15 && p?.mode === 'walk' && !this.animals.some((a) => a.shadow)) {
+      this.shadowCool = rnd(900, 2000);
+      const s = spot(150, 220, (x, z) => {
+        const w = wildWeights(g, x, z, {});
+        return w.desert + w.savanna + w.jungle < 0.4 && (g.getForestDensity(x, z) > 0.3 || g.getMountainness(x, z) > 0.3 || w.pine + w.smoky + w.redwood + w.blackHills > 0.4);
+      }, 10);
+      const herd = s && this.#spawnHerd('cougar', s, 1);
+      if (herd) for (const a of herd.members) a.shadow = { until: this.time + rnd(150, 360), side: Math.random() < 0.5 ? -1 : 1 };
+    }
+    const f = ctx.forward, fl = Math.hypot(f.x, f.z) || 1;
+    for (const a of this.animals) {
+      if (!a.shadow) continue;
+      if (!a.alive || !a.herd || !p || p.mode !== 'walk' || ctx.sheltered) {
+        a.shadow = null;
+        continue;
+      }
+      const d = Math.hypot(a.x - cx, a.z - cz);
+      if (d > 400) {
+        a.gone = true;
+        a.shadow = null;
+        continue;
+      }
+      // (Looked at: within the middle of your view, near enough to make out.)
+      const looked = d < 90 && ((a.x - cx) * f.x + (a.z - cz) * f.z) / (fl * d) > Math.cos(0.45);
+      // (Some 50 m back, off to one side behind you; when you look, away to the side and out of sight.)
+      const back = Math.atan2(-f.x, -f.z) + a.shadow.side * (looked ? 1.4 : 0.5), keep = looked ? 75 : 52;
+      a.herd.goal = { x: cx + Math.sin(back) * keep, z: cz + Math.cos(back) * keep };
+      a.herd.goalWait = 10;
+      if (looked) a.shadow.seen = (a.shadow.seen ?? 0) + 1;
+      else {
+        // (Out of sight, it keeps up with you: loping after you through the cover, as fast as you go.)
+        const gx = a.herd.goal.x - a.x, gz = a.herd.goal.z - a.z, gd = Math.hypot(gx, gz);
+        if (gd > 8) {
+          const step = Math.min(gd - 6, 3.4);
+          a.x += (gx / gd) * step;
+          a.z += (gz / gd) * step;
+          const y = ctx.ground?.(a.x, a.z);
+          if (Number.isFinite(y)) a.y = y;
+          a.heading = Math.atan2(gx, gz);
+          if (a.state === 'rest' || a.state === 'graze' || a.state === 'look') (a.state = 'walk'), (a.timer = 3);
+        }
+      }
+      // (Done following: now it hunts, the moment you're down gathering, or turned away from it.)
+      if (this.time > a.shadow.until && d < 80 && (p.crouch || !looked)) {
+        a.shadow = null;
+        a.notice = 1.6;
+      }
+    }
+  }
+
   /** How near (m) the nearest thing coming for you is: stalking you, hunting you, charging. Infinity if none. */
   menace(x, z) {
     let best = Infinity;
@@ -948,6 +1007,41 @@ export class Wildlife {
       best = Math.min(best, Math.hypot(a.x - x, a.z - z));
     }
     return best;
+  }
+
+  /**
+   * How still the woods have gone round (x, z), 0..1: the birds and the
+   * insects fall silent when a hunter's about, near and on the move (one
+   * stalking you, or following you, or a pack out on the night's hunt).
+   */
+  hushAt(x, z) {
+    let hush = 0;
+    for (const a of this.animals) {
+      if (!a.alive || a.tame || !SPECIES[a.kind]?.predator) continue;
+      if (!(a.stalking || a.hunting || a.shadow || a.herd?.night || a.state === 'charge')) continue;
+      const d = Math.hypot(a.x - x, a.z - z);
+      hush = Math.max(hush, Math.min(1, Math.max(0, (140 - d) / 70)));
+    }
+    return hush;
+  }
+
+  /**
+   * A noise you made at (x, z), `loud` (1: an axe at a tree, a pickaxe on
+   * rock; 3: black powder going off). By night it carries: the hunters
+   * within earshot come to see what it was, and now and then it brings one
+   * that wasn't about at all (see update).
+   */
+  noise(x, z, loud = 1) {
+    const night = (this.ctx?.night ?? 0) > 0.5;
+    const reach = loud * (night ? 160 : 50);
+    for (const a of this.animals) {
+      if (!a.alive || a.tame || a.hunting || !SPECIES[a.kind]?.predator || !a.herd) continue;
+      if (Math.hypot(a.x - x, a.z - z) > reach) continue;
+      const k = rnd(0, TAU);
+      a.herd.goal = { x: x + Math.sin(k) * 14, z: z + Math.cos(k) * 14 }; // (to where it came from, near enough to see)
+      a.herd.goalWait = 45;
+    }
+    if (night) this.heard = Math.min(6, (this.heard ?? 0) + loud);
   }
 
   /** How big a kind is to bring down and haul: 'small', 'medium', 'large', 'huge'. */
@@ -1564,6 +1658,8 @@ export class Wildlife {
   // a while, and it thinks better of it and slinks off.
   #ambush(a, sp, t, dt, ctx) {
     const p = ctx.player, pr = sp.predator;
+    // (One following you, out of sight: not hunting you yet. See #shadowing.)
+    if (a.shadow) return void ((a.notice = 0), (a.stalking = false), (a.hunting = false));
     if (a.chase && t.d > 15 && !a.hunting) return void (a.notice = 0), (a.stalking = false);
     const able = p && p.mode === 'walk' && p.alive && !ctx.tame && !a.lame && !a.down;
     a.cool = Math.max(0, (a.cool ?? 0) - dt);
@@ -2215,6 +2311,38 @@ export class Wildlife {
         }
       }
     }
+    // Light and smell carry. A fire burning out in the open at night (a
+    // campfire, a torch) is seen from far off, and the smell of meat cooking
+    // carries further still on the wind; and the noise of work (an axe, a
+    // pickaxe) after dark. They bring the curious and the hungry: a pack
+    // comes to the edge of the firelight and circles there, eyes shining
+    // (a fire still holds them off); meat on the fire brings a bear.
+    if (day < 0.25 && !ctx.sheltered) {
+      const lights = (ctx.fires ?? []).filter((f) => Math.hypot(f.x - cx, f.z - cz) < 60);
+      const cooking = ctx.cooking?.() ?? null;
+      this.heard = Math.max(0, (this.heard ?? 0) - 0.5 / 60);
+      const draw = (lights.length ? 0.5 : 0) + (cooking ? 0.6 : 0) + 0.25 * (this.heard ?? 0);
+      this.drawCool = (this.drawCool ?? rnd(60, 120)) - 0.5 * draw * (0.45 + 0.55 * pressure.level) * (this.worldOpts?.predators ?? 1);
+      if (draw > 0 && this.drawCool <= 0) {
+        this.drawCool = rnd(140, 260);
+        const to = cooking ?? lights[0] ?? { x: cx, z: cz };
+        const bear = cooking && !this.animals.some((a) => (a.kind === 'blackBear' || a.kind === 'grizzly') && a.alive && Math.hypot(a.x - cx, a.z - cz) < 250) && Math.random() < 0.55;
+        const s = spot(150, 240, (x, z) => g.getMountainness(x, z) < 0.7 && wildWeights(g, x, z, {}).desert < 0.5, 10);
+        if (s) {
+          const w = wildWeights(g, s.x, s.z, {});
+          const kind = bear ? (w.pine + w.smoky > 0.3 && Math.random() < 0.5 ? 'blackBear' : 'grizzly') : w.savanna > 0.45 ? 'hyena' : w.jungle + w.mangrove > 0.4 ? null : g.getForestDensity(s.x, s.z) > 0.25 || w.pine + w.smoky > 0.3 ? 'wolf' : 'coyote';
+          const herd = kind && this.#spawnHerd(kind, s, kind === 'grizzly' || kind === 'blackBear' ? 1 : 2 + Math.floor(rnd(0, 2 + pressure.level)));
+          if (herd) {
+            herd.night = true;
+            herd.callWait = rnd(6, 20);
+            const k = rnd(0, TAU);
+            herd.goal = { x: to.x + Math.sin(k) * 16, z: to.z + Math.cos(k) * 16 }; // (to the light's edge)
+            herd.goalWait = 90;
+          }
+        }
+      }
+    }
+    this.#shadowing(ctx, cx, cz, day, spot);
     // A raid: once a night, from the fourth night or so of a life, and more
     // likely the longer it's gone on (see settings' pressure), a party of
     // the night's hunters comes for your stores: wolves in the woods and the
