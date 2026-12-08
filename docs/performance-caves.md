@@ -146,3 +146,23 @@ Headless test (graphics off, 4 cores): loading screen 61 s -> 48 s, whole view f
 - Every stone piece over 1.3 m is laid in bricks (RuinLayer bricks); plain boxes are written straight into one buffer per mesh (box), with faces that can't be seen left out of wall bricks (mask).
 - From off (lod >= 1) each stretch of wall is one block, no leaves: the Royal Keep's chunk is 79k triangles / 0.07 s there; close up 618k / 0.6 s (it was 1M / 2.1 s).
 - Ground under a ruin read from a remembered 2 m grid of heights.
+
+## World loading (v322)
+
+Headless test (graphics off, 4 cores), old -> new:
+
+| Seed | Loading screen done | Whole view filled |
+|---|---|---|
+| abc123 | 47 s -> 25 s | 55 s -> 29 s |
+| zq77 | 45 s -> 23 s | 52 s -> 30 s |
+
+What changed (the land does change a little):
+- The country's weights (getBiomeWeights) are worked out on a 16 m grid, remembered, and blended between its points, instead of afresh at every point of the land. A height sample in land already visited went from about 0.26 ms to 0.007 ms; the near chunks' ground builds in about half the time, the rocks 40% faster.
+- The great rivers are laid out one region out from you, not two, and are at most about 8 km long (were 16 km).
+- Creeks stay within three regions of their spring (about 2.2 km long at most, were 3 km), mountain streams within one (about 700 m before they carry on as a river); so the rivers worked out before you can play cover about 49 regions, not 121.
+- A creek's course reads the fall of the land from three height samples a step, not five.
+- The country's blobs (pine woods, wetlands, jungles...) try four spots per cell, not six, and look at five points round each, not eight.
+
+Tried and dropped: bigger caches (no change: they weren't being thrown away), a coarser real-land grid for the great rivers (no change: the cost is the first look at each area, not the number of samples).
+
+While playing (flying at 40 m/s, the main thread, headless): about 7 ms a frame, the most in the chunk manager (1.5 ms) and the animals (about 2 ms); the land kept up the whole way.

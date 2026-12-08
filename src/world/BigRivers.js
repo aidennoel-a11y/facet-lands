@@ -17,8 +17,8 @@ export const REGION = 8500; // at most one river rises in each region this size
 const SOURCE = 0.25; // it rises within this fraction of the region's size from its middle
 const CHANCE = 1; // how many regions try for one (most find a way to the water)
 const STEP = 48; // metres between a river's points
-const MAX_STEPS = 330; // at most ~16 km long, so a river (and its valley) never reaches past the regions two out from its own (see #shape)
-const REACH = 2; // regions out from a point whose rivers can reach it (see #ensure)
+const MAX_STEPS = 165; // at most ~8 km long, so a river (and its valley) never reaches past the regions next to its own (see #shape)
+const REACH = 1; // regions out from a point whose rivers can reach it (see #ensure): kept to the next ones, for quick loading
 const MIN_LENGTH = 1500;
 const CELL = 256; // spatial index cell (m)
 const VALLEY = 650; // how far out past its flood plain a river's valley reaches (m)
@@ -501,7 +501,7 @@ export class BigRivers {
       if (d >= out) break;
     }
     // (Short enough that it, its valley and its mouth never reach past the
-    // regions two out from its own: see REACH.)
+    // regions next to its own: see REACH.)
     if (path.length * STEP < MIN_LENGTH || from + path.length - 1 > MAX_STEPS + 6) return null;
     return { path, into: null, lake };
   }

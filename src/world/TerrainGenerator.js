@@ -342,6 +342,9 @@ function trunkBox(P) {
   return b;
 }
 
+// The spacing (m) of the grid the country's weights are worked out on (see getBiomeWeights).
+const BIOME_GRID = 16;
+
 export class TerrainGenerator {
   constructor(seed, config = { seaLevel: 2, chunkSize: 128 }) {
     this.seedText = String(seed); // as given, so a worker can rebuild the same world
@@ -510,20 +513,43 @@ export class TerrainGenerator {
    * Pass `out` to reuse an object.
    */
   getBiomeWeights(x, z, out = {}, range) {
-    if (range === undefined) range = this.#rangeField(x, z).value;
     // Asked for several times per point (height, colour, grass...): the
     // last answer is remembered.
     const m = this._lastWeights;
-    if (m.x === x && m.z === z && m.range === range) {
+    if (m.x === x && m.z === z) {
       for (const id of BIOME_IDS) out[id] = m[id];
       return out;
     }
-    this.#biomeWeights(x, z, out, range);
+    // (Worked out on a 16 m grid, remembered, and blended between its four
+    // points round (x, z): the country changes over hundreds of metres, and
+    // working it all out afresh at every point of the land was the most of
+    // the time it took to make it.)
+    const G = BIOME_GRID, gx = Math.floor(x / G), gz = Math.floor(z / G), fx = x / G - gx, fz = z / G - gz;
+    const a = this.#biomeNode(gx, gz), b = this.#biomeNode(gx + 1, gz), c = this.#biomeNode(gx, gz + 1), d = this.#biomeNode(gx + 1, gz + 1);
+    const w00 = (1 - fx) * (1 - fz), w10 = fx * (1 - fz), w01 = (1 - fx) * fz, w11 = fx * fz;
+    for (let k = 0; k < BIOME_IDS.length; k++) {
+      const v = a[k] * w00 + b[k] * w10 + c[k] * w01 + d[k] * w11;
+      out[BIOME_IDS[k]] = v;
+      m[BIOME_IDS[k]] = v;
+    }
     m.x = x;
     m.z = z;
     m.range = range;
-    for (const id of BIOME_IDS) m[id] = out[id];
     return out;
+  }
+
+  /** The country's weights at point (i, j) of the 16 m grid (see getBiomeWeights), remembered. */
+  #biomeNode(i, j) {
+    const cache = (this._biomeGrid ??= new Map()), k = cellKey(i, j);
+    let v = cache.get(k);
+    if (v) return v;
+    const x = i * BIOME_GRID, z = j * BIOME_GRID, o = {};
+    this.#biomeWeights(x, z, o, this.#rangeField(x, z, (this._nodeRange ??= { x: NaN, z: NaN })).value);
+    v = new Float32Array(BIOME_IDS.length);
+    for (let n = 0; n < BIOME_IDS.length; n++) v[n] = o[BIOME_IDS[n]] ?? 0;
+    if (cache.size > 90000) cache.clear();
+    cache.set(k, v);
+    return v;
   }
 
   #biomeWeights(x, z, out, range) {
@@ -1106,14 +1132,15 @@ export class TerrainGenerator {
     if (b !== undefined) return b;
     b = null;
     // (A few spots tried in the cell for its middle.)
-    for (let t = 0; t < 6 && !b && hash2(i, j, s) < chance; t++) {
+    for (let t = 0; t < 4 && !b && hash2(i, j, s) < chance; t++) {
       const bx = (i + 0.2 + 0.6 * hash2(i + t * 71, j, s + 1)) * C, bz = (j + 0.2 + 0.6 * hash2(i, j + t * 71, s + 2)) * C;
       const r = rmin + (rmax - rmin) * hash2(i, j, s + 3);
       let ok = suit(bx, bz) > 0.5 && (!centre || centre(bx, bz, r));
       // (And most of the way round, half way out.)
-      for (let q = 0, misses = 0; q < 8 && ok; q++) {
-        const a = (q / 8) * Math.PI * 2;
-        if (suit(bx + Math.cos(a) * r * 0.5, bz + Math.sin(a) * r * 0.5) < 0.2) ok = ++misses <= 4;
+      // (Five looks round it, not eight: these are the most of the work of laying out the country.)
+      for (let q = 0, misses = 0; q < 5 && ok; q++) {
+        const a = (q / 5) * Math.PI * 2 + 0.3;
+        if (suit(bx + Math.cos(a) * r * 0.5, bz + Math.sin(a) * r * 0.5) < 0.2) ok = ++misses <= 2;
       }
       if (ok) b = { x: bx, z: bz, r, s: hash2(i, j, s + 4) * 100 };
     }

@@ -14,12 +14,12 @@ function smin(a, b, k) {
 }
 
 const REGION = 768; // at most one river and one mountain stream rise per region this size
-const RIVER_REACH = 4; // a river stays within this many regions of where it rises
-const STREAM_REACH = 2; // likewise a stream
+const RIVER_REACH = 3; // a river stays within this many regions of where it rises
+const STREAM_REACH = 1; // likewise a stream
 const CELL = 32; // spatial index cell (m)
 const STEP = 8; // path spacing (m)
-const RIVER_STEPS = 400; // a river is at most ~3 km long
-const STREAM_STEPS = 170; // a stream at most ~1.4 km
+const RIVER_STEPS = 280; // a river is at most ~2.2 km long (within RIVER_REACH: so fewer regions laid out before you can play)
+const STREAM_STEPS = 90; // a mountain stream at most ~700 m (within STREAM_REACH), before it carries on as a river
 const BEND = (20 * Math.PI) / 180; // the most a course turns at any one point (STEP apart): bends some 35 m round, or wider
 const HARD_BEND = (45 * Math.PI) / 180; // ...and where a rise of the land blocks its way: some 10 m round
 const INFLUENCE = 150; // how far past its channel a river still shapes the land (m): its valley (see valleyWidth)
@@ -481,9 +481,10 @@ export class Rivers {
     };
     const steps = stream ? STREAM_STEPS + RIVER_STEPS : RIVER_STEPS;
     for (let i = 0; i < steps; i++) {
+      // (The fall of the land here from three looks at it, not five: the most of the work in laying out a river.)
       const b = g.getBaseHeight(px, pz);
-      const gx = (g.getBaseHeight(px + 4, pz) - g.getBaseHeight(px - 4, pz)) / 8;
-      const gz = (g.getBaseHeight(px, pz + 4) - g.getBaseHeight(px, pz - 4)) / 8;
+      const gx = (g.getBaseHeight(px + 5, pz) - b) / 5;
+      const gz = (g.getBaseHeight(px, pz + 5) - b) / 5;
       const slope = Math.hypot(gx, gz);
       if (stream && fell && i > 8 && slope < 0.15 && g.getMountainness(px, pz) < 0.15) {
         stream = false;
