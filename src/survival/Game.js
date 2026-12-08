@@ -4366,6 +4366,12 @@ export class Game {
     }
     // (Running through the dark: heard, crashing through the brush. See Wildlife.noise.)
     if (e.active && e.sprinting && e.moving && (e.night ?? 0) > 0.5 && (this.runNoise = (this.runNoise ?? 0) - dt) <= 0) (this.runNoise = 2), this.wildlife.noise?.(cam.x, cam.z, 0.35);
+    // Panting after a long run: a while of hard breathing once you stop (longer, the longer you ran). Only heard: no bar for it.
+    if (e.active && this.controls.sprinting && this.controls.moving) this.runFor = (this.runFor ?? 0) + dt;
+    else if ((this.runFor ?? 0) > 0) {
+      if (this.runFor > 7) this.panting = Math.max(this.panting ?? 0, Math.min(10, 2 + this.runFor * 0.3));
+      this.runFor = 0;
+    }
     if (this.survival.deepHot > 50 && e.active) this.panting = Math.max(this.panting ?? 0, 1 + (this.survival.deepHot - 50) / 40); // (gasping in the heat)
     if ((this.panting ?? 0) > 0 && e.active && !this.controls.swimming) {
       this.panting -= dt;
