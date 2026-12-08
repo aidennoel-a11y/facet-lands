@@ -166,3 +166,13 @@ What changed (the land does change a little):
 Tried and dropped: bigger caches (no change: they weren't being thrown away), a coarser real-land grid for the great rivers (no change: the cost is the first look at each area, not the number of samples).
 
 While playing (flying at 40 m/s, the main thread, headless): about 7 ms a frame, the most in the chunk manager (1.5 ms) and the animals (about 2 ms); the land kept up the whole way.
+
+## Longer rivers again (v323)
+
+- Great rivers up to about 11.5 km long again (were cut to 8 km): regions of 12 km, looked at one out from you (BigRivers REGION, MAX_STEPS).
+- The oak woods' and hanging gardens' checks do their quick tests first and their look a kilometre round last (same result, half the work for the oak woods).
+- Blobs: five spots per cell and six looks round each, half allowed to miss (as originally): the rarer kinds (birch and aspen parkland, pine, bamboo) back to near what they were.
+
+Headless test, graphics off, 4 cores (loading screen / whole view): abc123 30 s / 40 s, zq77 29 s / 38 s (before the two rounds 47/55 and 45/52; with 8 km rivers 25/29 and 23/30).
+
+Biomes over 48 km x 48 km round the middle of abc123 (every 300 m): forest 19%, ocean 13%, savanna 11%, monsoon forest 7%, plains 7%, foothills 4%, smoky mountains 4%, lake 4%, mountains 3%, jungle 3%; everything jungly together (jungle, its monsoon-forest ring, jungle mountains and foothills, bamboo, hanging gardens, mangroves) about 12%.

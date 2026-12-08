@@ -525,8 +525,9 @@ export class TerrainGenerator {
     // working it all out afresh at every point of the land was the most of
     // the time it took to make it.)
     const G = BIOME_GRID, gx = Math.floor(x / G), gz = Math.floor(z / G), fx = x / G - gx, fz = z / G - gz;
-    const a = this.#biomeNode(gx, gz), b = this.#biomeNode(gx + 1, gz), c = this.#biomeNode(gx, gz + 1), d = this.#biomeNode(gx + 1, gz + 1);
     const w00 = (1 - fx) * (1 - fz), w10 = fx * (1 - fz), w01 = (1 - fx) * fz, w11 = fx * fz;
+    // (A point on the grid itself, or on a line of it, as the great rivers' 64 m samples are: only the points it needs.)
+    const a = this.#biomeNode(gx, gz), b = w10 > 0 ? this.#biomeNode(gx + 1, gz) : a, c = w01 > 0 ? this.#biomeNode(gx, gz + 1) : a, d = w11 > 0 ? this.#biomeNode(gx + 1, gz + 1) : a;
     for (let k = 0; k < BIOME_IDS.length; k++) {
       const v = a[k] * w00 + b[k] * w10 + c[k] * w01 + d[k] * w11;
       out[BIOME_IDS[k]] = v;
@@ -1132,15 +1133,15 @@ export class TerrainGenerator {
     if (b !== undefined) return b;
     b = null;
     // (A few spots tried in the cell for its middle.)
-    for (let t = 0; t < 4 && !b && hash2(i, j, s) < chance; t++) {
+    for (let t = 0; t < 5 && !b && hash2(i, j, s) < chance; t++) {
       const bx = (i + 0.2 + 0.6 * hash2(i + t * 71, j, s + 1)) * C, bz = (j + 0.2 + 0.6 * hash2(i, j + t * 71, s + 2)) * C;
       const r = rmin + (rmax - rmin) * hash2(i, j, s + 3);
       let ok = suit(bx, bz) > 0.5 && (!centre || centre(bx, bz, r));
       // (And most of the way round, half way out.)
-      // (Five looks round it, not eight: these are the most of the work of laying out the country.)
-      for (let q = 0, misses = 0; q < 5 && ok; q++) {
-        const a = (q / 5) * Math.PI * 2 + 0.3;
-        if (suit(bx + Math.cos(a) * r * 0.5, bz + Math.sin(a) * r * 0.5) < 0.2) ok = ++misses <= 2;
+      // (Six looks round it, not eight, half of them allowed to miss as before: these are the most of the work of laying out the country.)
+      for (let q = 0, misses = 0; q < 6 && ok; q++) {
+        const a = (q / 6) * Math.PI * 2 + 0.3;
+        if (suit(bx + Math.cos(a) * r * 0.5, bz + Math.sin(a) * r * 0.5) < 0.2) ok = ++misses <= 3;
       }
       if (ok) b = { x: bx, z: bz, r, s: hash2(i, j, s + 4) * 100 };
     }
@@ -1452,14 +1453,14 @@ export class TerrainGenerator {
   #oakLand(x, z) {
     return this.#blobs('oakwood', x, z, 2600, 0.84, 360, 680, 0x0a4c, (px, pz) => {
       // (Its suitedness for jungle is 0 up: anything over a trace of it is too near a jungle.)
-      if (this.getMountainness(px, pz) > 0.3 || this.#jungleSuit(px, pz) > 0.02) return 0;
+      // (The quick looks first, the costly look a kilometre round last: the same answer, much sooner.)
+      if (this.getMountainness(px, pz) > 0.3 || this.#continentBase(px, pz) - this._contLift < -0.4 || this.getAridity(px, pz) >= 0.4 || this.#jungleSuit(px, pz) > 0.02) return 0;
       // (And no jungle, nor a jungle range, anywhere within a kilometre of it.)
       for (let k = 0; k < 8; k++) {
         const a = (k / 8) * Math.PI * 2, qx = px + Math.cos(a) * 1000, qz = pz + Math.sin(a) * 1000;
         if (this.#jungleAt128(qx, qz) > 0.05 || this.#jungleMtnBlob(qx, qz) > 0.05) return 0;
       }
-      if (this.#continentBase(px, pz) - this._contLift < -0.4) return 0;
-      return this.getAridity(px, pz) < 0.4 ? 1 : 0;
+      return 1;
     });
   }
 
@@ -1574,7 +1575,7 @@ export class TerrainGenerator {
       const jungle = (qx, qz) => this.#jungleAt128(qx, qz) > 0.5 || this.#jungleMtnBlob(qx, qz) > 0.3;
       if (jungle(px, pz)) return 0;
       let touching = 0;
-      for (let k = 0; k < 8; k++) {
+      for (let k = 0; k < 8 && touching < 2 && touching + 8 - k >= 2; k++) {
         const a = (k / 8) * Math.PI * 2;
         if (jungle(px + Math.cos(a) * 750, pz + Math.sin(a) * 750)) touching++;
       }
