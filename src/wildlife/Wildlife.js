@@ -4019,13 +4019,14 @@ export class Wildlife {
       // the true lie of the land, so a cliff the drawn ground smooths over
       // far off still counts as one.)
       let clear = 0, wet = 0, y0 = ctx.ground(o.x, o.z), last = 0, climb = 0, pass = Infinity;
-      for (const d of [4, 9, 15, 23, 32, 44, 60]) {
+      // (Twice as far as it once did: a fleeing animal picks its way well ahead, round water and drops.)
+      for (const d of [8, 18, 30, 46, 64, 88, 120]) {
         const x = o.x + Math.sin(h) * d, z = o.z + Math.cos(h) * d;
         const kind = this.#footing(a, sp, x, z, ctx);
         if (!kind) break;
         const y = ctx.ground(x, z);
         if (Math.abs(y - y0) > sp.grade * (d - last) * 1.1) break;
-        if (d <= 23 && this.#trueSlope(x, z, ctx) > sp.grade * 1.1) break;
+        if (d <= 46 && this.#trueSlope(x, z, ctx) > sp.grade * 1.1) break;
         climb += Math.abs(y - y0) / (d - last);
         pass = Math.min(pass, Math.hypot(x - from.x, z - from.z));
         y0 = y;
@@ -4134,7 +4135,7 @@ export class Wildlife {
     const stance = (!onFoot ? 1 : p.crouch ? (p.moving ? 0.45 : 0.3) * (1 - 0.05 * (p.sneak ?? 0)) : p.sprint ? 1.5 : p.moving ? 1 : 0.6) * (onFoot && p.quiet && p.moving ? 0.85 : 1); // (soft boots: your steps quieter)
     // (In tall grass you're half hidden: crouched in it, nearly.)
     const cover = onFoot ? (p.cover ?? 0) * (p.crouch ? 1 : 0.6) : 0;
-    const reach = 2 * sp.flee * stance * (1 - 0.55 * cover) * (onFoot && p.camo && p.crouch ? 0.6 : 1) * (t.above > 25 ? 0.5 : 1) * (onFoot ? this.#scent(a, ctx) : 1) * this.#wary(a);
+    const reach = sp.flee * stance * (1 - 0.55 * cover) * (onFoot && p.camo && p.crouch ? 0.6 : 1) * (t.above > 25 ? 0.5 : 1) * (onFoot ? this.#scent(a, ctx) : 1) * this.#wary(a);
     if (a.boss) this.#bossMind(a, sp, t, ctx);
     if (sp.predator?.ambush) this.#ambush(a, sp, t, dt, ctx);
     else if (sp.predator && !a.young) this.#stalk(a, sp, t, dt, ctx);
@@ -4381,7 +4382,7 @@ export class Wildlife {
       // You coming near catch its eye: it stops, head up, and watches you
       // a while (a rabbit sits up), then goes back to what it was doing.
       a.alertCool = Math.max(0, a.alertCool - dt);
-      if (t.d < 2 * sp.flee * (ctx.tame ? 1.3 : 1.8) * this.#wary(a) * (1 - 0.55 * (onFoot ? (p.cover ?? 0) : 0)) && a.alertCool <= 0 && a.state !== 'alert' && a.state !== 'rest') {
+      if (t.d < sp.flee * (ctx.tame ? 1.3 : 1.8) * this.#wary(a) * (1 - 0.55 * (onFoot ? (p.cover ?? 0) : 0)) && a.alertCool <= 0 && a.state !== 'alert' && a.state !== 'rest') {
         a.state = 'alert';
         a.timer = rnd(2.5, 6);
         a.alertCool = rnd(15, 35);
