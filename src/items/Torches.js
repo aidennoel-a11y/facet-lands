@@ -88,10 +88,14 @@ export class Torches {
     // them (see #setTier). Each light switched on costs every lit pixel on
     // the screen its sum, used or not, so in the plain day, with no fire
     // about, none are.
+    // (Never none: a few are always on, dark by day, so the first fire you
+    // light doesn't make every surface in view be made ready again for its
+    // light, a long stall. Only the jump to all of them does, and that's
+    // made ready ahead: see prewarm.)
     this.tier = maxLights;
-    this.tiers = [0, Math.min(4, maxLights), maxLights];
+    this.tiers = [Math.min(4, maxLights), maxLights];
     this.fewerSince = 0;
-    this.#setTier(0);
+    this.#setTier(this.tiers[0]);
   }
 
   #setTier(n) {

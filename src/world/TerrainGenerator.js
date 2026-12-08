@@ -2171,10 +2171,19 @@ export class TerrainGenerator {
         if (gl) return g + gl.ice * (1 - 0.9 * this.#crevasse(x, z, gl));
         return g;
       }
+      const sea = this.rivers.seaLevel;
+      // (The waterline ragged, never one smooth curve: right at the edge the
+      // ground's bumped up and let down a little, so the water reaches in
+      // among little coves and spits and around low points, with a pool or
+      // two left just behind the shore.)
+      if (g > sea - 1.2 && g < sea + 1.2) {
+        const t = 1 - Math.abs(g - sea) / 1.2, band = t * t * (3 - 2 * t);
+        const n = this.roughNoise.noise2D(x * 0.085 + 13, z * 0.085 - 71) + 0.55 * this.roughNoise.noise2D(x * 0.21 - 40, z * 0.21 + 8);
+        g += n * 0.34 * band;
+      }
       // (Sandbars: long, low ridges of sand out across the shallows off some
       // coasts, their tops a little under the sea: wade them at high water,
       // walk them dry at low tide.)
-      const sea = this.rivers.seaLevel;
       if (g < sea - 0.25 && g > sea - 6) {
         const coast = smoothstep(0.15, 0.4, this.roughNoise.noise2D(x * 0.0011 + 400, z * 0.0011 - 260));
         if (coast > 0) {

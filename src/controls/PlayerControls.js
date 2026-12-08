@@ -30,6 +30,7 @@ import { Euler, Vector3 } from 'three';
  */
 // Ground steeper than this (rise over run, about 50 degrees) is a cliff face: you can't stand on it, you fall.
 const CLIFF_SLOPE = 1.2;
+const SHEER = 1.7; // (steeper than this, some 60 degrees, a face you fall down, not slide: see the vertical step)
 
 export class PlayerControls {
   constructor(camera, domElement, world) {
@@ -54,6 +55,7 @@ export class PlayerControls {
     this.crouch = false; // keeping low (C / Ctrl while walking)
     this.speedFactor = 1; // slowed (pushing through leaves, say): set from outside
     this.burden = 1; // slowed by what you carry: set from outside
+    this.wadeDepth = 0; // how deep the water you're walking in is, m (set from outside: see Game)
     this.noSprint = false; // too worn out or weighed down to run
     this.noJump = false; // stuck fast (in tar, say): set from outside
     this.vehicle = null; // (dt, input) => void: something you're riding (a raft) moves you instead
@@ -210,10 +212,12 @@ export class PlayerControls {
     const fast = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
     if (this.mode === 'fly') return this.flySpeed * (fast ? this.flyBoost : 1);
     if (this.swimming) return this.swimSpeed;
-    if (this.crouch) return this.walkSpeed * 0.45 * this.speedFactor * this.burden;
+    // (Wading: the water drags at your legs, the more the deeper: a little at the ankles, hard going to the waist; running in it, worse still.)
+    const w = Math.min(1, Math.max(0, this.wadeDepth / this.swimDepth)), drag = 1 - 0.68 * Math.pow(w, 0.75);
+    if (this.crouch) return this.walkSpeed * 0.45 * this.speedFactor * this.burden * drag;
     // (A run takes a couple of seconds to get up to speed: see runUp.)
     const r = this.runUp ?? 1, up = r * (2 - r);
-    return (fast && !this.noSprint ? this.walkSpeed + (this.sprintSpeed - this.walkSpeed) * up : this.walkSpeed) * this.speedFactor * this.burden;
+    return (fast && !this.noSprint ? this.walkSpeed + (this.sprintSpeed - this.walkSpeed) * up * drag : this.walkSpeed) * this.speedFactor * this.burden * drag;
   }
 
   /** How many times you've jumped since last asked. */
@@ -567,13 +571,24 @@ export class PlayerControls {
     if (this.sliding) this.slideTop = Math.max(this.slideTop ?? -Infinity, feetNow);
     if (cliff && feet <= floor + 0.05) {
       feet = floor;
-      // (The face drags at you: a slide, never faster than some 6 m/s down, so
-      // coming off the foot of a slope never hurts; only a real drop does.)
-      this.velocityY = Math.max(-6, Math.min(this.velocityY, -1.5) - this.gravity * 0.35 * dt);
-      this.push.x += cliff.x * 7 * dt;
-      this.push.z += cliff.z * 7 * dt;
-      const ps = Math.hypot(this.push.x, this.push.z);
-      if (ps > 6) (this.push.x *= 6 / ps), (this.push.z *= 6 / ps); // (off its face, not flung far out from it)
+      if (cliff.s > SHEER) {
+        // (A sheer face, steeper than some 60 degrees: nothing to slide on,
+        // nothing to hold. You fall, the full pull of gravity, knocked off it
+        // and out as you go, and the ground at its foot hurts as any fall
+        // does. See the landing below.)
+        this.velocityY = Math.min(this.velocityY, -1.5);
+        this.push.x += cliff.x * 14 * dt;
+        this.push.z += cliff.z * 14 * dt;
+        this.slideTop = null; // (it's a fall: the landing's own speed tells)
+      } else {
+        // (The face drags at you: a slide, never faster than some 6 m/s down, so
+        // coming off the foot of a slope never hurts; only a real drop does.)
+        this.velocityY = Math.max(-6, Math.min(this.velocityY, -1.5) - this.gravity * 0.35 * dt);
+        this.push.x += cliff.x * 7 * dt;
+        this.push.z += cliff.z * 7 * dt;
+        const ps = Math.hypot(this.push.x, this.push.z);
+        if (ps > 6) (this.push.x *= 6 / ps), (this.push.z *= 6 / ps); // (off its face, not flung far out from it)
+      }
       this.grounded = false;
     } else if (feet <= floor || (wasGrounded && this.velocityY <= 0 && drop < 0.6 && !ledge)) {
       let slid = false;
@@ -720,7 +735,7 @@ export class PlayerControls {
     }
     const gx = (g(x + d, z) - g(x - d, z)) / (2 * d), gz = (g(x, z + d) - g(x, z - d)) / (2 * d), s = Math.hypot(gx, gz);
     if (!(s > CLIFF_SLOPE)) return null;
-    return { x: -gx / s, z: -gz / s };
+    return { x: -gx / s, z: -gz / s, s };
   }
 
   #onSteep() {

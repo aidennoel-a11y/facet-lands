@@ -2,7 +2,7 @@ import { BoxGeometry, BufferAttribute, BufferGeometry, Color, Group, Icosahedron
 import { LEAF_GEOMETRIES, treeGeometry } from '../world/trees.js';
 import { Inventory } from './Inventory.js';
 
-const m4 = new Matrix4(), m5 = new Matrix4(), v = new Vector3();
+const m4 = new Matrix4(), m5 = new Matrix4(), v = new Vector3(), crushMid = new Vector3(), crushAt = new Vector3();
 const rnd = (a, b) => a + Math.random() * (b - a);
 
 // The trees that give a vine or two when chopped up (climbers grow up them).
@@ -220,7 +220,9 @@ export class Felling {
       const world = this.#clearStand(hit.key);
       const mesh = hit.group.userData.meshes[hit.type];
       if (world && mesh && !hit.t.removed) {
-        mesh.setMatrixAt(hit.t.index, world);
+        // (Back as it stood: `world` is where it is in the world; the forest's own copy is kept in its chunk's frame.)
+        hit.group.updateMatrixWorld();
+        mesh.setMatrixAt(hit.t.index, world.clone().premultiply(m4.copy(hit.group.matrixWorld).invert()));
         mesh.instanceMatrix.needsUpdate = true;
       }
     }
@@ -485,13 +487,37 @@ export class Felling {
     m4.multiplyMatrices(f.group.matrixWorld, f.leafLocal);
     m5.copy(m4).invert();
     const pos = leaves.geometry.attributes.position, base = f.leafBase;
+    // (The crown's middle, where it is now: what hits the ground is pushed out from it.)
+    if (!f.leafMid) {
+      let sx = 0, sy = 0, sz = 0;
+      for (let i = 0; i < pos.count; i++) (sx += base[i * 3]), (sy += base[i * 3 + 1]), (sz += base[i * 3 + 2]);
+      f.leafMid = new Vector3(sx / pos.count, sy / pos.count, sz / pos.count);
+    }
+    const mid = crushMid.copy(f.leafMid).applyMatrix4(m4);
+    const size = this.trees.chunkSize ?? 128;
     let moved = false;
     for (let i = 0; i < pos.count; i++) {
       v.set(base[i * 3], base[i * 3 + 1], base[i * 3 + 2]).applyMatrix4(m4);
       const g = ground(v.x, v.z);
-      if (Number.isFinite(g) && v.y < g + 0.06) {
-        v.y = g + 0.06 + Math.min(0.9, (g + 0.06 - v.y) * 0.22);
+      // (Each leaf's own give: no two crushed alike, so the crown comes to rest lumpy, not on a plane.)
+      const k = ((i * 2654435761) >>> 0) / 4294967296, rest = g + 0.05 + 0.22 * k;
+      if (Number.isFinite(g) && v.y < rest) {
+        // Into the ground: the boughs bend and break and the leaves crumple
+        // up against it (deeper in, the more they're squashed), and spread
+        // out sideways from the crown as it comes down on them.
+        const into = rest - v.y;
+        v.y = rest + Math.min(0.8, into * (0.12 + 0.12 * k));
+        const ox = v.x - mid.x, oz = v.z - mid.z, ol = Math.hypot(ox, oz) || 1;
+        const spread = Math.min(0.9, into * (0.25 + 0.2 * k));
+        v.x += (ox / ol) * spread;
+        v.z += (oz / ol) * spread;
         moved = true;
+      }
+      // (A standing tree in the way: the leaves part round its trunk, never through it.)
+      if (this.trees.collide && v.y < (Number.isFinite(g) ? g : v.y) + 6) {
+        crushAt.set(v.x, v.y, v.z);
+        this.trees.collide(crushAt, 0.2, size);
+        if (crushAt.x !== v.x || crushAt.z !== v.z) (v.x = crushAt.x), (v.z = crushAt.z), (moved = true);
       }
       v.applyMatrix4(m5);
       pos.setXYZ(i, v.x, v.y, v.z);

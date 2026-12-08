@@ -228,7 +228,8 @@ export class Fish {
     let x = (i + 0.15 + 0.7 * this.#h(i, j, 0xf151)) * size, z = (j + 0.15 + 0.7 * this.#h(i, j, 0xf152)) * size;
     let w = ctx.waterAt(x, z), bed = ctx.ground(x, z);
     if (!Number.isFinite(bed)) return null; // (the land's not there yet: later)
-    const river = (w, bed) => w && w.speed > 0 && w.level - bed > 0.45;
+    // (Only in a real river: a great river's channel, or a stream some 7 m across or more. None in the creeks.)
+    const river = (w, bed) => w && w.speed > 0 && w.level - bed > 0.45 && (w.big || (w.half ?? 0) >= 3.5);
     if (kind === 'r' && this.#h(i, j, 0xf153) < 0.55) {
       // (Looked for over the cell, a couple of metres apart: a creek's only a few metres across.)
       const o = Math.floor(this.#h(i, j, 0xf15b) * 16);

@@ -381,7 +381,8 @@ export function createTreeLayer({ rocks = null } = {}) {
       return deep;
     },
 
-    leaves(position, radius, feetY, height = 1.8) {
+    leaves(position, radius, feetY, height = 1.8, from = null) {
+      if (from && Math.hypot(from.x - position.x, from.z - position.z) > 2) from = null; // (not after a jump across the map: a respawn, a zip line)
       const size = layer.chunkSize;
       if (!size) return 1;
       const cx = Math.floor(position.x / size), cz = Math.floor(position.z / size);
@@ -410,8 +411,23 @@ export function createTreeLayer({ rocks = null } = {}) {
               const hard = r + radius;
               if (d < hard) {
                 const ux = d > 1e-4 ? ox / d : 1, uz = d > 1e-4 ? oz / d : 0;
-                position.x += ux * (hard - d);
-                position.z += uz * (hard - d);
+                // (Only just into it: slid back out along its edge. Well under it, come at
+                // from below (walking uphill under a low crown, your head into it): it stops
+                // you where you were, as a wall would, not flinging you out to its edge;
+                // and if you were under it already, you're eased out of it.)
+                const deep = hard - d;
+                const fromD = from ? Math.hypot(from.x - list[k], from.z - list[k + 1]) : 0;
+                if (deep <= 0.35) {
+                  position.x += ux * deep;
+                  position.z += uz * deep;
+                } else if (from && fromD >= hard - 0.05) {
+                  position.x = from.x;
+                  position.z = from.z;
+                } else {
+                  const step = Math.min(deep, 0.06);
+                  position.x += ux * step;
+                  position.z += uz * step;
+                }
               }
               continue;
             }

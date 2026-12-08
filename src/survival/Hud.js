@@ -99,8 +99,8 @@ export class Hud {
         <table class="stat-table"><thead><tr><th></th><th>This life</th><th>Every life</th></tr></thead><tbody></tbody></table>
       </section>
       <section class="craft" hidden aria-label="Crafting">
-        <header><h2>Crafting</h2><p>Click to make · right-click to pin it on screen · Tab or Esc to close · Z for every item</p></header>
-        <div class="tree"></div>
+        <header><h2>Crafting</h2><input class="craft-search" type="text" placeholder="Search…" aria-label="Search what you can make" autocomplete="off" spellcheck="false" /><p>Click to make · right-click to pin · Tab or Esc to close</p></header>
+        <div class="craft-body"><nav class="craft-views" aria-label="What to show"></nav><div class="tree"></div></div>
         <p class="craft-note">Point at something to see what it's for.</p>
       </section>
       <aside class="pinned" hidden aria-label="Pinned recipe"></aside>
@@ -228,7 +228,7 @@ export class Hud {
     if ((info.overheating ?? 0) > 30) chips.push(['bleed', info.overheating > 90 ? 'Overheating: get up out of here' : 'Hot: too deep']);
     if (info.blizzard) chips.push(['wet', 'Blizzard']);
     if (info.coldWater > 0.25) chips.push(['wet', info.coldWater > 0.8 ? 'Icy water' : 'Cold water']);
-    if (survival.energy < 20) chips.push(['tired', survival.energy <= 0 ? 'Exhausted' : 'Worn out']);
+    if (survival.energy < 20) chips.push(['tired', survival.energy <= 0.5 ? 'Out of breath' : 'Winded']);
     if (survival.wet > 0.3) chips.push(['wet', survival.wet > 0.7 ? 'Soaked through' : 'Soaked']);
     else if (survival.wet > 0.08) chips.push(['wet', 'Damp']);
     if ((survival.hypo ?? 0) > 0.15) chips.push(['bleed', survival.hypo > 0.6 ? 'Hypothermia: get warm now' : 'Hypothermia']);
@@ -432,46 +432,99 @@ export class Hud {
     if (!panel.hidden) return this.closeAll();
     this.closeAll();
     panel.hidden = false;
+    this.craftChose = false; // (opened on what you can make now, or else what you're nearly able to)
+    this.craftQuery = '';
+    this.el('.craft-search').value = '';
+    if (this.craftView === 'almost') this.craftView = 'ready';
     this.renderCraft(inventory);
-    panel.scrollTop = 0; // (opened at its top, where the first tiers are)
+    this.el('.tree').scrollTop = 0;
     return true;
   }
 
   /**
-   * The crafting tree: the four tiers left to right (see TIERS), each
-   * saying what opens it, and in each what it makes, lit up when you've
-   * what it needs. Click one to make it.
+   * Crafting: down the left, what to show (what you can make now, first; what
+   * you're one or two things short of; each tier; everything), and a search;
+   * on the right, those things as a grid of small tiles, what you can make
+   * lit up and first. Click one to make it.
    */
   renderCraft(inventory) {
-    const tree = this.el('.tree');
-    let before = true; // (the tiers before this one all open)
-    tree.innerHTML = TIERS.map((tier, k) => {
+    const tree = this.el('.tree'), nav = this.el('.craft-views'), search = this.el('.craft-search');
+    const query = (this.craftQuery ?? '').trim().toLowerCase();
+    // (Every way of making each thing, with whether you can, and how short you are.)
+    let before = true;
+    const tiers = TIERS.map((tier, k) => {
       const open = this.unlocked ? this.unlocked(tier) : true;
-      const next = before && !open; // (the next one to open: what to do next, said plainly)
+      const next = before && !open;
       before = before && open;
-      // (Each way of making it: a log wall from logs, or from sawn planks.)
-      const cards = tier.ids.flatMap((id) => RECIPES.flatMap((r, ri) => (r.id === id ? [[id, r, ri]] : []))).map(([id, r, ri]) => {
-        const has = Object.entries(r.needs).every(([n, c]) => inventory.count(n) >= c);
-        const station = (!r.at || (r.at === 'bench' ? (this.stations?.bench ?? 0) >= (r.bench ?? 1) : this.stations?.[r.at])) && (!r.uses || r.uses.some((t) => inventory.count(t) > 0));
-        const can = open && has && station;
-        const needs = Object.entries(r.needs)
-          .map(([n, c]) => `<span class="need${inventory.count(n) >= c ? '' : ' short'}" title="${ITEMS[n].name}">${iconSvg(n)}${c}</span>`)
-          .join('');
-        const atText = { anvil: 'at an anvil', fire: 'by a lit fire', bench: ['', 'at a workbench', "at a carpenter's bench", "at a master's bench"][r.bench ?? 1] }[r.at] ?? `at a ${r.at}`;
-        const note = `${r.note}${r.at ? ` (${atText})` : ''}`;
-        const tool = r.uses ? `<em class="${r.uses.some((t) => inventory.count(t) > 0) ? '' : 'short'}">with ${usesText(r)}</em>` : '';
-        return `<button type="button" class="card${can ? ' can' : ''}${open ? '' : ' locked'}${this.pinnedRecipe === ri ? ' pinned-card' : ''}" data-craft="${id}" data-r="${ri}" data-note="${ITEMS[id].name}: ${note.replaceAll('"', '&quot;')}" ${can ? '' : 'aria-disabled="true"'}>
+      return { tier, k, open, next };
+    });
+    const all = [];
+    for (const t of tiers) {
+      for (const id of t.tier.ids) {
+        RECIPES.forEach((r, ri) => {
+          if (r.id !== id) return;
+          const short = Object.entries(r.needs).filter(([n, c]) => inventory.count(n) < c).length;
+          const station = (!r.at || (r.at === 'bench' ? (this.stations?.bench ?? 0) >= (r.bench ?? 1) : this.stations?.[r.at])) && (!r.uses || r.uses.some((u) => inventory.count(u) > 0));
+          const can = t.open && !short && station;
+          all.push({ id, r, ri, t, can, missing: short + (station ? 0 : 1) });
+        });
+      }
+    }
+    const ready = all.filter((c) => c.can), almost = all.filter((c) => c.t.open && !c.can && c.missing === 1); // (one thing short: one more find, or the bench to make it at)
+    let view = this.craftView ?? 'ready';
+    if (view === 'ready' && !ready.length && !this.craftChose) view = 'almost';
+    // (The views down the left, each with how many you can make in it.)
+    const navBtn = (v, label, count, extra = '', cls = '') => `<button type="button" class="cv${view === v && !query ? ' on' : ''}${cls}" data-view="${v}"><span>${label}</span><b>${count}</b>${extra}</button>`;
+    nav.innerHTML = navBtn('ready', 'Ready to make', ready.length, '', ' cv-ready')
+      + navBtn('almost', 'Almost', almost.length)
+      + '<hr>'
+      + tiers.map((t) => navBtn(`tier:${t.k}`, `${t.open ? '' : '🔒 '}${t.tier.name}`, all.filter((c) => c.t === t && c.can).length, t.next ? `<small>${t.tier.tag}</small>` : '', t.open ? '' : ' cv-locked')).join('')
+      + '<hr>' + navBtn('all', 'Everything', ready.length);
+    // (What's shown: a search over everything; else the view picked.)
+    let list = query ? all.filter((c) => ITEMS[c.id].name.toLowerCase().includes(query))
+      : view === 'ready' ? ready : view === 'almost' ? almost : view === 'all' ? all : all.filter((c) => `tier:${c.t.k}` === view);
+    // (Those you can make first, then the nearest to it.)
+    list = [...list].sort((a, b) => (b.can - a.can) || (a.t.open ? 0 : 1) - (b.t.open ? 0 : 1) || a.missing - b.missing);
+    const tierShown = view.startsWith('tier:') && !query ? tiers[Number(view.slice(5))] : null;
+    const banner = tierShown && !tierShown.open ? `<p class="craft-banner">🔒 To open ${tierShown.tier.name}: ${tierShown.tier.tag.toLowerCase()}</p>` : '';
+    const empty = !list.length ? `<p class="craft-empty">${query ? 'Nothing by that name.' : view === 'ready' ? 'Nothing you can make right now: see Almost, or a tier.' : 'Nothing here yet.'}</p>` : '';
+    tree.innerHTML = banner + empty + list.map(({ id, r, ri, t, can }) => {
+      const open = t.open;
+      const station = (!r.at || (r.at === 'bench' ? (this.stations?.bench ?? 0) >= (r.bench ?? 1) : this.stations?.[r.at])) && (!r.uses || r.uses.some((u) => inventory.count(u) > 0));
+      const needs = Object.entries(r.needs)
+        .map(([n, c]) => `<span class="need${inventory.count(n) >= c ? '' : ' short'}" title="${ITEMS[n].name}">${iconSvg(n)}${c}</span>`)
+        .join('');
+      const atText = { anvil: 'at an anvil', fire: 'by a lit fire', bench: ['', 'at a workbench', "at a carpenter's bench", "at a master's bench"][r.bench ?? 1] }[r.at] ?? `at a ${r.at}`;
+      const note = `${r.note}${r.at ? ` (${atText})` : ''}`;
+      const tool = r.uses ? `<em class="${r.uses.some((u) => inventory.count(u) > 0) ? '' : 'short'}">with ${usesText(r)}</em>` : '';
+      return `<button type="button" class="card${can ? ' can' : ''}${open ? '' : ' locked'}${this.pinnedRecipe === ri ? ' pinned-card' : ''}" data-craft="${id}" data-r="${ri}" data-note="${ITEMS[id].name}: ${note.replaceAll('"', '&quot;')}" ${can ? '' : 'aria-disabled="true"'}>
           <span class="made">${iconSvg(id)}${r.makes ? `<b>×${r.makes}</b>` : ''}</span>
           <span class="what"><b>${ITEMS[id].name}</b>${r.at ? `<em class="${station ? '' : 'short'}">${atText}</em>` : ''}${tool}<span class="needs">${needs}</span></span>
         </button>`;
-      }).join('');
-      return `<section class="tier${open ? ' open' : ''}${next ? ' next' : ''}">
-        <h3><i>${k + 1}</i>${tier.name}</h3>
-        <p class="unlock">${open ? (tier.unlock ? '✓ Unlocked' : 'From the start') : `🔒 ${tier.tag}`}</p>
-        <div class="cards">${cards}</div>
-      </section>`;
-    }).join('<span class="arrow" aria-hidden="true">›</span>');
+    }).join('');
     const note = this.el('.craft-note');
+    nav.onclick = (e) => {
+      const b = e.target.closest('[data-view]');
+      if (!b) return;
+      this.craftView = b.dataset.view;
+      this.craftChose = true;
+      this.craftQuery = '';
+      search.value = '';
+      tree.scrollTop = 0;
+      this.renderCraft(inventory);
+    };
+    search.oninput = () => {
+      this.craftQuery = search.value;
+      tree.scrollTop = 0;
+      this.renderCraft(inventory);
+    };
+    // (Tab or Esc in the search: closes, as anywhere else; see Game.)
+    search.onkeydown = (e) => {
+      if (e.code !== 'Tab' && e.code !== 'Escape') return;
+      e.preventDefault();
+      search.blur();
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: e.code, key: e.key }));
+    };
     tree.onclick = (e) => {
       const b = e.target.closest('[data-craft]');
       if (b && b.classList.contains('can')) this.onCraft?.(b.dataset.craft, Number(b.dataset.r));

@@ -100,6 +100,21 @@ export const mountainOreModel = () =>
     .add(new OctahedronGeometry(0.05, 0), 0xd8dee6, [0.06, 0.26, 0.06])
     .add(new OctahedronGeometry(0.045, 0), 0xb8c0ca, [-0.12, 0.2, -0.05])
     .build();
+// Copper ore: a lump of rock stained green and blue-green (the copper weathered), a glint of the red metal.
+export const copperOreModel = () =>
+  new Parts(27)
+    .add(new DodecahedronGeometry(0.15, 0), 0x6a5a4a, [0, 0.09, 0], [0.4, 0.3, 0.2], [1.2, 0.8, 1])
+    .add(new DodecahedronGeometry(0.08, 0), 0x3f8a6a, [0.08, 0.14, 0.05], [0.2, 0.5, 0.1], [1.1, 0.7, 1])
+    .add(new OctahedronGeometry(0.05, 0), 0x5ab08a, [-0.08, 0.13, -0.04])
+    .add(new OctahedronGeometry(0.035, 0), 0xc8703a, [0.02, 0.18, -0.07])
+    .build();
+// Tin ore (cassiterite): dark, heavy, near black, with a greasy brown shine.
+export const tinOreModel = () =>
+  new Parts(29)
+    .add(new DodecahedronGeometry(0.13, 0), 0x2e2622, [0, 0.08, 0], [0.4, 0.3, 0.2], [1.1, 0.85, 1])
+    .add(new OctahedronGeometry(0.06, 0), 0x5a4232, [0.07, 0.13, 0.03], [0.2, 0.6, 0.1])
+    .add(new OctahedronGeometry(0.04, 0), 0x8a6a4a, [-0.06, 0.13, -0.05])
+    .build();
 export const goldOreModel = () =>
   new Parts(25)
     .add(new DodecahedronGeometry(0.14, 0), 0xe6e0d2, [0, 0.09, 0], [0.4, 0.3, 0.2], [1.2, 0.8, 1])

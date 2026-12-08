@@ -5,9 +5,17 @@ import { withering, seasonUniforms } from '../render/Seasons.js';
 import { addWind, CROP_WIND } from '../render/wind.js';
 import { ITEMS } from './items.js';
 import * as M from './models.js';
+import { goldStatueModel } from './goldStatue.js';
 import { coalModel, goldOreModel, mountainOreModel, swordModel, arrowModel, axeModel, boltModel, bowModel, crossbowModel, hoeModel, sickleModel, shearsModel, fishModel, flintModel, ironBarModel, ironModel, logModel, meatModel, pickaxeModel, potModel, rockModel, rodModel, skinModel, spearModel, harpoonModel, stickModel, waterskinModel } from './models.js';
 
 const m4 = new Matrix4(), q = new Quaternion(), e = new Euler(), p = new Vector3(), s = new Vector3(), up = new Vector3(0, 1, 0), tint = new Color();
+const tq = new Quaternion(), nv = new Vector3();
+// (A thing lying on the ground: turned its own way, and tipped to lie along the slope, not stuck into it. See `nrm`.)
+const lay = (it) => {
+  q.setFromAxisAngle(up, it.turn);
+  if (it.nrm) q.premultiply(tq.setFromUnitVectors(up, nv.set(it.nrm[0], it.nrm[1], it.nrm[2])));
+  return q;
+};
 const hidden = new Matrix4().makeScale(0, 0, 0);
 
 // What lies about on the ground by itself, per kind: its model.
@@ -119,7 +127,7 @@ export class GroundItems {
         forgedSpear: () => spearModel(0xd8e0ea), forgedAxe: () => axeModel(0xdfe6ee, 0xffffff), forgedPickaxe: () => pickaxeModel(0xdfe6ee, 0xffffff),
         crossbow: crossbowModel, bolt: boltModel, hoe: hoeModel, sickle: sickleModel, shears: shearsModel, steelBar: () => ironBarModel(0xe4eaf0),
         bow: bowModel, arrow: arrowModel, fishingRod: rodModel, waterskin: waterskinModel, pot: potModel, ironBar: ironBarModel,
-        coal: coalModel, mountainOre: mountainOreModel, goldOre: goldOreModel, goldBar: () => ironBarModel(0xe0b440), sword: () => swordModel(),
+        coal: coalModel, mountainOre: mountainOreModel, goldOre: goldOreModel, copperOre: M.copperOreModel, tinOre: M.tinOreModel, bellows: M.bellowsModel, goldStatue: () => goldStatueModel('grizzly'), goldBar: () => ironBarModel(0xe0b440), sword: () => swordModel(),
         // (Everything else, each its own shape.)
         vine: M.vineModel, rope: M.ropeModel, hide: M.hideModel, fur: M.furModel, pelt: M.tannedFurModel, wool: M.woolModel, feather: M.featherModel, charcoal: M.charcoalModel,
         grizzlyPelt: M.grizzlyPeltModel, alphaFang: M.fangModel, paleFur: M.paleFurModel, greatAntlers: M.antlersModel, greatHide: M.greatHideModel, crocHide: M.crocHideModel,
@@ -270,6 +278,14 @@ export class GroundItems {
         if (!wet && generator.rivers?.at(x0 + lx, z0 + lz, 0.5)) continue;
         const turn = hash2(gi, gj, seed + 3) * Math.PI * 2;
         const item = { key, id, x: x0 + lx, y, z: z0 + lz, turn, index: found[id].length, node: ORE_NODES.has(id) };
+        // (A stick, a stone, a shell: lying along the slope, the way the ground falls.)
+        if (!item.node && !WILD_CROPS[id]) {
+          const e2 = 0.45, hx = groundHeightAt(lx + e2, lz, surface) - groundHeightAt(lx - e2, lz, surface), hz = groundHeightAt(lx, lz + e2, surface) - groundHeightAt(lx, lz - e2, surface);
+          if (Number.isFinite(hx) && Number.isFinite(hz) && Math.abs(hx) + Math.abs(hz) > 0.02) {
+            const nx = -hx / (2 * e2), nz = -hz / (2 * e2), l = Math.hypot(nx, 1, nz);
+            item.nrm = [nx / l, 1 / l, nz / l];
+          }
+        }
         if (id === 'iron') (item.size = 2.1), (item.boulder = true); // (a boulder with iron in it: see ironBoulderModel)
         found[id].push(item);
         items.push(item);
@@ -332,7 +348,7 @@ export class GroundItems {
       list.forEach((it, k) => {
         // (Wild crops: each patch its own size, and sunk a little where the ground slopes.)
         const wild = WILD_CROPS[id] ? 0.8 + 0.5 * ((it.turn * 7.31) % 1) : 1;
-        mesh.setMatrixAt(k, m4.compose(p.set(it.x - x0, it.y - (wild !== 1 ? 0.05 : 0), it.z - z0), q.setFromAxisAngle(up, it.turn), s.setScalar(wild)));
+        mesh.setMatrixAt(k, m4.compose(p.set(it.x - x0, it.y - (wild !== 1 ? 0.05 : 0), it.z - z0), lay(it), s.setScalar(wild)));
         it.mesh = mesh;
       });
       // (A small thing's mesh holds only those near enough to see: see packNear.)
@@ -639,7 +655,7 @@ export class GroundItems {
             continue;
           }
           it.index = n;
-          mesh.setMatrixAt(n++, m4.compose(p.set(it.x - x0, it.y, it.z - z0), q.setFromAxisAngle(up, it.turn), s.setScalar(1)));
+          mesh.setMatrixAt(n++, m4.compose(p.set(it.x - x0, it.y, it.z - z0), lay(it), s.setScalar(1)));
         }
         mesh.count = n;
         mesh.instanceMatrix.needsUpdate = true;
@@ -660,7 +676,7 @@ export class GroundItems {
     const C = this.config.chunkSize;
     const inCave = it.key.startsWith('cave:');
     const ox = Math.floor(it.x / C) * C, oz = Math.floor(it.z / C) * C;
-    if (it.index >= 0) it.mesh.setMatrixAt(it.index, m4.compose(p.set(it.x - ox, it.y - (inCave ? 0.05 : 0), it.z - oz), q.setFromAxisAngle(up, it.turn), s.setScalar(it.size ?? 1)));
+    if (it.index >= 0) it.mesh.setMatrixAt(it.index, m4.compose(p.set(it.x - ox, it.y - (inCave ? 0.05 : 0), it.z - oz), lay(it), s.setScalar(it.size ?? 1)));
     it.mesh.instanceMatrix.needsUpdate = true;
     this.surfaceStale = true;
   }

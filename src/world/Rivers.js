@@ -1222,7 +1222,7 @@ export class Rivers {
         ({ d, half, level, fx, fz, drop, along, end } = m);
       }
       if (d > half + margin) continue;
-      const found = { level, fx, fz, drop, along, across: d / half, inset: half - d, pond, tint: pond ? item.pond.tint || 0 : 0, hue: pond ? item.pond.hue ?? 0 : 0, warm: pond && !!item.pond.warm, dry: (pond ? item.pond.seasonal : item.seasonal) ? 1 : 0 };
+      const found = { level, fx, fz, drop, along, across: d / half, half, inset: half - d, pond, tint: pond ? item.pond.tint || 0 : 0, hue: pond ? item.pond.hue ?? 0 : 0, warm: pond && !!item.pond.warm, dry: (pond ? item.pond.seasonal : item.seasonal) ? 1 : 0 };
       if (d - half < bestGap) {
         bestGap = d - half;
         best = found;

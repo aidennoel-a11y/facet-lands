@@ -1078,7 +1078,7 @@ function waterAt(x, z, ice = false) {
     if (rains < 0.5) r = null;
   }
   const up = r && !r.pond && r.level > WORLD.seaLevel + 0.35 ? rise : 0;
-  if (r && (rise <= 0.02 || r.level + up > ground + 0.02) && (!found || r.level + up > found.level)) found = { level: r.level + up, fx: r.fx, fz: r.fz, speed: r.pond ? 0 : (0.6 + Math.min(2.4, Math.max(0, r.drop) * 6)) * (1 + riverFlood.value), pond: r.pond, hot: r.tint === 2, warm: !!r.warm, flood: up > 0.05 };
+  if (r && (rise <= 0.02 || r.level + up > ground + 0.02) && (!found || r.level + up > found.level)) found = { level: r.level + up, fx: r.fx, fz: r.fz, speed: r.pond ? 0 : (0.6 + Math.min(2.4, Math.max(0, r.drop) * 6)) * (1 + riverFlood.value), pond: r.pond, big: !!r.big, half: r.half, hot: r.tint === 2, warm: !!r.warm, flood: up > 0.05 };
   // (A flash flood down a dry wash: see FlashFloods.)
   const ff = flashFloods.waterAt(x, z);
   if (ff && ff.level > ground + 0.02 && (!found || ff.level > found.level)) found = ff;
@@ -1209,6 +1209,7 @@ function bleed(x, z, amount = 1) {
 }
 // Your own heart, loud in your ears: when you're badly hurt, or when
 // something is stalking you, coming for you (quicker, the nearer it is).
+const crownFrom = { x: 0, z: 0, set: false };
 const pulse = { wait: 0 }, hushState = { v: 0 }, daySeason = { wait: 0, k: 0 }, chill = { blur: 0 };
 function heartbeat(dt) {
   if (controls.mode !== 'walk' || !game.survival?.alive || game.mode === 'creative') return;
@@ -1657,7 +1658,7 @@ const controls = new PlayerControls(camera, canvas, {
     wonderCollide(position, radius, feet, WORLD.chunkSize);
     treeBump(position.x - bx, position.z - bz);
     // (Into the leaves a little way, not through them; and they slow you.)
-    controls.speedFactor = trees.leaves(position, radius, feet, controls.eyeHeight + 0.1) * (game.structures.onRoad(position.x, position.z) ? 1.3 : 1); // (quicker on a paved road)
+    controls.speedFactor = trees.leaves(position, radius, feet, controls.eyeHeight + 0.1, crownFrom.set ? crownFrom : null) * (game.structures.onRoad(position.x, position.z) ? 1.3 : 1); // (quicker on a paved road)
     // (Wading in a tar pit: stuck fast, a slow drag through it, no jumping out.)
     const tar = landmarks.waterAt(position.x, position.z, feet - 0.05);
     controls.noJump = !!tar?.tar;
@@ -1684,6 +1685,10 @@ const controls = new PlayerControls(camera, canvas, {
     ruins.collide(position, radius, feet);
     generator.caves.collide(position, radius, feet);
     bodiesCollide(position, radius, feet);
+    // (Where you were, clear: see trees.leaves.)
+    crownFrom.x = position.x;
+    crownFrom.z = position.z;
+    crownFrom.set = true;
   },
 });
 

@@ -164,8 +164,11 @@ export class Survival {
     this.fresh = Math.max(0, (this.fresh ?? 0) - dt);
     const start = this.fresh > 0 ? 0.25 : 1;
     this.hunger = Math.max(0, this.hunger - dt * 0.042 * difficulty.drain * pressure.drain * work * fever * start * (this.full > 0 ? 0.35 : 1) - (e.jumped ?? 0) * 0.5);
-    // Energy: a day's worth (about 45 minutes awake), faster running, carrying a load.
-    this.energy = Math.max(0, this.energy - dt * 0.037 * (e.sprinting ? 2 : 1) * (1 + (e.load ?? 0)));
+    // Your wind (the energy bar): it's only sprinting that spends it, some
+    // eight seconds flat out from full (less under a load); stop running and
+    // after a moment's breath it comes back, full again in five seconds or so.
+    if (e.sprinting && e.moving) (this.energy = Math.max(0, this.energy - dt * 12 * (1 + 0.5 * (e.load ?? 0)))), (this.breath = 1.2);
+    else if ((this.breath = Math.max(0, (this.breath ?? 0) - dt)) <= 0) this.energy = Math.min(100, this.energy + dt * 20);
     // Thirst: faster (half an hour or so), and far faster in the heat.
     const heat = 1 + (e.heat ?? 0) * (0.6 + 0.4 * (e.day ?? 1));
     this.thirst = Math.max(0, this.thirst - dt * 0.055 * difficulty.drain * pressure.drain * heat * fever * start * (e.sprinting ? 2.2 : e.moving ? 1.15 : 1) - (e.jumped ?? 0) * 0.25);
@@ -216,7 +219,6 @@ export class Survival {
     this.wet = Math.min(1, Math.max(0, this.wet + (wetting > 0 ? wetting : -drying)));
     // Wet and cold through: shivering (it tires you).
     this.shivering = this.wet > 0.3 && this.cold > 0.08 && !(e.fire > 0) ? Math.min(1, (this.shivering ?? 0) + dt * 0.2) : Math.max(0, (this.shivering ?? 0) - dt * 0.3);
-    if (this.shivering > 0.5) this.energy = Math.max(0, this.energy - dt * 0.05 * this.shivering);
     // Hypothermia: cold through, your warmth run low with no fire to get to:
     // shaking, stumbling, the world going blurred (see Game and main). It
     // lifts only as you warm up again.
@@ -226,14 +228,13 @@ export class Survival {
     // Warmth.
     this.cold = this.coldness(e);
     // (In a hot spring: warm through, however cold it is out of it.)
-    if (e.hotSpring) (this.cold = 0), (this.warmth = Math.min(100, this.warmth + dt * 7)), (this.energy = Math.min(100, this.energy + dt * 0.15));
+    if (e.hotSpring) (this.cold = 0), (this.warmth = Math.min(100, this.warmth + dt * 7));
     else if (e.fire > 0) this.warmth = Math.min(100, this.warmth + dt * 9 * e.fire);
     else if (e.swimming && (e.waterCold ?? 0) > 0.03) {
       // In cold water: your warmth goes fast (a coat's no help in it), and
       // the cold saps your strength to swim on.
       this.cold = Math.max(this.cold, e.waterCold);
       this.warmth = Math.max(0, this.warmth - dt * (e.waterCold * 2.6 + this.coldness(e) * 0.3));
-      this.energy = Math.max(0, this.energy - dt * 0.08 * e.waterCold);
     } else if (this.cold > 0.03) this.warmth = Math.max(0, this.warmth - dt * this.cold * 0.55 * (1 - (1 - (e.coat || 1)) * (1 - 0.6 * this.wet)) * (1 - 0.4 * this.coldHardy)); // (a wet coat's little use)
     else this.warmth = Math.min(100, this.warmth + dt * 1.2);
     // (Living out in the cold, away from the fire, you harden to it, slowly: and lose it again, slower, living warm.)
@@ -242,7 +243,6 @@ export class Survival {
     if (this.hunger <= 0 && this.hurt(dt * 0.6, 'starvation')) return;
     if (this.thirst <= 0 && this.hurt(dt * 0.9, 'thirst')) return;
     if (this.warmth <= 0 && this.hurt(dt * 1.1, 'the cold')) return;
-    if (this.energy <= 0 && this.hurt(dt * 0.25, 'exhaustion')) return;
     if (this.sick > 0 && this.hurt(dt * 0.05, 'fever')) return;
     if (e.inFire && this.hurt(dt * 12, 'burns')) return;
     if (e.inLava && this.hurt(dt * 45, 'lava')) return;

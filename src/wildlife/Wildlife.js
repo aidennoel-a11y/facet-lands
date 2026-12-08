@@ -65,39 +65,39 @@ const DOG = ['walk', 'trot', 'rotary'], HOOF = ['walk', 'trot', 'transverse'], B
  * come (`flee`).
  */
 const SPECIES = {
-  deer: { ground: true, grade: 0.54, model: Models.deer, max: 60, walk: 1.3, run: 12, flee: 45, calm: 130, radius: 0.5, height: 1.4, health: 60, stride: 1.6, turn: 2.5, size: 1.3, gaits: ['walk', 'trot', 'deerGallop'], trotBand: 0.08, swims: true },
+  deer: { ground: true, grade: 0.54, model: Models.deer, max: 60, walk: 1.3, run: 15, flee: 45, calm: 130, radius: 0.5, height: 1.4, health: 60, stride: 1.6, turn: 2.5, size: 1.3, gaits: ['walk', 'trot', 'deerGallop'], trotBand: 0.08, swims: true },
   // Elk: herds in the high meadows and the pine woods (in the autumn the
   // bulls bugle, and one in the rut will come at you).
-  elk: { ground: true, grade: 0.56, model: Models.elk, max: 30, walk: 1.3, run: 12, flee: 55, calm: 140, radius: 0.55, height: 1.8, health: 90, stride: 2.1, turn: 2.2, size: 1.55, gaits: HOOF, trotBand: 0.3, swims: true, call: 'bugle' },
+  elk: { ground: true, grade: 0.56, model: Models.elk, max: 30, walk: 1.3, run: 16, flee: 55, calm: 140, radius: 0.55, height: 1.8, health: 90, stride: 2.1, turn: 2.2, size: 1.55, gaits: HOOF, trotBand: 0.3, swims: true, call: 'bugle' },
   // A moose: alone in the cold woods by the water; slow to run, but
   // don't come close (a bull in the rut, a cow with her calf).
-  moose: { ground: true, grade: 0.52, model: Models.moose, max: 8, walk: 1.2, run: 9, flee: 18, calm: 60, radius: 0.7, height: 2.1, health: 250, stride: 2.0, turn: 1.6, size: 1.0, gaits: HOOF, trotBand: 0.85, swims: true },
-  bison: { ground: true, grade: 0.3, model: Models.bison, max: 70, walk: 1.0, run: 8.5, flee: 30, calm: 85, radius: 1.0, height: 2.0, health: 200, stride: 2.2, turn: 1.4, size: 1.5, gaits: HOOF, trotBand: 0.3 },
+  moose: { ground: true, grade: 0.52, model: Models.moose, max: 8, walk: 1.2, run: 14, flee: 18, calm: 60, radius: 0.7, height: 2.1, health: 250, stride: 2.0, turn: 1.6, size: 1.0, gaits: HOOF, trotBand: 0.85, swims: true },
+  bison: { ground: true, grade: 0.3, model: Models.bison, max: 70, walk: 1.0, run: 14, flee: 30, calm: 85, radius: 1.0, height: 2.0, health: 200, stride: 2.2, turn: 1.4, size: 1.5, gaits: HOOF, trotBand: 0.3 },
   // Bears (in the mountain foothills): a black bear shies away; a grizzly
   // stands its ground (`aggressive`: one day it will come for you).
-  blackBear: { ground: true, grade: 0.58, model: Models.blackBear, max: 16, walk: 0.9, run: 9, flee: 35, calm: 100, radius: 0.7, height: 1.3, health: 150, stride: 1.4, turn: 1.8, size: 1.3, forager: true, gaits: BEAR, swims: true },
-  grizzly: { ground: true, grade: 0.58, model: Models.grizzly, max: 10, walk: 0.9, run: 10, flee: 10, calm: 40, radius: 0.8, height: 1.5, health: 260, stride: 1.6, turn: 1.6, size: 1.6, forager: true, aggressive: true, gaits: BEAR, swims: true },
+  blackBear: { ground: true, grade: 0.58, model: Models.blackBear, max: 16, walk: 0.9, run: 13.5, flee: 35, calm: 100, radius: 0.7, height: 1.3, health: 150, stride: 1.4, turn: 1.8, size: 1.3, forager: true, gaits: BEAR, swims: true },
+  grizzly: { ground: true, grade: 0.58, model: Models.grizzly, max: 10, walk: 0.9, run: 14, flee: 10, calm: 40, radius: 0.8, height: 1.5, health: 260, stride: 1.6, turn: 1.6, size: 1.6, forager: true, aggressive: true, gaits: BEAR, swims: true },
   // Wild dogs: wolves in packs in the pine woods and the cold north (they
   // howl at night), coyotes on the savanna and the plains (yipping at dusk),
   // foxes alone at the woods' edges where the winters are cold.
-  wolf: { ground: true, grade: 0.6, model: Models.wolf, max: 24, walk: 1.4, run: 12, flee: 40, calm: 110, radius: 0.35, height: 0.9, health: 70, stride: 1.3, turn: 3, size: 1.25, forager: true, call: 'howl', gaits: DOG, trotBand: 0.5, swims: true, scavenger: true },
-  coyote: { ground: true, grade: 0.6, model: Models.coyote, max: 16, walk: 1.3, run: 11, flee: 35, calm: 100, radius: 0.28, height: 0.7, health: 40, stride: 1.1, turn: 3.5, size: 0.95, forager: true, call: 'yip', gaits: DOG, trotBand: 0.45, scavenger: true },
-  fox: { ground: true, grade: 0.64, model: Models.fox, max: 14, walk: 1.1, run: 10, flee: 25, calm: 70, radius: 0.2, height: 0.5, health: 20, stride: 0.8, turn: 4, size: 0.744, forager: true, gaits: DOG, trotBand: 0.45, scavenger: true },
+  wolf: { ground: true, grade: 0.6, model: Models.wolf, max: 24, walk: 1.4, run: 15, flee: 40, calm: 110, radius: 0.35, height: 0.9, health: 70, stride: 1.3, turn: 3, size: 1.25, forager: true, call: 'howl', gaits: DOG, trotBand: 0.5, swims: true, scavenger: true },
+  coyote: { ground: true, grade: 0.6, model: Models.coyote, max: 16, walk: 1.3, run: 16, flee: 35, calm: 100, radius: 0.28, height: 0.7, health: 40, stride: 1.1, turn: 3.5, size: 0.95, forager: true, call: 'yip', gaits: DOG, trotBand: 0.45, scavenger: true },
+  fox: { ground: true, grade: 0.64, model: Models.fox, max: 14, walk: 1.1, run: 13, flee: 25, calm: 70, radius: 0.2, height: 0.5, health: 20, stride: 0.8, turn: 4, size: 0.744, forager: true, gaits: DOG, trotBand: 0.45, scavenger: true },
   // A cougar: alone in the mountains, seldom seen: it stalks you from
   // behind, freezing when you look its way, and springs.
-  cougar: { ground: true, grade: 0.71, model: Models.cougar, max: 6, walk: 1.2, run: 14, flee: 25, calm: 90, radius: 0.3, height: 0.8, health: 70, stride: 1.25, turn: 4, size: 1.05, gaits: DOG, trotBand: 0.15, call: 'scream' },
+  cougar: { ground: true, grade: 0.71, model: Models.cougar, max: 6, walk: 1.2, run: 17, flee: 25, calm: 90, radius: 0.3, height: 0.8, health: 70, stride: 1.25, turn: 4, size: 1.05, gaits: DOG, trotBand: 0.15, call: 'scream' },
   // Wild boar: a sounder of them rooting in the woods; one will charge.
-  boar: { ground: true, grade: 0.54, model: Models.boar, max: 24, walk: 1.0, run: 9, flee: 24, calm: 70, radius: 0.4, height: 1.0, health: 90, stride: 0.95, turn: 3, size: 1.0, forager: true, gaits: HOOF, trotBand: 0.4, call: 'oink' },
+  boar: { ground: true, grade: 0.54, model: Models.boar, max: 24, walk: 1.0, run: 13, flee: 24, calm: 70, radius: 0.4, height: 1.0, health: 90, stride: 0.95, turn: 3, size: 1.0, forager: true, gaits: HOOF, trotBand: 0.4, call: 'oink' },
   // Sheep in flocks on the open plains (a black face, a woolly fleece);
   // wolf pups by their den.
-  sheep: { ground: true, grade: 0.52, model: Models.sheep, max: 60, walk: 1.0, run: 7.5, flee: 22, calm: 70, radius: 0.45, height: 1.0, health: 60, stride: 1.1, turn: 2.5, size: 1.21, call: 'baa', gaits: HOOF, trotBand: 0.3 },
-  wolfPup: { ground: true, grade: 0.6, model: Models.wolf, max: 12, walk: 1.2, run: 8, flee: 12, calm: 40, radius: 0.2, height: 0.5, health: 20, stride: 0.7, turn: 4, size: 0.55, forager: true, gaits: DOG, trotBand: 0.5 },
-  rabbit: { ground: true, grade: 0.43, model: Models.rabbit, max: 40, walk: 1.0, run: 7.5, flee: 14, calm: 40, radius: 0.3, height: 0.55, health: 10, stride: 1.0, turn: 5, size: 1.8, gaits: HOP },
+  sheep: { ground: true, grade: 0.52, model: Models.sheep, max: 60, walk: 1.0, run: 11, flee: 22, calm: 70, radius: 0.45, height: 1.0, health: 60, stride: 1.1, turn: 2.5, size: 1.21, call: 'baa', gaits: HOOF, trotBand: 0.3 },
+  wolfPup: { ground: true, grade: 0.6, model: Models.wolf, max: 12, walk: 1.2, run: 10, flee: 12, calm: 40, radius: 0.2, height: 0.5, health: 20, stride: 0.7, turn: 4, size: 0.55, forager: true, gaits: DOG, trotBand: 0.5 },
+  rabbit: { ground: true, grade: 0.43, model: Models.rabbit, max: 40, walk: 1.0, run: 14, flee: 14, calm: 40, radius: 0.3, height: 0.55, health: 10, stride: 1.0, turn: 5, size: 1.8, gaits: HOP },
   // Hares, out in the open and the cold woods: bigger, faster, white in the winter.
-  hare: { ground: true, grade: 0.46, model: Models.hare, max: 20, walk: 1.2, run: 13, flee: 22, calm: 55, radius: 0.3, height: 0.65, health: 12, stride: 1.3, turn: 6, size: 2.0, gaits: HOP, tinted: true },
+  hare: { ground: true, grade: 0.46, model: Models.hare, max: 20, walk: 1.2, run: 17, flee: 22, calm: 55, radius: 0.3, height: 0.65, health: 12, stride: 1.3, turn: 6, size: 2.0, gaits: HOP, tinted: true },
   // Wild turkeys: flocks in the woods (the toms gobbling and showing off
   // their fans in the spring).
-  turkey: { ground: true, biped: true, grade: 0.8, model: Models.turkey, max: 30, walk: 0.9, run: 6.5, flee: 24, calm: 70, radius: 0.25, height: 1.0, health: 10, stride: 0.55, turn: 4, size: 1.0, gaits: FOWL, call: 'gobble' },
+  turkey: { ground: true, biped: true, grade: 0.8, model: Models.turkey, max: 30, walk: 0.9, run: 11, flee: 24, calm: 70, radius: 0.25, height: 1.0, health: 10, stride: 0.55, turn: 4, size: 1.0, gaits: FOWL, call: 'gobble' },
   // Ducks paddling on the ponds and lakes (up and away, if you come near).
   beaver: { ground: true, water: true, diver: true, model: Models.beaver, max: 20, walk: 0.5, run: 1.6, flee: 14, calm: 50, radius: 0.3, height: 0.4, health: 18, stride: 0.3, turn: 2.5, size: 1.15, gaits: DOG, trotBand: 0.5 },
   duck: { ground: true, biped: true, water: true, model: Models.duck, max: 60, walk: 0.5, run: 1.5, flee: 20, calm: 60, radius: 0.2, height: 0.35, health: 4, stride: 0.2, turn: 3, size: 1.3, gaits: FOWL, call: 'quack' },
@@ -106,12 +106,12 @@ const SPECIES = {
   // panthers (smaller, ambushing from cover); giant pandas, placid, munching
   // in the bamboo; crocodiles lying at the water's edge in the mangroves
   // and the jungle lakes; mountain goats on the crags and in the badlands.
-  tiger: { ground: true, grade: 0.64, model: Models.tiger, max: 8, walk: 1.1, run: 15, flee: 20, calm: 90, radius: 0.4, height: 1.0, health: 180, stride: 1.5, turn: 3.2, size: 1.2, gaits: DOG, trotBand: 0.15, swims: true, call: 'growl' },
-  panther: { ground: true, grade: 0.71, model: Models.panther, max: 8, walk: 1.2, run: 15, flee: 25, calm: 90, radius: 0.3, height: 0.8, health: 80, stride: 1.25, turn: 4, size: 1.05, gaits: DOG, trotBand: 0.15, call: 'scream' },
-  panda: { ground: true, grade: 0.52, model: Models.panda, max: 8, walk: 0.7, run: 5, flee: 12, calm: 40, radius: 0.6, height: 1.2, health: 160, stride: 1.2, turn: 1.6, size: 1.05, forager: true, gaits: BEAR },
+  tiger: { ground: true, grade: 0.64, model: Models.tiger, max: 8, walk: 1.1, run: 17, flee: 20, calm: 90, radius: 0.4, height: 1.0, health: 180, stride: 1.5, turn: 3.2, size: 1.2, gaits: DOG, trotBand: 0.15, swims: true, call: 'growl' },
+  panther: { ground: true, grade: 0.71, model: Models.panther, max: 8, walk: 1.2, run: 16, flee: 25, calm: 90, radius: 0.3, height: 0.8, health: 80, stride: 1.25, turn: 4, size: 1.05, gaits: DOG, trotBand: 0.15, call: 'scream' },
+  panda: { ground: true, grade: 0.52, model: Models.panda, max: 8, walk: 0.7, run: 8.5, flee: 12, calm: 40, radius: 0.6, height: 1.2, health: 160, stride: 1.2, turn: 1.6, size: 1.05, forager: true, gaits: BEAR },
   crocodile: { ground: true, grade: 0.38, model: Models.crocodile, max: 80, fearless: true, walk: 0.5, run: 6, flee: 6, calm: 30, radius: 0.6, height: 0.5, health: 200, stride: 0.7, turn: 1.5, size: 1.6, gaits: DOG, trotBand: 0.6, swims: true },
-  mountainGoat: { ground: true, grade: 1.0, model: Models.mountainGoat, max: 24, walk: 1.0, run: 9, flee: 30, calm: 80, radius: 0.35, height: 1.0, health: 70, stride: 1.0, turn: 3, size: 1.15, gaits: HOOF, trotBand: 0.35, call: 'baa' },
-  jaguar: { ground: true, grade: 0.71, model: Models.jaguar, max: 6, walk: 1.1, run: 14, flee: 20, calm: 90, radius: 0.35, height: 0.9, health: 130, stride: 1.3, turn: 3.6, size: 1.1, gaits: DOG, trotBand: 0.15, swims: true, call: 'jaguar' },
+  mountainGoat: { ground: true, grade: 1.0, model: Models.mountainGoat, max: 24, walk: 1.0, run: 12, flee: 30, calm: 80, radius: 0.35, height: 1.0, health: 70, stride: 1.0, turn: 3, size: 1.15, gaits: HOOF, trotBand: 0.35, call: 'baa' },
+  jaguar: { ground: true, grade: 0.71, model: Models.jaguar, max: 6, walk: 1.1, run: 17, flee: 20, calm: 90, radius: 0.35, height: 0.9, health: 130, stride: 1.3, turn: 3.6, size: 1.1, gaits: DOG, trotBand: 0.15, swims: true, call: 'jaguar' },
   // Monkeys: troops up in the jungle's crowns, leaping from tree to tree,
   // climbing down the trunks now and then (see #monkey).
   monkey: { bird: true, climber: true, model: Models.monkey, max: 40, scale: 1.0, flee: 14, radius: 0.25, health: 15 },
@@ -130,13 +130,13 @@ const SPECIES = {
   // day, hunting at dusk and in the dark), hyenas (a clan, scavenging, bold
   // at night), elephants (a herd, peaceful till provoked), hippos (in the
   // water, and not to be gone near).
-  lion: { ground: true, grade: 0.64, model: Models.lion, max: 14, walk: 1.1, run: 15, flee: 20, calm: 80, radius: 0.4, height: 1.0, health: 170, stride: 1.5, turn: 3, size: 1.12, gaits: DOG, trotBand: 0.15, swims: true, call: 'roar' },
-  hyena: { ground: true, grade: 0.64, model: Models.hyena, max: 14, walk: 1.3, run: 12, flee: 26, calm: 80, radius: 0.32, height: 0.85, health: 70, stride: 1.2, turn: 3.5, size: 1.05, forager: true, gaits: DOG, trotBand: 0.5, scavenger: true, call: 'hyena' },
-  elephant: { ground: true, grade: 0.38, model: Models.elephant, max: 14, walk: 1.1, run: 7, flee: 16, calm: 45, radius: 1.5, height: 3.3, health: 600, stride: 2.6, turn: 1.0, size: 1.3, gaits: HOOF, trotBand: 0.6, swims: true, call: 'trumpet' },
-  hippo: { ground: true, grade: 0.38, model: Models.hippo, max: 10, fearless: true, walk: 0.7, run: 8, flee: 0, calm: 20, radius: 1.0, height: 1.6, health: 420, stride: 1.2, turn: 1.4, size: 1.0, gaits: HOOF, trotBand: 0.7, swims: true, call: 'hippo' },
+  lion: { ground: true, grade: 0.64, model: Models.lion, max: 14, walk: 1.1, run: 18, flee: 20, calm: 80, radius: 0.4, height: 1.0, health: 170, stride: 1.5, turn: 3, size: 1.12, gaits: DOG, trotBand: 0.15, swims: true, call: 'roar' },
+  hyena: { ground: true, grade: 0.64, model: Models.hyena, max: 14, walk: 1.3, run: 16, flee: 26, calm: 80, radius: 0.32, height: 0.85, health: 70, stride: 1.2, turn: 3.5, size: 1.05, forager: true, gaits: DOG, trotBand: 0.5, scavenger: true, call: 'hyena' },
+  elephant: { ground: true, grade: 0.38, model: Models.elephant, max: 14, walk: 1.1, run: 10.5, flee: 16, calm: 45, radius: 1.5, height: 3.3, health: 600, stride: 2.6, turn: 1.0, size: 1.3, gaits: HOOF, trotBand: 0.6, swims: true, call: 'trumpet' },
+  hippo: { ground: true, grade: 0.38, model: Models.hippo, max: 10, fearless: true, walk: 0.7, run: 9, flee: 0, calm: 20, radius: 1.0, height: 1.6, health: 420, stride: 1.2, turn: 1.4, size: 1.0, gaits: HOOF, trotBand: 0.7, swims: true, call: 'hippo' },
   // The desert's camels (a string of them, unbothered), and scorpions
   // there and in the badlands (small, and their sting poisons).
-  camel: { ground: true, grade: 0.41, model: Models.camel, max: 16, walk: 1.2, run: 10, flee: 22, calm: 60, radius: 0.6, height: 2.2, health: 180, stride: 2.0, turn: 1.8, size: 1.0, gaits: HOOF, trotBand: 0.4, call: 'camel' },
+  camel: { ground: true, grade: 0.41, model: Models.camel, max: 16, walk: 1.2, run: 14, flee: 22, calm: 60, radius: 0.6, height: 2.2, health: 180, stride: 2.0, turn: 1.8, size: 1.0, gaits: HOOF, trotBand: 0.4, call: 'camel' },
   scorpion: { ground: true, grade: 0.9, model: Models.scorpion, max: 10, fearless: true, walk: 0.25, run: 1.4, flee: 0, calm: 3, radius: 0.12, height: 0.12, health: 3, stride: 0.06, turn: 4, size: 1.6, gaits: DOG, trotBand: 0.5 },
   // A python, by the jungle's water and in its trees' roots (see #snake).
   // The shore's crabs, scuttling sideways about the beaches and the rocks at the water's edge; sea
@@ -163,7 +163,7 @@ const SPECIES = {
   // Goats, gone wild: small bands on the hills, the scrub and the badlands'
   // edges (lower than the mountain goats). Lured with grain like sheep; a
   // tame nanny gives milk (a pail: see Game).
-  goat: { ground: true, grade: 0.95, model: Models.goat, max: 30, walk: 1.0, run: 8, flee: 24, calm: 70, radius: 0.35, height: 0.95, health: 55, stride: 1.0, turn: 3, size: 1.0, gaits: HOOF, trotBand: 0.35, call: 'goat' },
+  goat: { ground: true, grade: 0.95, model: Models.goat, max: 30, walk: 1.0, run: 10.5, flee: 24, calm: 70, radius: 0.35, height: 0.95, health: 55, stride: 1.0, turn: 3, size: 1.0, gaits: HOOF, trotBand: 0.35, call: 'goat' },
   // Wild donkeys: small bands on the dry plains, the desert's edge and the
   // savanna, hardy and sure-footed. Settled like a horse; tame, it won't
   // take a saddle but carries big packs (see Game). A horse and a donkey,
@@ -2412,6 +2412,18 @@ export class Wildlife {
       const s = spot(260, 380, (x, z) => { const w = wildWeights(g, x, z, {}); return w.temperate + w.savanna + w.pine > 0.6; }, 6);
       if (s && Math.random() < 0.6) this.#spawnFlock('starling', s, Math.round(rnd(5, 9)));
     }
+    // (Come the night, the day's birds go to roost: the hawks and the gulls,
+    // the crows and the starlings, gone from the sky once out of sight.)
+    if ((ctx.night ?? 0) > 0.6) {
+      for (const a of this.animals) if ((a.kind === 'hawk' || a.kind === 'eagle' || a.kind === 'gull' || a.kind === 'vulture') && Math.hypot(a.x - cx, a.z - cz) > 60) a.gone = true;
+      for (const f of this.flocks) {
+        const at = f.centre ?? f.anchor;
+        if ((f.kind === 'starling' || f.kind === 'crow') && at && Math.hypot(at.x - cx, at.z - cz) > 80) {
+          f.done = true;
+          for (const b of f.birds) b.gone = true;
+        }
+      }
+    }
     // Gulls over the coast.
     if (day > 0.2 && count('gull') < 2) {
       const s = spot(120, 350, (x, z) => g.getOceanness(x, z) > 0.5, 10) ?? this.#coastSpot(ctx);
@@ -4028,7 +4040,7 @@ export class Wildlife {
       const h = away + (k / 24) * TAU;
       const off = Math.abs(angleTo(away, h));
       const { clear, wet, climb, pass } = look(h);
-      let score = Math.cos(off) * 3 + clear * 1.6 - wet * 1.1 - climb * 2.5 - (clear < 2 ? 6 : 0) - (clear === 0 ? 20 : 0);
+      let score = Math.cos(off) * 3 + clear * 1.6 - wet * 3.2 - climb * 2.5 - (clear < 2 ? 6 : 0) - (clear === 0 ? 20 : 0);
       // (Back past you only when every other way is shut: and then wide of
       // you, the further from you it would pass the better.)
       if (off > 2.3) score -= 4 + Math.max(0, 14 - Math.min(pass, near + 4)) * 0.9;
@@ -4122,7 +4134,7 @@ export class Wildlife {
     const stance = (!onFoot ? 1 : p.crouch ? (p.moving ? 0.45 : 0.3) * (1 - 0.05 * (p.sneak ?? 0)) : p.sprint ? 1.5 : p.moving ? 1 : 0.6) * (onFoot && p.quiet && p.moving ? 0.85 : 1); // (soft boots: your steps quieter)
     // (In tall grass you're half hidden: crouched in it, nearly.)
     const cover = onFoot ? (p.cover ?? 0) * (p.crouch ? 1 : 0.6) : 0;
-    const reach = sp.flee * stance * (1 - 0.55 * cover) * (onFoot && p.camo && p.crouch ? 0.6 : 1) * (t.above > 25 ? 0.5 : 1) * (onFoot ? this.#scent(a, ctx) : 1) * this.#wary(a);
+    const reach = 2 * sp.flee * stance * (1 - 0.55 * cover) * (onFoot && p.camo && p.crouch ? 0.6 : 1) * (t.above > 25 ? 0.5 : 1) * (onFoot ? this.#scent(a, ctx) : 1) * this.#wary(a);
     if (a.boss) this.#bossMind(a, sp, t, ctx);
     if (sp.predator?.ambush) this.#ambush(a, sp, t, dt, ctx);
     else if (sp.predator && !a.young) this.#stalk(a, sp, t, dt, ctx);
@@ -4369,7 +4381,7 @@ export class Wildlife {
       // You coming near catch its eye: it stops, head up, and watches you
       // a while (a rabbit sits up), then goes back to what it was doing.
       a.alertCool = Math.max(0, a.alertCool - dt);
-      if (t.d < sp.flee * (ctx.tame ? 1.3 : 1.8) * this.#wary(a) * (1 - 0.55 * (onFoot ? (p.cover ?? 0) : 0)) && a.alertCool <= 0 && a.state !== 'alert' && a.state !== 'rest') {
+      if (t.d < 2 * sp.flee * (ctx.tame ? 1.3 : 1.8) * this.#wary(a) * (1 - 0.55 * (onFoot ? (p.cover ?? 0) : 0)) && a.alertCool <= 0 && a.state !== 'alert' && a.state !== 'rest') {
         a.state = 'alert';
         a.timer = rnd(2.5, 6);
         a.alertCool = rnd(15, 35);
@@ -5199,6 +5211,12 @@ export class Wildlife {
     if (this.#falling(a, dt, ctx)) return;
     const t = this.#threat(a, ctx);
     const scared = (!ctx.tame && t.d3 < SPECIES.songbird.flee) || !!this.#wildfireAt(a.x, a.z, ctx, 20);
+    // (At night, up in its tree, asleep: still, quiet, staying put; only right
+    // under it, or a fire, puts it up. One left on the ground flies up to roost.)
+    if ((ctx.night ?? 0) > 0.6 && a.state === 'perch' && !((!ctx.tame && t.d3 < SPECIES.songbird.flee * 0.35) || this.#wildfireAt(a.x, a.z, ctx, 20))) {
+      a.timer = Math.max(a.timer, 5);
+      return;
+    }
     a.timer -= dt;
     if (a.state === 'perch' || a.state === 'ground') {
       // Look about; on the ground, hop and peck.
@@ -5424,6 +5442,7 @@ export class Wildlife {
   // dropping down to it to feed once nothing's about; up again the moment
   // anyone comes near, till it's gone.
   #carrion(ctx) {
+    if ((ctx.night ?? 0) > 0.6) return; // (the crows and the vultures find it come the morning)
     const c = ctx.camera.position;
     for (const k of this.animals) {
       if (k.alive || k.gone || k.state !== 'dead' || k.birdsCalled || (k.deadTime ?? 0) < 25 || !SPECIES[k.kind].ground) continue;

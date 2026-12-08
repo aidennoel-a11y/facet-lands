@@ -631,7 +631,7 @@ export class Game {
     const item = this.items.pick(origin, direction, reach);
     globalThis.__prof?.mark('  t: items');
     if (item && ITEMS[item.id]?.wild) found.push({ kind: 'vein', distance: item.distance, item, text: `${ITEMS[item.id].name}: cut it with a sickle` });
-    else if (item?.item.node) found.push({ kind: 'vein', distance: item.distance, item, text: `${ITEMS[item.id].name} in the rock: break it out with a pickaxe` });
+    else if (item?.item.node); // (Ore in the rock: no words over it. You see it, and break it out with a pickaxe.)
     else if (item) found.push({ kind: 'item', distance: item.distance, item, text: `Pick up ${ITEMS[item.id].name.toLowerCase()}` });
     globalThis.__prof?.mark('  t: before animals');
     const carcass = this.wildlife.aim(origin, direction, reach, true);
@@ -1008,8 +1008,21 @@ export class Game {
       }
       if (left) {
         if (left === stack.count) {
-          this.items.untake(t.item);
-          return this.hotbar?.flash('Your hands are full');
+          // (Your pack full: what's in your hand goes down where this lay, and this goes into your hand.)
+          const i = this.hotbar?.index ?? 0, held = this.inventory.slots[i];
+          if (!held) {
+            this.items.untake(t.item);
+            return this.hotbar?.flash('Your hands are full');
+          }
+          const at = t.item.item ?? t.item;
+          this.inventory.slots[i] = null;
+          this.inventory.changed();
+          this.items.drop(held, at.x ?? this.camera.position.x, (at.y ?? this.camera.position.y - 1) + 0.2, at.z ?? this.camera.position.z);
+          const rest = this.inventory.add(stack, i);
+          if (rest) this.items.drop({ ...stack, count: rest }, this.camera.position.x, this.camera.position.y - 1, this.camera.position.z);
+          this.sound?.call('pickup', 0, 0.5), this.#reach();
+          this.dirty = true;
+          return this.hotbar?.flash(`Dropped ${ITEMS[held.id].name.toLowerCase()}, took ${ITEMS[stack.id].name.toLowerCase()}`);
         }
         this.items.drop({ ...stack, count: left }, this.camera.position.x, this.camera.position.y - 1, this.camera.position.z);
       }
@@ -1134,7 +1147,6 @@ export class Game {
       this.harvested.set(t.tree.key, this.time);
       (this.pickedAt ??= new Map()).set(t.tree.key, { x: t.tree.x, z: t.tree.z });
       this.sound?.call('pickup', 0, 0.5), this.#reach();
-      if (id === 'berries' && this.#thorns(0.35, 'brambles')) return;
       return this.hotbar?.flash(`${ITEMS[id].name} ×${n}`);
     }
     if (t.kind === 'vine') {
@@ -1322,7 +1334,6 @@ export class Game {
         // (Sitting a while: rested, a little.)
         if (this.time < (this.satUntil ?? 0)) return this.hotbar?.flash('You sit, resting');
         this.satUntil = this.time + 8;
-        this.survival.energy = Math.min(100, this.survival.energy + 8);
         this.sound?.call('creak', 0, 0.3);
         return this.hotbar?.flash('You sit a while and rest');
       case 'orchardApple':
@@ -3930,7 +3941,7 @@ export class Game {
 
   #sleep(bed) {
     if (this.wildlife.animals.some((a) => a.hunting)) return this.hotbar?.flash("You can't sleep with danger this close");
-    if (this.night < 0.5 && this.survival.energy > 50) return this.hotbar?.flash('You can only sleep at night, or when worn out');
+    if (this.night < 0.5) return this.hotbar?.flash('You can only sleep at night');
     this.spawn = { x: bed.x, y: bed.y + 0.5 + this.controls.standingEye, z: bed.z };
     this.sleeping = { t: 0, bed, phase: 'down', morning: false };
     this.sound?.call('rustle', 0, 0.4);
@@ -4005,15 +4016,14 @@ export class Game {
     this.survival.sleep();
     // (A great bed: you wake whole. A bedroll on the hard ground: stiff, not quite rested.)
     if (s.bed.type === 'fancyBed') (this.survival.health = Math.min(100, this.survival.health + 40)), this.hotbar?.flash('You wake in the great bed, rested and whole');
-    else if (s.bed.type === 'bedroll') (this.survival.energy = Math.min(this.survival.energy, 75)), this.hotbar?.flash('You wake stiff from the hard ground');
-    else if (s.bed.type === 'strawBed') (this.survival.energy = Math.min(this.survival.energy, 85)), this.hotbar?.flash('You wake on the straw, rested, if a little itchy');
+    else if (s.bed.type === 'bedroll') this.hotbar?.flash('You wake stiff from the hard ground');
+    else if (s.bed.type === 'strawBed') this.hotbar?.flash('You wake on the straw, rested, if a little itchy');
     else this.hotbar?.flash('You wake, rested');
     // (Out in the rain all night, no roof over you: soaked, chilled, hardly rested.)
     if ((this.rainOnYou ?? 0) > 0.2) {
       const sv = this.survival;
       sv.wet = 1;
       sv.warmth = Math.max(5, sv.warmth - 35);
-      sv.energy = Math.min(sv.energy, 50);
       sv.health = Math.max(5, sv.health - 6);
       this.hotbar?.flash('A night out in the rain, no roof over you: soaked and chilled to the bone');
     }
@@ -4284,10 +4294,12 @@ export class Game {
     this.controls.onSkiCrash = (v) => (this.hurt(Math.min(40, (v - 9) * 2.2), 'a fall on your skis'), this.hotbar?.flash('You crash: too fast into that'));
     if (this.controls.gliding && glider >= 0 && (this.glideWear = (this.glideWear ?? 0) + dt) > 6) (this.glideWear = 0), this.inventory.wear(glider, 1);
     if (picks >= 0 && walking && this.controls.moving && this.controls.climbingSteep) {
-      this.survival.energy = Math.max(0, this.survival.energy - dt * 0.25);
       if ((this.pickWear = (this.pickWear ?? 0) + dt) > 4) (this.pickWear = 0), this.inventory.wear(picks, 1);
     }
-    this.controls.noSprint = heavy > 0.5 || this.survival.energy < 20;
+    // (Out of breath: no running till you've got some of it back.)
+    if (this.survival.energy <= 0.5) this.winded = true;
+    else if (this.survival.energy > 30) this.winded = false;
+    this.controls.noSprint = heavy > 0.5 || !!this.winded;
     // The day of this life, the season, the longest yet (survival only).
     // A great beast you're fighting: its name and health, till it's dead (a
     // moment more) or you've been out of the fight ten seconds.
@@ -4325,6 +4337,7 @@ export class Game {
     const canopy = cave === null ? Math.min(1, this.generator().getForestDensity(cam.x, cam.z) * 1.2) : 0;
     const feetY = cam.y - this.controls.eyeHeight, wadeW = this.controls.swimming ? null : this.waterAt(cam.x, cam.z);
     const wading = wadeW && wadeW.level > feetY + 0.05 ? Math.min(1, (wadeW.level - feetY) / 0.6) : 0;
+    this.controls.wadeDepth = wadeW ? Math.max(0, wadeW.level - feetY) : 0; // (slows you: see PlayerControls.currentSpeed)
     const e = {
       active: walking && this.survival.alive && !this.sleeping,
       moving: this.controls.moving, sprinting: this.controls.sprinting, swimming: this.controls.swimming, jumped, load: heavy,
@@ -4566,7 +4579,6 @@ export class Game {
     if (bite && this.blocking) {
       const quick = this.time - this.blocking.since < 0.3, i = this.hotbar.index;
       amount *= quick ? 0.1 : 0.4;
-      this.survival.energy = Math.max(0, this.survival.energy - (quick ? 2 : 6));
       if (this.inventory.slots[i]) this.inventory.wear(i, 1);
       this.sound?.call(quick ? 'clang' : 'thump', 0, 0.7);
       this.shake = Math.min(1, (this.shake ?? 0) + 0.25);
@@ -4647,7 +4659,7 @@ export class Game {
       // (A great beast's blow: thrown back; the ground shaking; your strength drained.)
       shove: (vx, vz, vy = 0) => (vy > 0 ? c.launch(vx, vy, vz) : ((c.push.x += vx), (c.push.z += vz))),
       shakeCam: (v) => (this.shake = Math.min(1.5, Math.max(this.shake ?? 0, v))),
-      drain: (n, text) => ((this.survival.energy = Math.max(0, this.survival.energy - n)), text && this.hotbar?.flash(text)),
+      drain: (n, text) => text && this.hotbar?.flash(text), // (your wind's only for running now: see Survival)
       poison: (kind = 'snake') => {
         if (this.inventory.feet && Math.random() < 0.6) return this.hotbar?.flash(kind === 'scorpion' ? 'A scorpion: its sting caught in your boot' : 'A rattlesnake struck: its fangs caught in your boot leather');
         this.survival.poison();
