@@ -2013,9 +2013,8 @@ game.look = myLook;
 game.felling.vortex = () => tornadoes.now;
 game.pave = (x, z) => grassCut.pave(x, z);
 // (A dodge: it takes your wind; none to spare, none to be had.)
-controls.canDodge = () => game.mode === 'creative' || game.survival.energy > 8;
+controls.canDodge = () => true;
 controls.onDodge = () => {
-  if (game.mode !== 'creative') game.survival.energy = Math.max(0, game.survival.energy - 6);
   sound.call('brush', 0, 0.5);
 };
 wildlife.onCrit = () => game.hotbar?.flash('A telling blow, to the head');

@@ -164,11 +164,8 @@ export class Survival {
     this.fresh = Math.max(0, (this.fresh ?? 0) - dt);
     const start = this.fresh > 0 ? 0.25 : 1;
     this.hunger = Math.max(0, this.hunger - dt * 0.042 * difficulty.drain * pressure.drain * work * fever * start * (this.full > 0 ? 0.35 : 1) - (e.jumped ?? 0) * 0.5);
-    // Your wind (the energy bar): it's only sprinting that spends it, some
-    // eight seconds flat out from full (less under a load); stop running and
-    // after a moment's breath it comes back, full again in five seconds or so.
-    if (e.sprinting && e.moving) (this.energy = Math.max(0, this.energy - dt * 12 * (1 + 0.5 * (e.load ?? 0)))), (this.breath = 1.2);
-    else if ((this.breath = Math.max(0, (this.breath ?? 0) - dt)) <= 0) this.energy = Math.min(100, this.energy + dt * 20);
+    // (No energy or breath to run out of: you run as long as you like. `energy` stays full, for old saves.)
+    this.energy = 100;
     // Thirst: faster (half an hour or so), and far faster in the heat.
     const heat = 1 + (e.heat ?? 0) * (0.6 + 0.4 * (e.day ?? 1));
     this.thirst = Math.max(0, this.thirst - dt * 0.055 * difficulty.drain * pressure.drain * heat * fever * start * (e.sprinting ? 2.2 : e.moving ? 1.15 : 1) - (e.jumped ?? 0) * 0.25);

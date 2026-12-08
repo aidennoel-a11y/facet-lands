@@ -7,7 +7,6 @@ const BARS = [
   ['hunger', 'Hunger', '#d8903a', `<path d="M8 6c-3 6 0 10 3 11l-1 11h4l-1-11c3-1 6-5 3-11zM22 4c-2 4-3 10 0 12l-1 12h4V4z"/>`],
   ['thirst', 'Thirst', '#3a9ae0', `<path d="M16 3S7 14 7 20a9 9 0 0 0 18 0c0-6-9-17-9-17z"/>`],
   ['warmth', 'Warmth', '#f06a2a', `<path d="M16 2c1 6 8 8 8 16a8 8 0 0 1-16 0c0-4 2-6 3-8 1 3 3 4 3 4 0-5-1-8 2-12z"/>`],
-  ['energy', 'Energy', '#e8d24a', `<path d="M18 2L6 18h8l-2 12 12-16h-8z"/>`],
 ];
 const GROUPS = ['Tools', 'Materials', 'Trophies', 'Food', 'Herbs', 'Farming', 'Worn', 'Building', 'Spawners'];
 
@@ -58,7 +57,7 @@ export class Hud {
   constructor(root) {
     this.root = root;
     root.innerHTML = `
-      <div class="vitals" aria-label="Health, hunger, thirst, warmth and energy">
+      <div class="vitals" aria-label="Health, hunger, thirst and warmth">
         ${BARS.map(([id, label, colour, icon]) => `<div class="vital" data-vital="${id}" title="${label}"><svg viewBox="0 0 32 32" aria-hidden="true" fill="${colour}">${icon}</svg><span class="vital-bar"><i style="background:${colour}"></i></span></div>`).join('')}
         <div class="worn worn-coat" hidden title="Wearing"></div>
         <div class="worn worn-armour" hidden title="Wearing"></div>
@@ -228,7 +227,6 @@ export class Hud {
     if ((info.overheating ?? 0) > 30) chips.push(['bleed', info.overheating > 90 ? 'Overheating: get up out of here' : 'Hot: too deep']);
     if (info.blizzard) chips.push(['wet', 'Blizzard']);
     if (info.coldWater > 0.25) chips.push(['wet', info.coldWater > 0.8 ? 'Icy water' : 'Cold water']);
-    if (survival.energy < 20) chips.push(['tired', survival.energy <= 0.5 ? 'Out of breath' : 'Winded']);
     if (survival.wet > 0.3) chips.push(['wet', survival.wet > 0.7 ? 'Soaked through' : 'Soaked']);
     else if (survival.wet > 0.08) chips.push(['wet', 'Damp']);
     if ((survival.hypo ?? 0) > 0.15) chips.push(['bleed', survival.hypo > 0.6 ? 'Hypothermia: get warm now' : 'Hypothermia']);

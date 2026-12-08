@@ -4297,9 +4297,7 @@ export class Game {
       if ((this.pickWear = (this.pickWear ?? 0) + dt) > 4) (this.pickWear = 0), this.inventory.wear(picks, 1);
     }
     // (Out of breath: no running till you've got some of it back.)
-    if (this.survival.energy <= 0.5) this.winded = true;
-    else if (this.survival.energy > 30) this.winded = false;
-    this.controls.noSprint = heavy > 0.5 || !!this.winded;
+    this.controls.noSprint = heavy > 0.5;
     // The day of this life, the season, the longest yet (survival only).
     // A great beast you're fighting: its name and health, till it's dead (a
     // moment more) or you've been out of the fight ten seconds.
@@ -4366,13 +4364,6 @@ export class Game {
       if (e.hotSpring && this.grime < 0.05 && !this.bathed) (this.bathed = true), this.survival.energy = Math.min(100, this.survival.energy + 10);
       if (!e.hotSpring) this.bathed = false;
     }
-    // Panting after a long run: a while of hard breathing once you stop (longer, the longer you ran).
-    if (e.active && this.controls.sprinting && this.controls.moving) this.runFor = (this.runFor ?? 0) + dt;
-    else if ((this.runFor ?? 0) > 0) {
-      if (this.runFor > 7) this.panting = Math.max(this.panting ?? 0, Math.min(10, 2 + this.runFor * 0.3));
-      this.runFor = 0;
-    }
-    if (this.survival.energy < 12 && e.active && this.controls.moving) this.panting = Math.max(this.panting ?? 0, 2);
     // (Running through the dark: heard, crashing through the brush. See Wildlife.noise.)
     if (e.active && e.sprinting && e.moving && (e.night ?? 0) > 0.5 && (this.runNoise = (this.runNoise ?? 0) - dt) <= 0) (this.runNoise = 2), this.wildlife.noise?.(cam.x, cam.z, 0.35);
     if (this.survival.deepHot > 50 && e.active) this.panting = Math.max(this.panting ?? 0, 1 + (this.survival.deepHot - 50) / 40); // (gasping in the heat)
