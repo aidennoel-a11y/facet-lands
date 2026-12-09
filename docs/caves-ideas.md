@@ -24,7 +24,7 @@ ideas-200-c, `D` ideas-100-d, `F` ideas-100-f-explore). Only those marked
 
 ## More interesting
 
-8. Geodes (B #13) and geode rooms (C #128): crack one open for crystals.
+8. **Done (v325).** Geodes (B #13) and geode rooms (C #128): crack one open for crystals.
 9. Cave pearls in still pools (C #130); crayfish in the streams (C #132).
 10. A cave river to float down on a raft (B #27, C #150).
 11. A tidal cave that floods as the tide comes in (B #22).
@@ -51,13 +51,13 @@ hollows (fireflies, glow-worms). All **New** unless a number's given.
 
 19. **Lush:** a small pool with frogs and a trickle of water down the wall
     from the land above; moss you can gather as bedding or a bandage.
-20. **Volcanic:** obsidian at the lava's cooled edges (C #155); sulphur
+20. **Done (v325).** **Volcanic:** obsidian at the lava's cooled edges (C #155); sulphur
     crusts round vents (no trip to the hot springs for it); lava that now
     and then surges up its banks, the crust cracking first.
 21. **Ice:** frozen waterfalls you can climb with picks; an animal frozen
     in the wall (C #143); ice that cracks underfoot over black water.
 22. **Dry sandstone:** sand slopes that slide under you; old dry bones and
-    a fossil in the wall (C #136); wind-carved arches.
+    a fossil in the wall (C #136); wind-carved arches. (Fossils and arches done, v325.)
 23. **Crystal caverns:** crystals that ring when struck, a note each, the
     sound carrying round the chamber (F #18, the humming door); a cluster
     that refracts your torch into coloured light on the walls.
@@ -66,12 +66,12 @@ hollows (fireflies, glow-worms). All **New** unless a number's given.
     dark, and some that make you see things (A #85, the wrong ones).
 25. **Root caves:** roots you can climb up and out through, into the
     jungle above; a burrowing animal's den in among them.
-26. **Spiders' dens:** egg sacs to burn with a torch; old wrapped bundles
+26. **Spiders' dens:** egg sacs to burn with a torch (done, v325; webs burn too, and spiders wait in them); old wrapped bundles
     in the webs with something useful inside (a lost traveller's kit).
 27. **Silver mist caverns:** the mist rising and falling over the hours so
     a passage is clear one time and hidden the next; sound muffled in it.
 28. **Firefly hollows:** the fireflies scattering from your torch and
-    gathering again when it's put out (best seen in the dark); a jar to
+    gathering again when it's put out (best seen in the dark) (done, v325); a jar to
     catch some, a light that needs no fire.
 
 ## Recommended first

@@ -8,6 +8,10 @@ const MAX = 8; // (spiders about you at once, at most)
 export const BROOD = { name: 'The Broodmother', size: 3.1, health: 1100, bite: 30 };
 const BROOD_TINT = new Color(0.95, 0.55, 0.5), PLAIN = new Color(1, 1, 1), BURNT = new Color(0.25, 0.12, 0.08);
 const bX = new Vector3(), bY = new Vector3(), bZ = new Vector3(), basis = new Matrix4(), off = new Vector3();
+// (Scratch, for drawing them each frame without making anything new.)
+const dm = new Matrix4(), dq = new Quaternion(), dq2 = new Quaternion(), dq3 = new Quaternion(), dp = new Vector3(), dsc = new Vector3(), da = new Vector3(), db = new Vector3(), dc = new Vector3(), ddir = new Vector3(), dbody = new Vector3();
+const DUP = new Vector3(0, 1, 0), DX = new Vector3(1, 0, 0), DZ = new Vector3(0, 0, 1);
+const SPIDER_DEN = 8; // (the cave kind: see CaveField.biomeAt)
 const LEGS = 8;
 const PIVOT = 0.5; // (its middle, up from its feet: what it turns over about, dying)
 
@@ -129,7 +133,15 @@ export class CaveSpiders {
       this.wait = 2;
       for (const s of this.spiders) if (!ctx.under || Math.hypot(s.x - eye.x, s.y - eye.y, s.z - eye.z) > (s.boss ? 170 : 90)) s.gone = true;
       if (ctx.under && ctx.alive !== false) this.#brood(ctx, feet);
-      if (ctx.under && this.spiders.filter((s) => s.alive && !s.boss).length < 3 && Math.random() < 0.45) {
+      // (Their dens are where they live: more of them there, more still while the den's egg sacs
+      // are whole (burn them, and it quietens: see CaveLayer.burnEggs); elsewhere, the odd one.)
+      const den = ctx.under && ctx.caves.biomeAt?.(eye.x, feet + 1, eye.z) === SPIDER_DEN;
+      const brood = den ? Math.min(3, ctx.nests?.(eye.x, eye.z) ?? 0) : 0;
+      const most = den ? 3 + (brood > 2 ? 2 : brood > 0 ? 1 : 0) : 2, chance = den ? 0.45 + brood * 0.12 : 0.3;
+      const live = this.spiders.filter((s) => s.alive && !s.boss).length;
+      // (In a den, now and then one waiting in a web, out of the dark ahead.)
+      if (den && live < most && Math.random() < chance * 0.6) this.#inWeb(ctx, eye, feet);
+      else if (ctx.under && live < most && Math.random() < chance) {
         // (Out of the dark a way off, somewhere it can stand.)
         for (let tries = 0; tries < 30; tries++) {
           const a = rnd(0, TAU), d = rnd(22, 45), x = eye.x + Math.sin(a) * d, z = eye.z + Math.cos(a) * d;
@@ -184,6 +196,55 @@ export class CaveSpiders {
     }
   }
 
+  // One waiting in a web, a way off, out of your sight: still till you blunder into a web
+  // near it (or come close, or burn its web), then it drops and comes for you.
+  #inWeb(ctx, eye, feet) {
+    const webs = ctx.webs?.(eye.x, eye.z, 45) ?? [];
+    const free = webs.filter((w) => {
+      const d = Math.hypot(w.x - eye.x, w.z - eye.z);
+      return d > 14 && Math.abs(w.y - feet) < 10 && !this.spiders.some((s) => s.web === w);
+    });
+    if (!free.length) return;
+    const w = free[Math.floor(Math.random() * free.length)];
+    // (On the face of it toward you, head down.)
+    let nx = -Math.sin(w.yaw), nz = Math.cos(w.yaw);
+    if (nx * (eye.x - w.x) + nz * (eye.z - w.z) < 0) (nx = -nx), (nz = -nz);
+    const size = rnd(0.85, 1.25), s = { x: w.x, y: w.y - 0.3 * size, z: w.z, heading: 0, size, alive: true, health: 55 * size, state: 'web', web: w, timer: 0, cool: 0, gait: 0, speed: 0, rear: 0, dead: 0, shy: 0 };
+    s.n = [nx, 0, nz];
+    s.f = [0, -1, 0];
+    this.spiders.push(s);
+  }
+
+  // A spider in its web lets go and comes for you.
+  #drop(s, ctx) {
+    s.web = null;
+    s.state = 'hunt';
+    s.falling = true;
+    s.vy = 0;
+    s.n = [0, 1, 0];
+    this.#tangent(s);
+    ctx?.sound?.call('hiss', ctx.pan(s.x, s.z), 0.5);
+  }
+
+  /** You're caught in a web at (x, y, z): the spiders feel it. Those in webs near drop; those about come. */
+  tugged(x, y, z) {
+    for (const s of this.spiders) {
+      if (!s.alive || Math.hypot(s.x - x, s.y - y, s.z - z) > 28) continue;
+      if (s.state === 'web') s.dropOn = true; // (on its next turn: see #think)
+      else s.state = 'hunt';
+    }
+  }
+
+  /** A web burnt (see CaveLayer.burnWeb): the one waiting in it drops out, singed and angry. */
+  webBurnt(w) {
+    for (const s of this.spiders) if (s.web === w) s.dropOn = true;
+  }
+
+  /** Something's roused them (their eggs burnt): those within `r` of (x, y, z) come hunting. */
+  alarm(x, y, z, r) {
+    for (const s of this.spiders) if (s.alive && Math.hypot(s.x - x, s.y - y, s.z - z) < r) s.state === 'web' ? (s.dropOn = true) : ((s.state = 'hunt'), (s.cool = Math.max(s.cool, 0.8)));
+  }
+
   /** Testing: the Broodmother here. */
   spawnBrood(x, y, z) {
     this.spiders.push({ x, y, z, heading: 0, size: BROOD.size, alive: true, health: BROOD.health, maxHealth: BROOD.health, boss: BROOD, key: `brood@test`, spider: true, state: 'lurk', timer: 1, cool: 0, gait: 0, speed: 0, rear: 0, dead: 0, shy: 0, call: 8 });
@@ -212,9 +273,20 @@ export class CaveSpiders {
     // A light thrust at it: it shies off a moment.
     const lit = (ctx.fear ?? []).some((f) => Math.hypot(f.x - s.x, f.z - s.z) < 3.5);
     if (lit && s.shy <= 0 && d < 4 && Math.random() < dt * 1.5) (s.shy = rnd(2, 4)), ctx.sound?.call('hiss', ctx.pan(s.x, s.z), 0.6);
+    // In its web: still, waiting (the web's gone, or it's felt you, or you're right by it: it drops).
+    if (s.state === 'web') {
+      if (s.dropOn || s.web?.burnt || (ctx.alive !== false && Math.hypot(d, feet - s.y) < 6)) this.#drop(s, ctx);
+      return;
+    }
     let want = s.heading, speed = 0;
+    // (It comes for you once it knows you're there: it sees you, or your light, with no rock
+    // between, or you're right on it. Looked at now and then, not every moment.)
+    if ((s.look2 = (s.look2 ?? 0) - dt) <= 0) {
+      s.look2 = 0.4 + Math.random() * 0.3;
+      s.sees = Math.hypot(d, feet - s.y) < 6 || !!ctx.caves.clearLine?.(s.x, s.y + 0.5 * s.size, s.z, eye.x, eye.y - 0.4, eye.z);
+    }
     if (ctx.alive === false) s.state = 'lurk';
-    else if (s.state === 'lurk' && d < (s.boss ? 45 : 20) && level) (s.state = 'hunt'), ctx.sound?.call('hiss', ctx.pan(s.x, s.z), s.boss ? 1 : 0.4);
+    else if (s.state === 'lurk' && d < (s.boss ? 45 : 20) && level && (s.sees || s.boss)) (s.state = 'hunt'), ctx.sound?.call('hiss', ctx.pan(s.x, s.z), s.boss ? 1 : 0.4);
     s.hunting = s.state !== 'lurk';
     // (The Broodmother, fighting: now and then she calls her brood to her.)
     if (s.boss && s.hunting && (s.call -= dt) <= 0) {
@@ -422,13 +494,15 @@ export class CaveSpiders {
       const a = list[i];
       for (let j = i + 1; j < list.length; j++) {
         const b = list[j];
+        if (a.state === 'web' || b.state === 'web') continue; // (one still in its web stays put)
         const min = 0.85 * (a.size + b.size), dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, d = Math.hypot(dx, dy, dz);
         if (d >= min || d < 1e-4) continue;
-        const push = (min - d) / d / 2, wa = a.alive ? 1 : 0, wb = b.alive ? 1 : 0;
+        const push = (min - d) / d / 2, wa = a.alive, wb = b.alive;
         if (!wa && !wb) continue;
-        const sa = wb ? (wa ? 1 : 0) : 2, sb = wa ? (wb ? 1 : 0) : 2;
-        if (wa) (a.x -= dx * push * sb), (a.z -= dz * push * sb);
-        if (wb) (b.x += dx * push * sa), (b.z += dz * push * sa);
+        // (Two live ones each move half the way apart; one by a dead one moves all of it, the dead one lying where it fell.)
+        const fa = wb ? 1 : 2, fb = wa ? 1 : 2;
+        if (wa) (a.x -= dx * push * fa), (a.z -= dz * push * fa);
+        if (wb) (b.x += dx * push * fb), (b.z += dz * push * fb);
       }
     }
   }
@@ -463,6 +537,7 @@ export class CaveSpiders {
   /** It's struck (`sharp`: how keen the blade or point): returns 'dead' or 'hurt'. */
   wound(s, sharp = 1) {
     s.health -= 20 * sharp;
+    if (s.state === 'web') this.#drop(s, null); // (struck in its web: it lets go)
     s.state = 'hunt';
     s.cool = Math.max(s.cool, 0.6);
     if (s.health > 0) return 'hurt';
@@ -477,7 +552,9 @@ export class CaveSpiders {
   }
 
   #draw(ctx) {
-    const m = new Matrix4(), q = new Quaternion(), q2 = new Quaternion(), p = new Vector3(), sc = new Vector3(), a = new Vector3(), b = new Vector3(), dir = new Vector3(), UP = new Vector3(0, 1, 0);
+    // (None about, and none drawn last time: nothing to send to the graphics card. Most of the time, that.)
+    if (!this.spiders.length && !this.bodies.count) return;
+    const m = dm, q = dq, q2 = dq2, p = dp, sc = dsc, a = da, b = db, dir = ddir, UP = DUP;
     let n = 0, l = 0;
     for (const s of this.spiders) {
       if (n >= MAX) break;
@@ -495,16 +572,15 @@ export class CaveSpiders {
       bZ.set(ff[0], ff[1], ff[2]);
       bX.crossVectors(bY, bZ);
       q.setFromRotationMatrix(basis.makeBasis(bX, bY, bZ));
-      if (dead) q.multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), side * Math.PI * (over + 0.06 * Math.sin(Math.min(1, s.dead / 1.1) * Math.PI * 3) * (1 - curl * 0.5))));
-      else if (rear) q.multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -rear));
+      if (dead) q.multiply(dq3.setFromAxisAngle(DZ, side * Math.PI * (over + 0.06 * Math.sin(Math.min(1, s.dead / 1.1) * Math.PI * 3) * (1 - curl * 0.5))));
+      else if (rear) q.multiply(dq3.setFromAxisAngle(DX, -rear));
       const bob = dead ? (0.35 * Math.sin(Math.PI * t) - 0.05 * over) * k : Math.abs(Math.sin(s.gait * 2)) * 0.04 * k;
       // (Everything turned about its middle, PIVOT up from its feet.)
       const lift = PIVOT * k + bob;
-      const pivot = p.set(s.x + nn[0] * lift, s.y + nn[1] * lift, s.z + nn[2] * lift).clone();
+      const pivot = (s.pivot ??= new Vector3()).set(s.x + nn[0] * lift, s.y + nn[1] * lift, s.z + nn[2] * lift);
       s.q = (s.q ?? new Quaternion()).copy(q);
-      s.pivot = pivot;
       const world = (lx, ly, lz, out) => out.set(lx * k, (ly - PIVOT) * k, lz * k).applyQuaternion(q).add(pivot);
-      m.compose(world(0, 0, 0, new Vector3()), q, sc.setScalar(k));
+      m.compose(world(0, 0, 0, dbody), q, sc.setScalar(k));
       this.bodies.setColorAt(n, s.burnt ? BURNT : s.boss ? BROOD_TINT : PLAIN);
       this.bodies.setMatrixAt(n++, m);
       // The legs: four a side, each a thigh up and out to the knee and a
@@ -521,7 +597,9 @@ export class CaveSpiders {
         const kneeY = mix(0.95 + lift * 0.5, 0.15), footY = mix(lift, 0.35);
         world(hipX, 0.5, hipZ, a);
         world(kneeX, kneeY, kneeZ, b);
-        for (const [from, to, thick] of [[a, b, 0.07], [b, world(footX, footY, footZ, new Vector3()), 0.05]]) {
+        world(footX, footY, footZ, dc);
+        for (let seg = 0; seg < 2; seg++) {
+          const from = seg ? b : a, to = seg ? dc : b, thick = seg ? 0.05 : 0.07;
           if (l >= this.legs.instanceMatrix.count) break;
           dir.subVectors(to, from);
           const len = dir.length();

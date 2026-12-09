@@ -1,9 +1,10 @@
-import { BoxGeometry, BufferAttribute, BufferGeometry, Color, ConeGeometry, CylinderGeometry, DodecahedronGeometry, IcosahedronGeometry, LatheGeometry, Quaternion, TetrahedronGeometry, Vector2, Vector3 } from 'three';
+import { BoxGeometry, BufferAttribute, BufferGeometry, Color, ConeGeometry, CylinderGeometry, DodecahedronGeometry, IcosahedronGeometry, LatheGeometry, Quaternion, TetrahedronGeometry, TorusGeometry, Vector2, Vector3 } from 'three';
 import { edgeTable, triTable } from 'three/addons/objects/MarchingCubes.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { hash2 } from '../../noise/random.js';
 import { CaveField, VOLCANIC_BELOW } from './CaveField.js';
 import { shroomHeight, shroomOf } from './giantShrooms.js';
+import { SURGE_RISE } from './lavaSurge.js';
 
 const UP = new Vector3(0, 1, 0);
 
@@ -15,6 +16,7 @@ const CORNERS = [
   [0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0],
   [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1],
 ];
+const CX = CORNERS.map((c) => c[0]), CY = CORNERS.map((c) => c[1]), CZ = CORNERS.map((c) => c[2]); // (the same, each way)
 const EDGES = [
   [0, 1], [1, 2], [2, 3], [3, 0],
   [4, 5], [5, 6], [6, 7], [7, 4],
@@ -86,6 +88,48 @@ export function caveAt(grid, x, y, z) {
 // lies in sheets and drifts, with bare stone between.
 const mossField = (x, y, z) => 0.5 + 0.25 * Math.sin(x * 0.23 + y * 0.11 + Math.sin(z * 0.17) * 2) + 0.25 * Math.sin(z * 0.21 - y * 0.13 + Math.sin(x * 0.19) * 2);
 const MOSS = [0x4a6a2e, 0x55783a, 0x3e5e28, 0x608a40, 0x4f7034];
+
+
+// The shapes the decorations are made of, each made once at unit size and
+// copied (and sized) for every stalagmite, fern or boulder: far quicker than
+// making every one afresh. (Without texture coordinates: nothing here uses them.)
+const UNIT_MAKERS = {
+  box: () => new BoxGeometry(1, 1, 1).toNonIndexed(),
+  dodec: () => new DodecahedronGeometry(1, 0),
+  stem: () => new CylinderGeometry(0.018, 0.03, 1, 5).toNonIndexed(),
+  cyl105: () => new CylinderGeometry(1, 1.05, 1, 6, 1).toNonIndexed(),
+  cyl108: () => new CylinderGeometry(1, 1.08, 1, 6, 1).toNonIndexed(),
+  ico0: () => new IcosahedronGeometry(1, 0).toNonIndexed(),
+  ico1: () => new IcosahedronGeometry(1, 1),
+  tet: () => new TetrahedronGeometry(1),
+  cone4: () => new ConeGeometry(1, 1, 4, 1).toNonIndexed(),
+  cone5: () => new ConeGeometry(1, 1, 5, 1).toNonIndexed(),
+  cone6: () => new ConeGeometry(1, 1, 6, 1).toNonIndexed(),
+  cone7: () => new ConeGeometry(1, 1, 7, 1).toNonIndexed(),
+};
+const UNITS = new Map();
+function unit(key) {
+  let g = UNITS.get(key);
+  if (!g) {
+    g = UNIT_MAKERS[key]();
+    g.deleteAttribute('uv');
+    UNITS.set(key, g);
+  }
+  return g.clone();
+}
+// (A colour set from a hex number, remembered: converting it afresh for every face was a good part of the work.)
+const HEX = new Map();
+class FastColor extends Color {
+  set(v, ...rest) {
+    if (typeof v !== 'number' || rest.length) return super.set(v, ...rest);
+    let c = HEX.get(v);
+    if (!c) HEX.set(v, (c = new Color(v)));
+    this.r = c.r;
+    this.g = c.g;
+    this.b = c.b;
+    return this;
+  }
+}
 
 /**
  * Samples the cave field for one chunk. The grid stores caves + entrance
@@ -357,7 +401,8 @@ export function meshChunk(grid, field, out = {}) {
     return true;
   };
   const lavaGlow = (x, y, z) => {
-    const key = `${Math.round(x * 4)},${Math.round(y * 4)},${Math.round(z * 4)}`;
+    // (Keyed by a number, not a string: a quarter-metre lattice within the chunk, which is all it's asked about.)
+    const key = (Math.round((x - x0) * 4) + 512) + 2048 * ((Math.round((z - z0) * 4) + 512) + 2048 * (Math.round(y * 4) + 8192));
     let v = lavaLit.get(key);
     if (v !== undefined) return v;
     v = 0;
@@ -478,10 +523,7 @@ export function meshChunk(grid, field, out = {}) {
           const fieldAt = (fu, fv, fw) => {
             fu = Math.min(1, Math.max(0, fu)); fv = Math.min(1, Math.max(0, fv)); fw = Math.min(1, Math.max(0, fw));
             let sum = 0;
-            for (let q = 0; q < 8; q++) {
-              const [ox, oy, oz] = CORNERS[q];
-              sum += c[q] * (ox ? fu : 1 - fu) * (oy ? fv : 1 - fv) * (oz ? fw : 1 - fw);
-            }
+            for (let q = 0; q < 8; q++) sum += c[q] * (CX[q] ? fu : 1 - fu) * (CY[q] ? fv : 1 - fv) * (CZ[q] ? fw : 1 - fw);
             return sum;
           };
           const hS = 0.2;
@@ -713,7 +755,9 @@ export function liquidChunk(grid, field, pools, obstacles = []) {
         // (Lava wherever the floor dips under its level, rock under the floor:
         // whole, never with holes in it, and never water.)
         // (And only in a cave: open air over it, never lava lying in the solid rock.)
-        if (vf.floor < vf.lava && f(x, vf.floor - 1, z) >= 0 && f(x, vf.lava + 0.4, z) < 0 && f(x, vf.lava + 1.6, z) < 0 && vf.lava > (level ?? -Infinity)) (level = vf.lava), (levelAt = (px, pz) => field.volcanicFloor(px, pz).lava), (molten = true);
+        // (And over its low banks, where it surges up: there the sheet lies hidden in the rock until it does. See lavaSurge.)
+        const top = Math.max(vf.lava, vf.floor);
+        if (vf.floor < vf.lava + SURGE_RISE && f(x, vf.floor - 1, z) >= 0 && f(x, top + 0.4, z) < 0 && f(x, top + 1.6, z) < 0 && vf.lava > (level ?? -Infinity)) (level = vf.lava), (levelAt = (px, pz) => field.volcanicFloor(px, pz).lava), (molten = true);
       }
       if (level === null) continue;
       const isLava = molten || biomeIn(grid, x, level, z) === 2;
@@ -794,7 +838,9 @@ export function decorateChunk(grid, field) {
   const plants = []; // (the soft growths on the floor: never solid, see CaveLayer)
   let into = parts;
   const obstacles = [];
-  const webs = []; // [x, y, z, R, ...]: the spiders' webs
+  const webs = []; // [x, y, z, R, yaw, ...]: the spiders' webs (yaw: the way across their face)
+  const webParts = [], webRanges = []; // (drawn on their own, each web's run of vertices kept: a web burnt is taken out. See CaveLayer.)
+  let webVerts = 0;
   const floors = []; // [x, y, z, random, roof, ...]: open cave floor, for the finds (see below)
   const roofs = []; // [x, y, z, random, ...]: high roofs, for bats
   const pools = [];
@@ -802,18 +848,25 @@ export function decorateChunk(grid, field) {
   const geysers = []; // [x, lip y, z, strength, ...]: the steaming ones
   const lights = []; // [x, y, z, kind, ...]: glowing things that light the cave round them (0 glow-worms, 1 glowcaps, 4 fireflies)
   const drift = []; // [x, y, z, kind, ...]: things drifting in the air (see CaveLayer): 0 a bank of mist, 1 a swarm of fireflies
+  const eggs = []; // [x, y, z, r, clutch, ...]: the spiders' egg sacs, to be burnt (see CaveLayer)
+  let clutches = 0;
+  const found = []; // (finds laid with what they're found by: sulphur round a vent, obsidian at the lava's edge; see features below)
+  let geodes = hash2(grid.cx, grid.cz, seed + 91) < 0.3 ? 1 : 0; // (a geode room in some chunks: see geodeRoom)
   const step = cell * 2;
   const f = (x, y, z) => Math.min(gridHeight(grid, x, z) - y, sampleGrid(grid, x, y, z));
-  const tmp = new Color(), low = new Color(), tip = new Color();
+  const tmp = new FastColor(), low = new FastColor(), tip = new FastColor();
 
   const piece = (g, x, y, z, colourAt, glow = null) => {
     const pos = g.attributes.position;
     const colors = new Float32Array(pos.count * 3), glows = new Float32Array(pos.count * 3), skyArr = new Float32Array(pos.count);
+    const py = pos.array;
     for (let v = 0; v < pos.count; v += 3) {
-      colourAt(tmp, (pos.getY(v) + pos.getY(v + 1) + pos.getY(v + 2)) / 3, v);
-      for (let q = 0; q < 3; q++) {
-        colors.set([tmp.r, tmp.g, tmp.b], (v + q) * 3);
-        if (glow) glows.set(glow, (v + q) * 3);
+      colourAt(tmp, (py[v * 3 + 1] + py[v * 3 + 4] + py[v * 3 + 7]) / 3, v);
+      for (let q = 0, o = v * 3; q < 3; q++, o += 3) {
+        colors[o] = tmp.r;
+        colors[o + 1] = tmp.g;
+        colors[o + 2] = tmp.b;
+        if (glow) (glows[o] = glow[0]), (glows[o + 1] = glow[1]), (glows[o + 2] = glow[2]);
       }
     }
     skyArr.fill(entrances.length ? CaveField.skyLight(entrances, x, y, z) : 0.03);
@@ -838,7 +891,7 @@ export function decorateChunk(grid, field) {
   };
   const cone = (x, y, z, radius, height, down, s, kind) => {
     const pal = PALETTES[kind], [lo, hi] = shades(kind, x, z);
-    const g = new ConeGeometry(radius, height, kind === 2 ? 6 : kind === 3 ? 5 : 6, 1).toNonIndexed();
+    const g = unit(`cone${kind === 3 ? 5 : 6}`).scale(radius, height, radius);
     g.deleteAttribute('uv');
     if (down) g.rotateX(Math.PI);
     g.rotateY(s * 6.28);
@@ -888,7 +941,7 @@ export function decorateChunk(grid, field) {
     }, kind === 3 ? [0.03, 0.06, 0.09] : null);
   };
   const box = (x, y, z, w, h, d, colour, glow = null, ry = 0) => {
-    const g = new BoxGeometry(w, h, d).toNonIndexed();
+    const g = unit('box').scale(w, h, d);
     g.deleteAttribute('uv');
     g.rotateY(ry);
     g.translate(x - x0, y, z - z0);
@@ -897,7 +950,7 @@ export function decorateChunk(grid, field) {
 
   // A boulder fallen from the roof long ago, half sunk in the floor.
   const boulder = (x, y, z, r, colour, s, glow = null) => {
-    const g = new DodecahedronGeometry(r, 0);
+    const g = unit('dodec').scale(r, r, r);
     g.deleteAttribute('uv');
     g.scale(1 + s * 0.4, 0.6 + s * 0.3, 1.2 - s * 0.3);
     g.rotateY(s * 6.28);
@@ -909,7 +962,7 @@ export function decorateChunk(grid, field) {
   const fern = (x, y, z, size, s) => {
     for (let k = 0; k < 5; k++) {
       const a = s * 6.28 + k * 1.3;
-      const g = new BoxGeometry(0.08 * size, 0.012, 0.55 * size).toNonIndexed();
+      const g = unit('box').scale(0.08 * size, 0.012, 0.55 * size);
       g.deleteAttribute('uv');
       g.translate(0, 0, 0.27 * size);
       g.rotateX(-0.55 - (k % 2) * 0.25);
@@ -923,14 +976,14 @@ export function decorateChunk(grid, field) {
   // opening along it and at its top (some knee-high, some up to your chest).
   const sprout = (x, y, z, s) => {
     const h = 0.4 + ((s * 37) % 1) * 1.0;
-    const stem = new CylinderGeometry(0.018, 0.03, h, 5).toNonIndexed();
+    const stem = unit('stem').scale(1, h, 1);
     stem.deleteAttribute('uv');
     stem.rotateZ(((s * 13) % 1 - 0.5) * 0.3);
     stem.translate(x - x0, y + h / 2, z - z0);
     piece(stem, x, y, z, (c) => c.set(0x8aa860));
     for (let k = 0; k < 5; k++) {
       const t = 0.35 + k * 0.15, a = s * 30 + k * 2.4, size = 0.12 + (k === 4 ? 0.12 : k * 0.03);
-      const leaf = new BoxGeometry(size * 2, 0.012, size).toNonIndexed();
+      const leaf = unit('box').scale(size * 2, 0.012, size);
       leaf.deleteAttribute('uv');
       leaf.translate(size, 0, 0);
       leaf.rotateZ(k === 4 ? 0.5 : 0.25);
@@ -983,9 +1036,9 @@ export function decorateChunk(grid, field) {
     for (let k = 0; k < n; k++) {
       const a = s * 6.28 + k * 2.39, tilt = k === 0 ? 0.08 : 0.25 + ((k * 0.37 + s) % 1) * 0.45;
       const len = size * (k === 0 ? 1 : 0.35 + ((k * 0.61 + s * 3) % 1) * 0.55), r = len * (0.11 + ((k * 0.29) % 1) * 0.05);
-      const body = new CylinderGeometry(r, r * 1.05, len, 6, 1).toNonIndexed();
+      const body = unit('cyl105').scale(r, len, r);
       body.translate(0, len / 2, 0);
-      const point = new ConeGeometry(r, r * 2.2, 6, 1).toNonIndexed();
+      const point = unit('cone6').scale(r, r * 2.2, r);
       point.translate(0, len + r * 1.1, 0);
       for (const g of [body, point]) {
         g.deleteAttribute('uv');
@@ -1024,7 +1077,8 @@ export function decorateChunk(grid, field) {
   const rod = (ax, ay, az, bx, by, bz, r0, r1, colour, glow = null, sides = 6) => {
     const len = Math.hypot(bx - ax, by - ay, bz - az);
     if (len < 0.05) return;
-    const g = new CylinderGeometry(r1, r0, len, sides, 1).toNonIndexed();
+    // (A web's threads, too fine for their ends to be seen: no caps on them. Half the triangles.)
+    const g = new CylinderGeometry(r1, r0, len, sides, 1, sides <= 3).toNonIndexed();
     g.deleteAttribute('uv');
     g.translate(0, len / 2, 0);
     g.applyQuaternion(new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), new Vector3(bx - ax, by - ay, bz - az).normalize()));
@@ -1059,17 +1113,19 @@ export function decorateChunk(grid, field) {
       return out;
     };
     // (The way across the passage: of a few turns, the one whose spokes meet rock soonest, and most often.)
-    let best = null, bestScore = Infinity;
+    let best = null, bestScore = Infinity, bestYaw = yaw;
     for (let q = 0; q < 4; q++) {
       const yw = yaw + (q / 4) * Math.PI, hits = rays(yw), miss = hits.filter((h) => !h).length;
       const score = miss * 10 + hits.reduce((n, h) => n + (h ? h[3] : 0), 0);
-      if (score < bestScore) (bestScore = score), (best = hits);
+      if (score < bestScore) (bestScore = score), (best = hits), (bestYaw = yw);
     }
     if (!best || best.filter((h) => !h).length > 1) return; // (too little to fasten it to)
     let span = 0;
     for (const h of best) if (h) span = Math.max(span, h[3]);
-    webs.push(x, y, z, Math.min(span, 4) * 0.6); // (where it hangs, to be caught in: see CaveSystem.webAt)
+    webs.push(x, y, z, Math.min(span, 4) * 0.6, bestYaw); // (where it hangs, to be caught in: see CaveSystem.webAt)
     const silk = 0xd8d6cc, faint = [0.05, 0.05, 0.05];
+    const was = into, from = webParts.length;
+    into = webParts;
     for (let k = 0; k < N; k++) if (best[k]) rod(x, y, z, best[k][0], best[k][1], best[k][2], 0.012, 0.012, silk, faint, 3);
     // (The spiral: rings out from the middle, each spoke's own length setting how far out it reaches there.)
     const rings = 3 + Math.floor(hash2(Math.round(z * 3), Math.round(y * 3), seed + 79) * 4);
@@ -1086,14 +1142,151 @@ export function decorateChunk(grid, field) {
         rod(mid[0], mid[1], mid[2], pb[0], pb[1], pb[2], 0.008, 0.008, silk, faint, 3);
       }
     }
+    into = was;
+    let n = 0;
+    for (let k = from; k < webParts.length; k++) n += webParts[k].attributes.position.count;
+    webRanges.push(webVerts, n);
+    webVerts += n;
   };
-  // An egg sac: a pale lumpy ball of silk.
-  const egg = (x, y, z, r, s) => {
-    const g = new IcosahedronGeometry(r, 0).toNonIndexed();
+  // An egg sac: a pale lumpy ball of silk. (Drawn in CaveLayer, each clutch
+  // of them together, so they can be burnt with a torch.)
+  const egg = (x, y, z, r, clutch) => eggs.push(x, y, z, r, clutch);
+
+  // A crust of something on the floor: a low, flat, lumpy patch (sulphur round a vent).
+  const crust = (x, y, z, r, colours, s) => {
+    const g = unit('dodec').scale(r, 0.06 + r * 0.08, r * (0.7 + s * 0.5));
+    g.rotateY(s * 6.28);
+    g.translate(x - x0, y + 0.02, z - z0);
+    piece(g, x, y, z, (c, cyv, v) => c.set(colours[Math.floor(hash2(v, Math.round(x * 9), seed + 93) * colours.length)]));
+  };
+  // (Where the floor is at (x, z), searching down from y + 1 to y - 2: or null.)
+  const floorNear = (x, y, z) => {
+    if (f(x, y + 1, z) >= 0) return null;
+    for (let h = y + 1; h > y - 2; h -= 0.15) if (f(x, h, z) >= 0) return h + 0.075;
+    return null;
+  };
+  // Obsidian: black glass where the lava cooled fast at its edge, in sharp
+  // shards and glassy lumps, catching the light on their faces.
+  const OBSIDIAN = [0x16121c, 0x1e1a26, 0x0e0c12, 0x2a2636, 0x4a4660];
+  const shards = (x, y, z, s) => {
+    for (let k = 0; k < 4; k++) {
+      const a = s * 6.28 + k * 1.9, d = k ? 0.35 + ((s * 7 + k * 0.3) % 1) * 0.5 : 0, sz = 0.16 + ((s * 13 + k * 0.41) % 1) * 0.22;
+      const px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d, py = floorNear(px, y, pz);
+      if (py === null) continue;
+      const g = unit(k % 2 ? 'tet' : 'dodec').scale(sz, sz * (k % 2 ? 1.6 : 0.7), sz * 0.8);
+      g.rotateZ((s - 0.5) * 0.8 + k);
+      g.rotateY(a);
+      g.translate(px - x0, py + sz * 0.25, pz - z0);
+      piece(g, px, py, pz, (c, cyv, v) => c.set(OBSIDIAN[Math.floor(hash2(v, Math.round(px * 11), seed + 95) * OBSIDIAN.length)]));
+    }
+  };
+  // Whether the floor at (x, y, z) is the lava's shore: lava lies close by, a little below it.
+  const lavaShore = (x, y, z) => {
+    if (field.volcAt(x, z) <= 0.45) return false;
+    const here = field.volcanicFloor(x, z);
+    if (y < here.lava - 0.1 || y > here.lava + 1.6) return false;
+    for (const r of [1.8, 3.6]) for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * Math.PI * 2, vf = field.volcanicFloor(x + Math.cos(a) * r, z + Math.sin(a) * r);
+      if (vf.floor < vf.lava - 0.3 && Math.abs(vf.lava - here.lava) < 1) return true;
+    }
+    return false;
+  };
+  // A fossil in a sandstone wall: an ammonite, its coiled shell turned to
+  // stone and weathered out in relief, a hand or two across.
+  const ammonite = (x, y, z, nx, nz, R, s) => {
+    const q = new Quaternion().setFromUnitVectors(UP, new Vector3(nx, 0, nz).normalize());
+    const parts2 = [unit('cyl108').scale(R, 0.05, R)];
+    for (let k = 0; k < 14; k++) {
+      const t = k / 13, a = t * Math.PI * 4 + s * 6.28, r = R * (0.12 + 0.8 * t), w = 0.03 + 0.07 * t;
+      const g = unit('box').scale(w * 1.6, 0.05 + 0.03 * t, R * 0.5 * (0.3 + t) * 0.6);
+      g.rotateY(-a);
+      g.translate(Math.cos(a) * r, 0.04, Math.sin(a) * r);
+      parts2.push(g);
+    }
+    for (const g of parts2) {
+      g.rotateY(s * 3);
+      g.applyQuaternion(q);
+      g.translate(x - x0, y, z - z0);
+      piece(g, x, y, z, (c, cyv, v) => c.set(hash2(v, 5, seed + 97) < 0.3 ? 0xb8a882 : 0xdacfae));
+    }
+  };
+  // A wind-carved arch in the dry caves: a fin of banded sandstone worn
+  // through, standing over the floor on its two feet, `R` across and `t`
+  // thick, turned `yaw`. You walk under it (or climb it). False if there's
+  // no room for one.
+  const BANDS = [0xc8946a, 0xd8a878, 0xb8805a, 0xe0b88a, 0xa8704e];
+  const arch = (x, y, z, R, t, yaw, s) => {
+    const ux = Math.cos(yaw), uz = -Math.sin(yaw), H = 1.15;
+    // (Both feet on the floor, and the whole of its span in the open.)
+    for (const side of [1, -1]) {
+      const fx = x + ux * R * side, fz = z + uz * R * side;
+      if (f(fx, y - 0.7, fz) < 0 || f(fx, y + 0.6, fz) >= 0) return false;
+    }
+    for (let a = 0.35; a < Math.PI; a += 0.35) if (f(x + ux * R * Math.cos(a), y + R * H * Math.sin(a), z + uz * R * Math.cos(a)) > -0.4) return false;
+    if (f(x, y + R * H + t * 1.2, z) >= 0 || f(x, y + 1, z) >= 0) return false;
+    const g = new TorusGeometry(R, t, 5, 14, Math.PI).toNonIndexed();
     g.deleteAttribute('uv');
-    g.scale(1, 1.25, 1);
-    g.translate(x - x0, y + r, z - z0);
-    piece(g, x, y, z, (c, cyv, v) => c.set(0xe8e2d0).multiplyScalar(0.85 + hash2(v, s, seed + 71) * 0.2), [0.03, 0.03, 0.025]);
+    g.scale(1, H, 1.8);
+    g.rotateY(yaw);
+    g.translate(x - x0, y - 0.2, z - z0);
+    piece(g, x, y, z, (c, cyv, v) => c.set(BANDS[Math.floor((cyv - y) * 2.2 + hash2(v, 3, seed + 99) * 0.6 + s * 5) % BANDS.length]).multiplyScalar(0.9 + hash2(v, 7, seed + 99) * 0.18));
+    for (const side of [1, -1]) {
+      // (Its feet, spreading where they stand.)
+      const fx = x + ux * R * side, fz = z + uz * R * side, b = unit('dodec').scale(t * 1.5, t * 1.1, t * 2);
+      b.rotateY(yaw);
+      b.translate(fx - x0, y + t * 0.3, fz - z0);
+      piece(b, fx, y, fz, (c, cyv, v) => c.set(BANDS[(v + Math.floor(s * 7)) % BANDS.length]).multiplyScalar(0.85));
+    }
+    // (Solid all along it: round its feet, over your head at the top.)
+    for (let a = 0; a <= Math.PI + 1e-6; a += Math.PI / 12) {
+      const px = x + ux * R * Math.cos(a), pz = z + uz * R * Math.cos(a), py = y - 0.2 + R * H * Math.sin(a);
+      obstacles.push(px, pz, t * 1.35, a < 0.5 || a > Math.PI - 0.5 ? y - 0.3 : py - t * H, py + t * H);
+    }
+    return true;
+  };
+  // A geode room: a hollow in the rock its walls and roof all lined with
+  // crystal points, glittering in a torch's light and glowing faintly of
+  // themselves; geodes lying on its floor, to crack open. Only in a hollow
+  // closed in nearly all round; false where there's none.
+  const geodeRoom = (x, y, z, s) => {
+    const hits = [];
+    for (let k = 0; k < 48; k++) {
+      const dy = 1 - ((k + 0.5) / 48) * 2, rr = Math.sqrt(1 - dy * dy), a = k * 2.39996 + s * 6.28, dx = Math.cos(a) * rr, dz = Math.sin(a) * rr;
+      for (let t = 0.6; t <= 7; t += 0.3) {
+        const px = x + dx * t, py = y + dy * t, pz = z + dz * t;
+        if (px < x0 + 1 || pz < z0 + 1 || px > x0 + webSpan - 1 || pz > z0 + webSpan - 1) break;
+        if (f(px, py, pz) >= 0) {
+          hits.push([px, py, pz, dx, dy, dz]);
+          break;
+        }
+      }
+    }
+    if (hits.length < 38) return false;
+    const [lo, hi, glow] = CRYSTALS[Math.floor(s * 991) % CRYSTALS.length];
+    for (const [px, py, pz, dx, dy, dz] of hits) {
+      if (dy < -0.55) continue; // (the floor left clear to walk on)
+      const q = new Quaternion().setFromUnitVectors(UP, new Vector3(-dx, -dy, -dz));
+      for (let m = 0; m < 3; m++) {
+        const h = hash2(Math.round(px * 7) + m, Math.round(pz * 7 + py * 3), seed + 101), len = 0.25 + h * 0.55, r = len * 0.22;
+        const g = unit('cone6').scale(r, len, r);
+        g.translate(0, len / 2, 0);
+        g.rotateZ((h - 0.5) * 0.9);
+        g.rotateX((m - 1) * 0.35);
+        g.applyQuaternion(q);
+        const ox = (m - 1) * 0.35 * (dz || 1), oz = (m - 1) * 0.35 * -dx;
+        g.translate(px + dx * 0.15 + ox - x0, py + dy * 0.15, pz + dz * 0.15 + oz - z0);
+        low.set(lo);
+        tip.set(hi);
+        piece(g, px, py, pz, (c, cyv, v) => c.copy(low).lerp(tip, 0.3 + 0.7 * hash2(v, Math.round(px * 10), seed + 103)), glow);
+      }
+    }
+    lights.push(x, y + 0.5, z, 2);
+    // (On its floor: geodes, whole, and a crystal or two broken off.)
+    for (let k = 0; k < 4; k++) {
+      const a = s * 9 + k * 1.7, d = 0.8 + k * 0.5, px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d, py = floorNear(px, y - 1.2, pz);
+      if (py !== null) found.push(k < 3 ? 15 : 2, px, py, pz, (a * 3) % 6.28, k < 3 ? 0.9 + ((s * 7 + k * 0.3) % 1) * 0.5 : 1);
+    }
+    return true;
   };
 
   // Crystal caverns, under the high roofs: great beams of crystal, like
@@ -1103,9 +1296,9 @@ export function decorateChunk(grid, field) {
   const BEAMS = [[0xd8e4ea, 0xf8fcff, null], [0xb8d8ec, 0xe8f6ff, null], [0xe8c8d4, 0xfff0f4, null], [0xe8d0a0, 0xfff4dc, null], [0xc0e8d8, 0xf0fff8, null]];
   const beam = (x, y, z, len, r, yaw, pitch, s) => {
     const [lo, hi, glow] = BEAMS[Math.floor(s * 997) % BEAMS.length];
-    const body = new CylinderGeometry(r, r * 1.08, len, 6, 1).toNonIndexed();
+    const body = unit('cyl108').scale(r, len, r);
     body.translate(0, len / 2, 0);
-    const point = new ConeGeometry(r, r * 1.6, 6, 1).toNonIndexed();
+    const point = unit('cone6').scale(r, r * 1.6, r);
     point.translate(0, len + r * 0.8, 0);
     for (const g of [body, point]) {
       g.deleteAttribute('uv');
@@ -1188,7 +1381,7 @@ export function decorateChunk(grid, field) {
                 const a = m * 2.4 + r1 * 9, d = 0.15 + (m % 3) * 0.2, mx = x + Math.cos(a) * d, mz = z + Math.sin(a) * d;
                 const hgt = 0.1 + ((m * 0.37 + r3) % 1) * 0.35;
                 box(mx, floor + hgt / 2, mz, 0.04, hgt, 0.04, 0xe0d4c0);
-                const capG = new ConeGeometry(0.07 + hgt * 0.35, 0.06 + hgt * 0.15, 5).toNonIndexed();
+                const capG = unit('cone5').scale(0.07 + hgt * 0.35, 0.06 + hgt * 0.15, 0.07 + hgt * 0.35);
                 capG.deleteAttribute('uv');
                 capG.translate(mx - x0, floor + hgt + 0.02, mz - z0);
                 const [cd, , cg] = CAPS[Math.floor(r3 * 991 + m) % CAPS.length];
@@ -1216,8 +1409,9 @@ export function decorateChunk(grid, field) {
             if (r2 < 0.3 && !inEntrance) {
               for (let k = 0; k < 3 + Math.floor(r3 * 5); k++) {
                 const a = k * 2.3 + r1 * 9, d = 0.2 + (k % 3) * 0.25, ex = x + Math.cos(a) * d, ez = z + Math.sin(a) * d;
-                egg(ex, floor + 0.12, ez, 0.16 + ((r3 * 13 + k * 0.41) % 1) * 0.18, k);
+                egg(ex, floor + 0.12, ez, 0.16 + ((r3 * 13 + k * 0.41) % 1) * 0.18, clutches);
               }
+              clutches++;
             }
           } else if (kind === 9 || kind === 10) {
             // Silver mist caverns: banks of low drifting fog over the floors.
@@ -1290,7 +1484,35 @@ export function decorateChunk(grid, field) {
             const R = 1.4 + (r3 - 0.78) * 9, H = 0.8 + r2 * 1.8;
             const lip = geyser(x + 0.3, floor, z + 0.3, R, H, r1);
             if (r1 < 0.65) geysers.push(x + 0.3, lip, z + 0.3, 0.6 + r2);
+            // (Sulphur crusted yellow round it, where its steam has settled: to be scraped up.)
+            for (let k = 0; k < 5; k++) {
+              const a = r1 * 6.28 + k * 0.9, d = R * 0.85 + 0.3 + (k % 3) * 0.55, px = x + 0.3 + Math.cos(a) * d, pz = z + 0.3 + Math.sin(a) * d, py = floorNear(px, floor, pz);
+              if (py === null) continue;
+              crust(px, py, pz, 0.35 + ((r2 * 7 + k * 0.37) % 1) * 0.45, [0xd8c030, 0xe8d850, 0xc0a828, 0xf0e070, 0xa89a40], (r3 * 5 + k * 0.29) % 1);
+              if (k === 1 && r2 < 0.5) found.push(17, px, py, pz, a % 6.28, 0.8);
+            }
           }
+          // Obsidian at the lava's edge, where it cooled fast into black glass.
+          if (kind === 2 && !inEntrance && gap > 2 && r1 > 0.45 && lavaShore(x, floor, z)) {
+            shards(x, floor, z, r2);
+            if (r1 > 0.7) found.push(16, x, floor, z, r3 * 6.28, 0.8 + r2 * 0.5);
+          }
+          // The dry caves: fossils weathered out in the walls; arches the wind has carved.
+          if (kind === 4 && !inEntrance) {
+            const r4 = hash2(Math.round(x * 7 + 1), Math.round(floor * 5 + z), seed + 97);
+            if (r4 < 0.04 && gap > 2.4) {
+              const a = r4 * 104.7, ux = Math.cos(a), uz = Math.sin(a), wy = floor + 0.9 + r2;
+              for (let t = 0.5; t < 6; t += 0.25) {
+                if (f(x + ux * t, wy, z + uz * t) < 0) continue;
+                // (Just short of where the rock begins, facing back out of it.)
+                ammonite(x + ux * (t - 0.12), wy, z + uz * (t - 0.12), -ux, -uz, 0.22 + r3 * 0.3, r1);
+                break;
+              }
+            }
+            if (r4 > 0.955 && gap > 6.5 && flat) arch(x, floor, z, Math.min(gap * 0.4, 2.4 + r2 * 3), 0.4 + r3 * 0.35, r1 * Math.PI, r2);
+          }
+          // A geode room, in a hollow closed in nearly all round (one in a chunk, in some chunks).
+          if (geodes && !inEntrance && floor < -20 && gap > 2.8 && gap < 9 && r3 < 0.08 && (kind === 0 || kind === 3 || kind === 4) && geodeRoom(x, floor + Math.min(gap * 0.5, 2.2), z, r1)) geodes = 0;
           // Boulders on the floor, here and there (squat and dark in volcanic
           // country, pale in the ice).
           // (Mostly knee-high, a few great ones: up to six metres, where there's room.)
@@ -1329,7 +1551,7 @@ export function decorateChunk(grid, field) {
                 // A cushion of moss: lumpy, and speckled (each little facet
                 // its own green, a few paler or yellowed), tufts poking up.
                 const r = 0.3 + (pick - 0.32) * 1.4;
-                const g = new IcosahedronGeometry(r, 1);
+                const g = unit('ico1').scale(r, r, r);
                 g.deleteAttribute('uv');
                 const pos = g.attributes.position;
                 for (let v = 0; v < pos.count; v++) {
@@ -1344,7 +1566,7 @@ export function decorateChunk(grid, field) {
                 });
                 for (let t = 0; t < 4; t++) {
                   const a = t * 1.7 + pick * 20, d = r * 0.6 * ((t * 37) % 10) / 10;
-                  const tuft = new ConeGeometry(0.025, 0.12 + (t % 2) * 0.08, 4).toNonIndexed();
+                  const tuft = unit('cone4').scale(0.025, 0.12 + (t % 2) * 0.08, 0.025);
                   tuft.deleteAttribute('uv');
                   tuft.translate(x + ox + Math.cos(a) * d - x0, fy + r * 0.3 + 0.06, z + oz + Math.sin(a) * d - z0);
                   piece(tuft, x, fy, z, (c) => c.set(t % 2 ? 0x6a9a44 : 0x7aaa50));
@@ -1354,7 +1576,7 @@ export function decorateChunk(grid, field) {
                 for (let m = 0; m < 5; m++) {
                   const mx = x + ox + Math.cos(m * 2.4 + pick * 9) * 0.18 * (m % 3), mz = z + oz + Math.sin(m * 2.4 + pick * 9) * 0.18 * (m % 3), h = 0.08 + (m % 3) * 0.06;
                   box(mx, fy + h / 2, mz, 0.025, h, 0.025, 0xd8cfb8);
-                  const cap = new ConeGeometry(0.06 + (m % 2) * 0.03, 0.05, 7).toNonIndexed();
+                  const cap = unit('cone7').scale(0.06 + (m % 2) * 0.03, 0.05, 0.06 + (m % 2) * 0.03);
                   cap.deleteAttribute('uv');
                   cap.translate(mx - x0, fy + h + 0.02, mz - z0);
                   piece(cap, mx, fy, mz, (c) => c.set(m % 2 ? 0xb89a72 : 0xc8b08a));
@@ -1378,7 +1600,7 @@ export function decorateChunk(grid, field) {
               let ry = roof;
               while (ry > roof - 3 && f(x + ox, ry, z + oz) >= 0) ry -= 0.25;
               if (ry <= roof - 3) continue;
-              const g = new TetrahedronGeometry(big);
+              const g = unit('tet').scale(big, big, big);
               g.deleteAttribute('uv');
               g.translate(x + ox - x0, ry + 0.05, z + oz - z0);
               piece(g, x, ry, z, (c) => c.set(0x9affe8), [0.5, 1.1, 1.0]);
@@ -1436,6 +1658,9 @@ export function decorateChunk(grid, field) {
       [8, kind === 2 || kind === 3 || kind === 5 ? 0 : kind === 6 ? 0.04 : 0.018],
       [4, 0.015],
       [11, kind === 0 || kind === 1 || kind === 4 ? (roof - y > 9 ? 0.03 : 0.006) : 0],
+      // (A geode now and then, deep down; fossils weathered out of the dry caves' sandstone.)
+      [15, y < -35 && kind !== 2 ? 0.006 : 0],
+      [18, kind === 4 ? 0.025 : 0],
     ];
     let acc = 0, pick = 0;
     for (const [id, chance] of table) {
@@ -1447,7 +1672,7 @@ export function decorateChunk(grid, field) {
     }
     if (!pick) continue;
     if (pick === 1) iron++;
-    const size = pick === 1 ? 0.8 + (r * 37 % 1) * 0.4 : pick === 5 ? 1.6 + (r * 37 % 1) * 0.8 : pick === 6 || pick === 10 ? 1.3 + (r * 37 % 1) * 0.4 : 0.7 + (r * 13 % 1) * 0.8;
+    const size = pick === 1 ? 0.8 + (r * 37 % 1) * 0.4 : pick === 5 ? 1.6 + (r * 37 % 1) * 0.8 : pick === 6 || pick === 10 ? 1.3 + (r * 37 % 1) * 0.4 : pick === 15 ? 0.9 + (r * 37 % 1) * 0.5 : 0.7 + (r * 13 % 1) * 0.8;
     features.push(pick, x, y, z, r * 71 % 6.28, size);
     if (pick === 11 && roof - y > 6) features.push(12, x, roof, z, r * 31 % 6.28, 1); // (the roost the guano fell from)
   }
@@ -1470,7 +1695,8 @@ export function decorateChunk(grid, field) {
     g.computeBoundingSphere();
     return g;
   };
-  return { geometry: merge(parts), plants: merge(plants), obstacles, features, pools, vines, lights, geysers, giants, drift, webs };
+  for (const v of found) features.push(v);
+  return { geometry: merge(parts), plants: merge(plants), webGeometry: merge(webParts), webRanges, obstacles, features, pools, vines, lights, geysers, giants, drift, webs, eggs };
 }
 
 // What each kind of glowing thing (see decorateChunk's `lights`) casts on
@@ -1593,7 +1819,7 @@ export function buildChunkData(field, cx, cz, chunkSize) {
     const f = deco.features[k];
     if (f === 2 || f === 3) glowing.push(deco.features[k + 1], deco.features[k + 2] + 0.5, deco.features[k + 3], f === 2 ? 2 : 1);
   }
-  bakeGlow([rock, rock ? plain.far : null, deco.geometry, deco.plants], glowing, grid.x0, grid.z0);
+  bakeGlow([rock, rock ? plain.far : null, deco.geometry, deco.plants, deco.webGeometry], glowing, grid.x0, grid.z0);
   const pack = (g) =>
     g &&
     sectioned({
@@ -1625,6 +1851,10 @@ export function buildChunkData(field, cx, cz, chunkSize) {
     giants: new Float32Array(deco.giants),
     drift: new Float32Array(deco.drift),
     webs: new Float32Array(deco.webs ?? []),
+    // (The webs drawn on their own, whole, not in quarters: each web's run of vertices [start, count, ...], to be taken out when burnt.)
+    webMesh: deco.webGeometry ? { position: deco.webGeometry.attributes.position.array, normal: deco.webGeometry.attributes.normal.array, color: deco.webGeometry.attributes.color.array, skyLight: deco.webGeometry.attributes.skyLight.array, glow: deco.webGeometry.attributes.glow.array } : null,
+    webRanges: new Int32Array(deco.webRanges ?? []),
+    eggs: new Float32Array(deco.eggs ?? []),
     // (The abyss and the waterfall halls whose middle is in this chunk: their
     // smoke, their falls, see CaveLayer. [kind (1 abyss, 2 hall), x, z, top,
     // bottom, r, fall x, fall z, fall top, fall bottom, fall yaw, ...])
@@ -1709,7 +1939,8 @@ export function chunkDataBuffers(data) {
   if (data.grid) out.push(data.grid.values.buffer);
   if (data.floor) out.push(data.floor.offsets.buffer, data.floor.tris.buffer);
   if (data.labels) out.push(data.labels.buffer, data.portals.buffer);
-  for (const part of [data.rock, data.rockFar, data.deco, data.plants, data.water, data.lava]) if (part) for (const a of Object.values(part)) out.push(a.buffer);
+  for (const part of [data.rock, data.rockFar, data.deco, data.plants, data.webMesh, data.water, data.lava]) if (part) for (const a of Object.values(part)) out.push(a.buffer);
+  if (data.webRanges) out.push(data.webRanges.buffer);
   out.push(data.obstacles.buffer);
   if (data.features) out.push(data.features.buffer);
   if (data.pools) out.push(data.pools.buffer);
@@ -1719,6 +1950,7 @@ export function chunkDataBuffers(data) {
   if (data.giants) out.push(data.giants.buffer);
   if (data.drift) out.push(data.drift.buffer);
   if (data.webs) out.push(data.webs.buffer);
+  if (data.eggs) out.push(data.eggs.buffer);
   if (data.openings) out.push(data.openings.buffer);
   return [...new Set(out)];
 }

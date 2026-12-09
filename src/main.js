@@ -24,7 +24,9 @@ import { FlashFloods } from './world/flashFlood.js';
 import { SeaLife } from './wildlife/SeaLife.js';
 import { CaveSpiders } from './wildlife/CaveSpiders.js';
 import { cutShroomKey, fellShroom, pickShroom, shroomCapAt, shroomCollide, shroomsCut } from './world/layers/CaveLayer.js';
-import { caveFocus, caveGlowLights, caveNightVision, createCaveLayer, roostFlocks, updateCaveLife } from './world/layers/CaveLayer.js';
+import { surgeAt } from './world/caves/lavaSurge.js';
+import { burnEggs, burnWeb, caveFocus, caveGlowLights, caveNightVision, caveTorch, createCaveLayer, eggsBurnt, eggsNear, pickEggs, pickWeb, roostFlocks, updateCaveLife, websNear } from './world/layers/CaveLayer.js';
+import { websBurnt } from './world/caves/CaveSystem.js';
 import { endLife, StartMenu, rememberWorld } from './ui/StartMenu.js';
 import { parseSeed } from './worldOptions.js';
 import { createRockLayer } from './world/layers/RockLayer.js';
@@ -1679,7 +1681,7 @@ const controls = new PlayerControls(camera, canvas, {
     const web = sheltered ? generator.caves?.webAt?.(position.x, feet + 1, position.z) ?? 0 : 0;
     if (web > 0) {
       controls.speedFactor *= 1 - 0.8 * Math.min(1, web * 1.6);
-      if (!webStuck.on) (webStuck.on = true), game.hotbar?.flash('Caught in a web: tear through it slowly'), sound.call('brush', 0, 0.6);
+      if (!webStuck.on) (webStuck.on = true), game.hotbar?.flash('Caught in a web: tear through it slowly (or burn it with a torch). The spiders feel it'), sound.call('brush', 0, 0.6), spiders.tugged?.(position.x, feet + 1, position.z);
     } else webStuck.on = false;
     game.structures.collide(position, radius, feet);
     ruins.collide(position, radius, feet);
@@ -1869,6 +1871,7 @@ const _hand = new THREE.Vector3(), _right = new THREE.Vector3(), _fwd = new THRE
 function heldTorchLight(held, time) {
   const on = !!held && controls.mode === 'walk';
   if (on !== heldLight.visible) heldLight.visible = on;
+  caveTorch.on = on; // (the fireflies scatter from it: see CaveLayer)
   if (!on) {
     for (const m of torchGrass.on) m.castShadow = false;
     torchGrass.on.clear();
@@ -1880,6 +1883,7 @@ function heldTorchLight(held, time) {
   _hand.copy(camera.position).addScaledVector(_right, 0.32).addScaledVector(_fwd, 0.35);
   _hand.y -= 0.28;
   heldLight.position.copy(_hand);
+  (caveTorch.x = _hand.x), (caveTorch.y = _hand.y), (caveTorch.z = _hand.z);
   // (The flame dances a little, and the shadows with it.)
   heldLight.position.x += 0.025 * Math.sin(time * 9.1) * Math.sin(time * 3.7 + 0.6);
   heldLight.position.y += 0.03 * Math.abs(Math.sin(time * 11.3 + 1.1));
@@ -1946,6 +1950,8 @@ const game = new Game({
   sea,
   // (The giant mushrooms in the caves: cut down with an axe, see CaveLayer.)
   shrooms: { pick: (o, d, r) => pickShroom(o, d, r), fell: (hit, away) => fellShroom(hit, scene, away), cut: shroomsCut },
+  // (The spiders' egg sacs in their dens: burnt with a torch, see CaveLayer.)
+  eggs: { pick: (o, d, r) => pickEggs(o, d, r), burn: (hit) => burnEggs(hit), burnt: eggsBurnt, pickWeb: (o, d, r) => pickWeb(o, d, r), burnWeb: (hit) => burnWeb(hit), websBurnt },
   // (The long grass cut with a sickle: see GrassCut.)
   // (How much standing grass the blade went through: none on rock, sand, snow or in the water.)
   cutGrass: (x, z, r) => {
@@ -2678,6 +2684,22 @@ function caveSounds(dt) {
     // (No bats squeaking down in the lava caves: too hot for them.)
     if (near && generator.caves.biomeAt?.(p.x, p.y, p.z) !== 2) sound.call('bats', panTowards(camera, near.x, near.z), Math.min(0.8, 6 / (nd + 4)));
   }
+  // (Lava close by beginning to swell, its crust cracking: a rumble, and a warning, before it surges up its banks. See lavaSurge.)
+  caveSounds.lava = (caveSounds.lava ?? 0) - dt;
+  if (caveSounds.lava <= 0) {
+    caveSounds.lava = 0.5;
+    const feet = p.y - controls.eyeHeight;
+    let crack = 0;
+    for (const [dx, dz] of [[0, 0], [4, 0], [-4, 0], [0, 4], [0, -4], [8, 0], [-8, 0], [0, 8], [0, -8]]) {
+      const w = generator.caves.waterAt(p.x + dx, feet, p.z + dz);
+      if (w?.lava && feet - w.level < 2.4) crack = Math.max(crack, surgeAt(p.x + dx, p.z + dz).crack);
+    }
+    if (crack > 0.5 && (caveSounds.crack ?? 0) <= 0.5) {
+      sound.call('rumble', 0, 0.3);
+      if (performance.now() > (caveSounds.warned ?? 0)) (caveSounds.warned = performance.now() + 90000), game.hotbar?.flash('The lava’s crust is cracking: it’s about to surge up its banks. Back from the edge');
+    }
+    caveSounds.crack = crack;
+  }
   const rv = generator.caves.field.riverAt(p.x, p.z, H);
   caveSounds.brook = rv && Math.abs(p.y - rv.level) < 8 ? Math.max(0, 1 - Math.max(0, rv.across - rv.half) / 14) * rv.fade : 0;
 }
@@ -2947,6 +2969,7 @@ function lavaHeat(dt) {
 // at once (and the dark round a fire looks blacker). A dark veil over the
 // world (under the HUD) does it, like closing down a camera's exposure.
 const eyes = { adapted: 0, veil: 0 };
+const _glareLook = new THREE.Vector3(), _glareDir = new THREE.Vector3();
 const NIGHT_BLACK = new THREE.Color(0x010204);
 const eyeVeil = document.createElement('div');
 eyeVeil.className = 'eye-veil';
@@ -2955,8 +2978,9 @@ function nightSight(dt) {
   const e = dayNight.sunDir.y, moon = dayNight.moonlight ?? 0;
   const dark = smooth(-0.04, -0.2, e) * (ui.night?.checked ? 0 : 1);
   // How far you can see: the fog closing in to it.
-  // (A moonless night truly black: some 55 m and gone; a full moon, far further.)
-  const sight = 55 + 295 * moon;
+  // (A moonless night truly black: some 55 m and gone; a full moon, far further.
+  // Less, till your eyes have come round to the dark: see below.)
+  const sight = (55 + 295 * moon) * (0.55 + 0.45 * eyes.adapted);
   scene.fog.far += (Math.min(scene.fog.far, sight) - scene.fog.far) * dark;
   scene.fog.near += (Math.min(scene.fog.near, sight * 0.02) - scene.fog.near) * dark;
   // (Into black, not a glowing haze: the land fades out, and stands dark against the sky.)
@@ -2977,8 +3001,41 @@ function nightSight(dt) {
   // Your eyes come round to it: slowly into the dark, quickly into the light.
   const want = 1 - bright;
   eyes.adapted += (want - eyes.adapted) * (want > eyes.adapted ? Math.min(1, dt / 15) : Math.min(1, dt / 0.4)); // (into the dark: 10 to 20 seconds before you can make much out)
-  // The veil: as much darker as your eyes have yet to come round to the dark.
-  const veil = Math.max(0, want - eyes.adapted) * 0.85;
+  // Come round to the dark, your eyes make more of what little light there
+  // is: what's near you comes up out of the black, slowly, the land round
+  // you takes shape (the light over the land lifted; in the caves, the
+  // faint daylight that finds its way down). Out of a fire's light, or
+  // holding a torch, they're set to the light, and the dark stays dark.
+  const seeing = eyes.adapted * (1 - Math.min(1, lit * 1.3));
+  dayNight.hemi.intensity += 0.12 * seeing * dark * (1 - cave);
+  if (!ui.night.checked) caveNightVision.value = 0.03 + 0.05 * seeing * cave;
+  // Dazzled: look straight at a fire in the dark (a campfire, a furnace, a
+  // torch on a wall, the lava) and your eyes close down to it; look away,
+  // and for a second or two the dark in front of you is black, until they
+  // open up again. (Not through a wall: the brightest one in view only, if
+  // nothing's in the way. Not the torch in your own hand: that's held out
+  // of your eyes.)
+  if ((eyes.glareWait = (eyes.glareWait ?? 0) - dt) <= 0) {
+    eyes.glareWait = 0.12;
+    let g = 0, best = null;
+    if (dark > 0.05 || cave > 0.3) {
+      camera.getWorldDirection(_glareLook);
+      const cam = camera.position, look = (x, y, z, power, reach) => {
+        const dx = x - cam.x, dy = y - cam.y, dz = z - cam.z, d = Math.hypot(dx, dy, dz);
+        if (d < 1.6 || d > reach) return;
+        const v = smooth(0.93, 0.995, (dx * _glareLook.x + dy * _glareLook.y + dz * _glareLook.z) / d) * power * (1 - d / reach);
+        if (v > g) (g = v), (best = [dx / d, dy / d, dz / d, d]);
+      };
+      for (const l of game.fearLights()) look(l.x, (Number.isFinite(l.y) ? l.y : chunks.groundHeightAt(l.x, l.z)) + 0.5, l.z, 1, 45);
+      for (const l of caveGlowLights) if (l.lava) look(l.x, l.y - 1.2, l.z, 0.8, 60);
+      if (best && g > 0.05 && solidHit(cam, _glareDir.set(best[0], best[1], best[2]), best[3] - 1)) g = 0;
+    }
+    eyes.glare = g * Math.max(dark, cave);
+  }
+  eyes.dazzle = (eyes.dazzle ?? 0) + ((eyes.glare ?? 0) - (eyes.dazzle ?? 0)) * (eyes.glare > eyes.dazzle ? Math.min(1, dt / 0.3) : Math.min(1, dt / 1.1));
+  // The veil: as much darker as your eyes have yet to come round to the dark
+  // (and darker while they're closed down from a fire just looked at: less on the fire itself).
+  const veil = Math.max(Math.max(0, want - eyes.adapted) * 0.85, Math.max(0, eyes.dazzle - 0.65 * (eyes.glare ?? 0)) * 0.85);
   const edge = 0.4 * Math.max(dark, cave) * (1 - 0.5 * lit); // (and a little darker round the edges)
   if (Math.abs(veil - eyes.veil) > 0.003 || Math.abs(edge - (eyes.edge ?? 0)) > 0.003) {
     eyes.veil = veil;
@@ -3832,6 +3889,8 @@ function tick(now) {
     hurt: (d) => game.hurt(d, 'a cave spider'), poison: () => game.survival.poison(25), fear: game.fearLights(),
     sound, pan: (x, z) => panTowards(camera, x, z), alive: game.survival.alive && !(peaceful?.checked ?? false),
     chamberAt: (x, z) => generator.caves.field.chamberAt(x, z),
+    nests: (x, z) => eggsNear(x, z, 45),
+    webs: (x, z, r) => websNear(x, z, r),
     broodGone: (key) => { const died = game.wildlife.bossDeaths?.[key]; return died !== undefined && dayNight.day + dayNight.hour / 24 - died < 6; },
   });
   prof.mark('cave spiders');
@@ -4164,7 +4223,7 @@ requestAnimationFrame(tick);
 
 // Exposed for tinkering from the dev console.
 globalThis.__prof = prof;
-window.world = { skyLayers, ruins, social, birdBurst, greatBoulders, prof, flood, riverFlood, startQuake: (power = 1) => (quake.at = { start: mp.roomTime() ?? performance.now() / 1000, dur: 10, power }), rockfalls, fireSeason, avalanches, startAvalanche, THREE, landmarks, mineProps, geese, tornadoes, spawnTornado, dayNight, spiders, bigMap, mp, sync, waterAt, game, traces, fish, fires, spiders, volcanoes, sandstorm, devils, renderer, scene, camera, chunks, farTrees, trees, fallingLeaves, cloudShadowUniforms, wildlife, insects, water, rivers, controls, dayNight, clouds, weather, seasons, rain, lightning, sound, showers, aurora, bow, rayEffects, torches, hotbar, groundAt, placeTrees, snowBlanket, seasonUniforms, TREE_GEOMETRIES, whiteout, get localRain() { return localRain; }, get generator() { return generator; }, WORLD };
+window.world = { eyes, skyLayers, ruins, social, birdBurst, greatBoulders, prof, flood, riverFlood, startQuake: (power = 1) => (quake.at = { start: mp.roomTime() ?? performance.now() / 1000, dur: 10, power }), rockfalls, fireSeason, avalanches, startAvalanche, THREE, landmarks, mineProps, geese, tornadoes, spawnTornado, dayNight, spiders, bigMap, mp, sync, waterAt, game, traces, fish, fires, spiders, volcanoes, sandstorm, devils, renderer, scene, camera, chunks, farTrees, trees, fallingLeaves, cloudShadowUniforms, wildlife, insects, water, rivers, controls, dayNight, clouds, weather, seasons, rain, lightning, sound, showers, aurora, bow, rayEffects, torches, hotbar, groundAt, placeTrees, snowBlanket, seasonUniforms, TREE_GEOMETRIES, whiteout, get localRain() { return localRain; }, get generator() { return generator; }, WORLD };
 
 // (The rest of a test address: the time of day, weather and season, and
 // the panels hidden for a clean picture. See TEST.)

@@ -2,6 +2,7 @@ import { BufferAttribute, BufferGeometry } from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CaveField } from './CaveField.js';
 import { buildChunkData, FLOOR_CELL, floorIndex, sampleGrid } from './caveMesher.js';
+import { SURGE_RISE, surgeAt } from './lavaSurge.js';
 
 const MAX_CACHED = 72; // chunks of cave data kept around (least recently used go first)
 
@@ -94,6 +95,9 @@ export function shareCaveRivers(seed, config, delta) {
   for (const w of workers) w.postMessage({ kind: 'rivers', seed, config, delta });
 }
 
+/** The spiders' webs burnt with a torch, by key "cx,cz,index" (see CaveLayer.burnWeb): saved with the world. */
+export const websBurnt = new Set();
+
 function toGeometry(part) {
   if (!part) return null;
   const g = new BufferGeometry();
@@ -134,6 +138,7 @@ function toLiquid(part) {
 export class CaveSystem {
   constructor(generator, config) {
     this.generator = generator;
+    this.websBurnt = websBurnt;
     this.chunkSize = config.chunkSize;
     this.config = { seaLevel: config.seaLevel, chunkSize: config.chunkSize };
     this.field = new CaveField(generator, config);
@@ -224,6 +229,12 @@ export class CaveSystem {
       entry.geysers = data.geysers ?? new Float32Array(0);
       entry.giants = data.giants ?? new Float32Array(0);
       entry.webs = data.webs ?? new Float32Array(0);
+      // (The mist and the fireflies, the abyss's smoke and the halls' falls, the spiders' egg sacs: see CaveLayer.)
+      entry.drift = data.drift ?? new Float32Array(0);
+      entry.openings = data.openings ?? new Float32Array(0);
+      entry.eggs = data.eggs ?? new Float32Array(0);
+      entry.webMesh = toGeometry(data.webMesh);
+      entry.webRanges = data.webRanges ?? new Int32Array(0);
       entry.labels = data.labels ?? null;
       entry.portals = data.portals ?? null;
       entry.floor = data.floor ?? null; // (see meshFloor)
@@ -333,7 +344,7 @@ export class CaveSystem {
       if (this.cache.size <= MAX_CACHED) break;
       if (entry.users > 0) continue;
       // (And their quarters, drawn in their place: see CaveLayer.quarters.)
-      for (const g of [entry.rock, entry.rockFar, entry.deco, entry.plants]) {
+      for (const g of [entry.rock, entry.rockFar, entry.deco, entry.plants, entry.webMesh]) {
         for (const q of g?.userData.quarters ?? []) q?.dispose();
         g?.dispose();
       }
@@ -426,8 +437,12 @@ export class CaveSystem {
     if (col.chamber && col.chamber.e < 1) found.push({ level: col.chamber.c.lake, river: false });
     if (col.river && col.river.across < col.river.half * 0.92 && col.river.fade > 0.5) found.push({ level: col.river.level - 0.2, river: true });
     if (col.volc > 0.45) {
+      // (Lava wherever the floor dips under it; and, as it surges, up over its low banks: see lavaSurge.)
       const vf = this.field.volcanicFloor(x, z);
-      if (vf.floor < vf.lava) found.push({ level: vf.lava, river: false });
+      if (vf.floor < vf.lava + SURGE_RISE) {
+        const rise = surgeAt(x, z).rise;
+        if (vf.floor < vf.lava + rise) found.push({ level: vf.lava + rise, river: false, surged: true });
+      }
     }
     const entry = this.cache.get(`${Math.floor(x / this.chunkSize)},${Math.floor(z / this.chunkSize)}`);
     const pools = entry?.pools ?? [];
@@ -441,6 +456,7 @@ export class CaveSystem {
       if (!best || Math.abs(w.level - y) < Math.abs(best.level - y)) best = w;
     }
     if (best) best.lava = this.biomeAt(x, best.level, z) === 2;
+    if (best?.lava && !best.surged) best.level += surgeAt(x, z).rise; // (a lava lake, swelling with the rest)
     return best;
   }
 
@@ -590,7 +606,9 @@ export class CaveSystem {
     const w = data?.webs;
     if (!w) return 0;
     let most = 0;
-    for (let k = 0; k < w.length; k += 4) {
+    const key = `${Math.floor(x / this.chunkSize)},${Math.floor(z / this.chunkSize)}`;
+    for (let k = 0; k < w.length; k += 5) {
+      if (this.websBurnt.has(`${key},${k / 5}`)) continue; // (burnt away: see CaveLayer.burnWeb)
       const R = w[k + 3], d = Math.hypot(x - w[k], (y - w[k + 1]) * 0.8, z - w[k + 2]);
       if (d < R) most = Math.max(most, 1 - d / R);
     }

@@ -1,10 +1,11 @@
 import { boundsOf } from '../../render/cullBounds.js';
-import { Box3, BoxGeometry, BufferAttribute, BufferGeometry, CircleGeometry, Color, DoubleSide, Euler, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, OctahedronGeometry, PlaneGeometry, Quaternion, ShaderChunk, Sphere, Vector3 } from 'three';
+import { Box3, BoxGeometry, BufferAttribute, BufferGeometry, CircleGeometry, Color, DoubleSide, Euler, Group, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, OctahedronGeometry, PlaneGeometry, Quaternion, ShaderChunk, Sphere, Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { bonesModel } from '../../survival/models.js';
 import { salamander as salamanderModel } from '../../wildlife/models.js';
 import { shroomGeometry, shroomOf, shroomPieces } from '../caves/giantShrooms.js';
-import { caveQueueFocus } from '../caves/CaveSystem.js';
+import { caveQueueFocus, websBurnt } from '../caves/CaveSystem.js';
+import { caveTime, SURGE_GLSL } from '../caves/lavaSurge.js';
 
 /**
  * Cave material: vertex-coloured rock whose *daylight* (sun, moon and sky
@@ -55,8 +56,8 @@ const FINE_ROCK = 42;
 // (And the ferns and moss: beyond this, in the dark, they're nothing.)
 const PLANTS_REACH = 75;
 let caveRescue = null; // (see CaveSystem.rescue)
-/** The time, for the water's shimmer and the fish (see updateCaveLife). */
-export const caveTime = { value: 0 };
+/** The time, for the water's shimmer, the fish and the lava's surges (see updateCaveLife, lavaSurge). */
+export { caveTime };
 
 // The water and the lava underground: flat sheets, a slow shimmer moving
 // over them (the water dark and clear, a little light of its own so it
@@ -78,12 +79,14 @@ function liquidMaterial(lava) {
           irradiance *= caveSky;`);
     }
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vLiquidAt;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLiquidAt = (modelMatrix * vec4(position, 1.0)).xyz;');
+      .replace('#include <common>', `#include <common>\nvarying vec3 vLiquidAt;${lava ? `\nuniform float uCaveTime;\nvarying vec2 vSurge;\n${SURGE_GLSL}` : ''}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvLiquidAt = (modelMatrix * vec4(position, 1.0)).xyz;${lava ? '\nvSurge = lavaSurge(vLiquidAt.xz, uCaveTime);\ntransformed.y += vSurge.y;\nvLiquidAt.y += vSurge.y;' : ''}`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vLiquidAt;\nuniform float uCaveTime;')
+      .replace('#include <common>', `#include <common>\nvarying vec3 vLiquidAt;\nuniform float uCaveTime;${lava ? '\nvarying vec2 vSurge;' : ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-        ${lava ? 'float heat = clamp(diffuseColor.r, 0.0, 1.0); // (0 cooled against the rock .. 1 out in the deep)' : ''}
+        ${lava ? `float heat = clamp(diffuseColor.r, 0.0, 1.0); // (0 cooled against the rock .. 1 out in the deep)
+        // (Swelling to surge: the crust cracking open and glowing first, then the melt welling up over it. See lavaSurge.)
+        heat = clamp(heat + vSurge.x * 0.4 + vSurge.y * 1.3, 0.0, 1.0);` : ''}
         float ripple = sin(vLiquidAt.x * 0.9 + uCaveTime * ${lava ? '0.4' : '1.1'}) * sin(vLiquidAt.z * 0.7 - uCaveTime * ${lava ? '0.3' : '0.8'});
         diffuseColor.rgb *= ${lava ? '0.85 + 0.3 * ripple' : '0.9 + 0.2 * ripple'};
         ${lava ? `{
@@ -114,7 +117,7 @@ function liquidMaterial(lava) {
           diffuseColor.rgb = mix(c, hot, smoothstep(0.35, 0.85, h2));
         }` : ''}`);
   };
-  material.customProgramCacheKey = () => (lava ? 'cave lava 4' : 'cave water');
+  material.customProgramCacheKey = () => (lava ? 'cave lava 5' : 'cave water');
   return material;
 }
 
@@ -423,6 +426,134 @@ const mistMaterial = new MeshLambertMaterial({ color: 0xd0d4e0, emissive: 0x2c2e
 const flyGeometry = new OctahedronGeometry(0.045, 0);
 const flyMaterial = new MeshBasicMaterial({ color: 0xffe27a });
 const DRIFT_EACH = [4, 12]; // (puffs of mist to a bank; fireflies to a swarm)
+
+/** The torch in your hand, if it's lit (see main: heldTorchLight): the fireflies scatter from it. */
+export const caveTorch = { on: false, x: 0, y: 0, z: 0 };
+
+// The spiders' egg sacs (see decorateChunk), each clutch of them burnt
+// together with a torch: gone (and saved so), in a flare of fire and smoke.
+const eggSets = new Set();
+/** The clutches burnt (by key), saved with the world. */
+export const eggsBurnt = new Set();
+const eggGeometry = (() => {
+  const g = new IcosahedronGeometry(1, 0);
+  g.scale(1, 1.25, 1);
+  g.computeVertexNormals();
+  return g;
+})();
+const eggMaterial = new MeshLambertMaterial({ color: 0x6e6a60, emissive: 0x0c0c0a, flatShading: true });
+const flameMaterial = new MeshBasicMaterial({ color: 0xff9a3a, transparent: true, opacity: 0.55, depthWrite: false });
+const burning = [];
+const EM = new Matrix4(), EP = new Vector3(), ES = new Vector3(), EQ = new Quaternion();
+
+/** The clutch of egg sacs along a ray from `origin` (unit `dir`) within `reach`: { set, clutch, distance } or null. */
+export function pickEggs(origin, dir, reach) {
+  let best = null;
+  for (const set of eggSets) {
+    if (Math.abs(set.cx - origin.x) > 100 || Math.abs(set.cz - origin.z) > 100) continue;
+    for (const c of set.clutches) {
+      if (c.burnt || Math.abs(c.x - origin.x) > reach + 2 || Math.abs(c.z - origin.z) > reach + 2) continue;
+      for (const e of c.eggs) {
+        // (Each sac a ball: the ray against it, a little generously.)
+        const ox = e.x - origin.x, oy = e.y - origin.y, oz = e.z - origin.z, t = ox * dir.x + oy * dir.y + oz * dir.z, r = e.r * 1.3 + 0.08;
+        const d2 = ox * ox + oy * oy + oz * oz - t * t;
+        if (t < 0 || t > reach + r || d2 > r * r) continue;
+        const hit = Math.max(0, t - Math.sqrt(r * r - d2));
+        if (!best || hit < best.distance) best = { set, clutch: c, distance: hit };
+      }
+    }
+  }
+  return best;
+}
+
+/** Burns a clutch (from pickEggs): it flares up and is gone. */
+export function burnEggs(hit) {
+  const { set, clutch } = hit;
+  if (clutch.burnt) return;
+  hideClutch(set, clutch);
+  eggsBurnt.add(clutch.key);
+  flare(set, clutch.x, clutch.y, clutch.z, clutch.size, 'burning egg sacs');
+}
+
+// (Flames: a few puffs rising and shrinking over something burning, a few seconds; and their light.)
+function flare(set, x, y, z, size, name, wide = 0) {
+  const mesh = new InstancedMesh(steamGeometry, flameMaterial, 12);
+  mesh.name = name;
+  mesh.renderOrder = 3;
+  mesh.frustumCulled = false;
+  set.group.add(mesh);
+  const glow = { list: [{ x, y: y + 0.6, z, strength: 18, reach: 14, colour: 0xff8a30 }], cx: x, cz: z };
+  glowSets.add(glow);
+  glowWait = 0;
+  burning.push({ mesh, set, x: x - set.x0, y, z: z - set.z0, size, wide, t: 0, glow });
+}
+
+// The spiders' webs (see decorateChunk), drawn on their own so that one
+// burnt with a torch can be taken out: its threads shrivel away.
+const webSets = new Set();
+
+/** The webs near (x, z), within r: [{ x, y, z, R (the part that catches you), span, yaw, key, burnt }]. */
+export function websNear(x, z, r) {
+  const out = [];
+  for (const set of webSets) {
+    if (Math.abs(set.cx - x) > r + 70 || Math.abs(set.cz - z) > r + 70) continue;
+    for (const w of set.webs) if (!w.burnt && Math.abs(w.x - x) < r && Math.abs(w.z - z) < r) out.push(w);
+  }
+  return out;
+}
+
+/** The web along a ray from `origin` (unit `dir`) within `reach`: { set, web, distance } or null. */
+export function pickWeb(origin, dir, reach) {
+  let best = null;
+  for (const set of webSets) {
+    if (Math.abs(set.cx - origin.x) > 100 || Math.abs(set.cz - origin.z) > 100) continue;
+    for (const w of set.webs) {
+      if (w.burnt || Math.abs(w.x - origin.x) > reach + w.span || Math.abs(w.z - origin.z) > reach + w.span) continue;
+      // (Where the ray meets the web's face; edge on, near enough to its middle.)
+      const nx = -Math.sin(w.yaw), nz = Math.cos(w.yaw), den = dir.x * nx + dir.z * nz;
+      const ox = w.x - origin.x, oy = w.y - origin.y, oz = w.z - origin.z;
+      let t = Math.abs(den) > 0.08 ? (ox * nx + oz * nz) / den : ox * dir.x + oy * dir.y + oz * dir.z;
+      if (t < 0 || t > reach) continue;
+      const hx = origin.x + dir.x * t - w.x, hy = origin.y + dir.y * t - w.y, hz = origin.z + dir.z * t - w.z;
+      if (Math.hypot(hx, hy, hz) > w.span * 0.85) continue;
+      if (!best || t < best.distance) best = { set, web: w, distance: t };
+    }
+  }
+  return best;
+}
+
+/** Burns a web (from pickWeb): it flares up and is gone, and no longer catches you. */
+export function burnWeb(hit) {
+  const { set, web } = hit;
+  if (web.burnt) return;
+  hideWeb(set, web);
+  websBurnt.add(web.key);
+  flare(set, web.x, web.y - 0.4, web.z, Math.min(1.6, 0.6 + web.span * 0.3), 'burning web', web.span * 0.5);
+}
+
+function hideWeb(set, web) {
+  web.burnt = true;
+  // (Its threads drawn into nothing at its middle: gone.)
+  const pos = set.mesh.geometry.attributes.position, a = pos.array;
+  for (let v = web.from; v < web.from + web.count; v++) (a[v * 3] = web.x - set.x0), (a[v * 3 + 1] = web.y), (a[v * 3 + 2] = web.z - set.z0);
+  pos.needsUpdate = true;
+}
+
+function hideClutch(set, clutch) {
+  clutch.burnt = true;
+  for (const e of clutch.eggs) set.mesh.setMatrixAt(e.index, EM.makeScale(0, 0, 0));
+  set.mesh.instanceMatrix.needsUpdate = true;
+}
+
+/** How many clutches of egg sacs, not burnt, lie within `r` of (x, z) (a den's brood: see CaveSpiders). */
+export function eggsNear(x, z, r) {
+  let n = 0;
+  for (const set of eggSets) {
+    if (Math.abs(set.cx - x) > r + 70 || Math.abs(set.cz - z) > r + 70) continue;
+    for (const c of set.clutches) if (!c.burnt && Math.abs(c.x - x) < r && Math.abs(c.z - z) < r) n++;
+  }
+  return n;
+}
 // A waterfall hall's fall (see CaveField's natural openings): a ribbon of
 // white water from the skylight's lip down to the cavern's floor, foam
 // where it lands.
@@ -455,6 +586,25 @@ export function updateCaveLife(time, eye = null, seen = null) {
     if (d.life <= 0) {
       d.scene.remove(m);
       debris.splice(k, 1);
+    }
+  }
+  // Egg sacs burning: flames licking up off them, dying down.
+  for (let k = burning.length - 1; k >= 0; k--) {
+    const b = burning[k];
+    b.t += dt;
+    const left = 1 - b.t / 3.5;
+    for (let p = 0; p < 12; p++) {
+      const t = (b.t * 0.9 + p / 12) % 1, a = p * 2.4, spread = 0.3 * b.size + (b.wide ?? 0);
+      EP.set(b.x + Math.cos(a) * spread * (1 - t), b.y + 0.15 + t * 1.4 * b.size, b.z + Math.sin(a) * spread * (1 - t));
+      b.mesh.setMatrixAt(p, EM.compose(EP, EQ.identity(), ES.setScalar(Math.max(0.01, (0.5 + 0.6 * (1 - t)) * (1 - t) * b.size * Math.max(0, left)))));
+    }
+    b.mesh.instanceMatrix.needsUpdate = true;
+    b.glow.list[0].strength = 18 * Math.max(0, left) * (0.8 + 0.2 * Math.sin(time * 17 + k));
+    if (left <= 0) {
+      b.mesh.removeFromParent();
+      b.mesh.dispose();
+      glowSets.delete(b.glow);
+      burning.splice(k, 1);
     }
   }
   if (!!eye !== inside) {
@@ -527,6 +677,18 @@ export function updateCaveLife(time, eye = null, seen = null) {
       let k = 0;
       const n = DRIFT_EACH[kind];
       for (const v of items) {
+        // (Fireflies: a torch brought near and they scatter from it, dimming, off into the
+        // dark; put out, or gone on by, they drift back together, slowly.)
+        let away = 0, ax = 0, az = 0;
+        if (kind === 1) {
+          const tx = v.x - caveTorch.x, tz = v.z - caveTorch.z, d = Math.hypot(tx, tz, (v.y - caveTorch.y) * 0.5);
+          const want = caveTorch.on && d < 11 ? 1 : 0;
+          v.scatter = (v.scatter ?? 0) + (want - (v.scatter ?? 0)) * Math.min(1, dt * (want > (v.scatter ?? 0) ? 2.2 : 0.1));
+          away = v.scatter;
+          if (want) (v.ax = tx / (d || 1)), (v.az = tz / (d || 1));
+          (ax = v.ax ?? 0), (az = v.az ?? 0);
+          if (v.glow) v.glow.strength = 10 * (1 - 0.8 * away);
+        }
         for (let p = 0; p < n; p++) {
           const q = v.phase + p * 1.7;
           if (kind === 0) {
@@ -538,7 +700,15 @@ export function updateCaveLife(time, eye = null, seen = null) {
             // (A firefly: wandering, and blinking on and off.)
             const t = time * 0.35 + q;
             bp.set(v.x - set.x0 + Math.sin(t * 1.1) * 2.6 + Math.sin(t * 2.7) * 0.5, v.y + Math.sin(t * 0.9 + q) * 1.1, v.z - set.z0 + Math.cos(t * 0.8) * 2.6 + Math.cos(t * 3.1) * 0.5);
-            bs.setScalar(Math.max(0.01, Math.sin(time * 1.6 + q * 3) > -0.3 ? 1 : 0.01));
+            if (away > 0.001) {
+              // (Each its own way off from the light, fanned out, some up into the roof's dark.)
+              const fan = (p / n - 0.5) * 2.6, c = Math.cos(fan), sn = Math.sin(fan), far = away * (6 + (p % 4) * 2.5);
+              bp.x += (ax * c - az * sn) * far;
+              bp.z += (ax * sn + az * c) * far;
+              bp.y += away * (1 + (p % 3) * 1.2);
+            }
+            // (Blinking; scattered and frightened, mostly dark.)
+            bs.setScalar(Math.max(0.01, Math.sin(time * 1.6 + q * 3) > -0.3 + away * 1.1 ? 1 : 0.01));
           }
           mesh.setMatrixAt(k++, fm.compose(bp, bq.identity(), bs));
         }
@@ -765,6 +935,8 @@ export function createCaveLayer(config) {
       if (group.userData.steam) steams.delete(group.userData.steam);
       if (group.userData.smoke) steams.delete(group.userData.smoke);
       if (group.userData.drift) drifts.delete(group.userData.drift);
+      if (group.userData.eggSet) eggSets.delete(group.userData.eggSet);
+      if (group.userData.webSet) webSets.delete(group.userData.webSet);
       for (const st of group.userData.openSmoke ?? []) steams.delete(st);
       if (group.userData.shroomSet) shroomSets.delete(group.userData.shroomSet);
       if (group.userData.glowSet) glowSets.delete(group.userData.glowSet);
@@ -966,6 +1138,45 @@ export function createCaveLayer(config) {
             }
           }
         }
+        if (data.webMesh && data.webs?.length) {
+          // The spiders' webs (see burnWeb).
+          const mesh = new Mesh(data.webMesh, material);
+          mesh.name = 'cave webs';
+          mesh.receiveShadow = true;
+          const set = { mesh, webs: [], group, x0: cx * size, z0: cz * size, cx: (cx + 0.5) * size, cz: (cz + 0.5) * size };
+          const w = data.webs, r = data.webRanges;
+          for (let k = 0, i = 0; k < w.length; k += 5, i++) {
+            const web = { x: w[k], y: w[k + 1], z: w[k + 2], R: w[k + 3], span: Math.max(1, w[k + 3] / 0.6), yaw: w[k + 4], key: `${cx},${cz},${i}`, from: r[i * 2], count: r[i * 2 + 1], burnt: false };
+            set.webs.push(web);
+            if (websBurnt.has(web.key)) hideWeb(set, web); // (burnt on an earlier visit)
+          }
+          group.add(detail(mesh));
+          webSets.add(set);
+          group.userData.webSet = set;
+        }
+        if (data.eggs?.length) {
+          // The spiders' egg sacs, in their clutches (see burnEggs).
+          const e = data.eggs, byClutch = new Map();
+          const mesh = new InstancedMesh(eggGeometry, eggMaterial, e.length / 5);
+          mesh.name = 'cave egg sacs';
+          const set = { mesh, clutches: [], group, x0: cx * size, z0: cz * size, cx: (cx + 0.5) * size, cz: (cz + 0.5) * size };
+          for (let k = 0, i = 0; k < e.length; k += 5, i++) {
+            const [x, y, z, r, clutch] = [e[k], e[k + 1], e[k + 2], e[k + 3], e[k + 4]];
+            let c = byClutch.get(clutch);
+            if (!c) byClutch.set(clutch, (c = { key: `${cx},${cz},${clutch}`, x: 0, y: 0, z: 0, size: 0, eggs: [] }));
+            c.eggs.push({ x, y: y + r, z, r, index: i });
+            mesh.setMatrixAt(i, EM.compose(EP.set(x - set.x0, y + r, z - set.z0), EQ.setFromAxisAngle(UPV, k * 0.7), ES.set(r, r, r)));
+          }
+          for (const c of byClutch.values()) {
+            for (const g of c.eggs) (c.x += g.x / c.eggs.length), (c.y += g.y / c.eggs.length), (c.z += g.z / c.eggs.length), (c.size = Math.max(c.size, 0.6 + c.eggs.length * 0.1));
+            set.clutches.push(c);
+          }
+          mesh.computeBoundingSphere();
+          group.add(detail(mesh));
+          for (const c of set.clutches) if (eggsBurnt.has(c.key)) hideClutch(set, c); // (burnt on an earlier visit)
+          eggSets.add(set);
+          group.userData.eggSet = set;
+        }
         if (data.drift?.length) {
           const set = { x0: cx * size, z0: cz * size, cx: (cx + 0.5) * size, cz: (cz + 0.5) * size, kinds: [] };
           for (const kind of [0, 1]) {
@@ -1009,17 +1220,19 @@ export function createCaveLayer(config) {
             else if (f[k] === 3) list.push({ x: f[k + 1], y: f[k + 2] + 0.4, z: f[k + 3], strength: 9, reach: 15, colour: 0x7affc8, steady: true });
           }
           const li = data.lights ?? [];
+          const flies = group.userData.drift?.kinds.find((d) => d.kind === 1)?.items ?? [];
+          let flyN = 0;
           for (let k = 0; k < li.length; k += 4) {
             if (li[k + 3] === 0) list.push({ x: li[k], y: li[k + 1], z: li[k + 2], strength: 12, reach: 24, colour: 0x7ae8e0, steady: true });
             else if (li[k + 3] === 2) list.push({ x: li[k], y: li[k + 1], z: li[k + 2], strength: 16, reach: 28, colour: 0xb69aff, steady: true }); // (a crystal cluster)
             else if (li[k + 3] === 3) list.push({ x: li[k], y: li[k + 1], z: li[k + 2], strength: 18, reach: 32, colour: 0x6ae0d0, steady: true }); // (a glowing mushroom cap)
-            else if (li[k + 3] === 4) list.push({ x: li[k], y: li[k + 1], z: li[k + 2], strength: 10, reach: 16, colour: 0xffc850, steady: true }); // (a swarm of fireflies)
+            else if (li[k + 3] === 4) list.push((flies[flyN++] ?? {}).glow = { x: li[k], y: li[k + 1], z: li[k + 2], strength: 10, reach: 16, colour: 0xffc850, steady: true }); // (a swarm of fireflies: dimmed as it scatters, see updateCaveLife)
           }
           // (The lava's glow at the foot of the abyss, up its walls.)
           const op = data.openings ?? [];
           for (let k = 0; k < op.length; k += 11) {
             if (op[k] === 1) list.push({ x: op[k + 1], y: op[k + 4] + 4, z: op[k + 2], strength: 30, reach: 80, colour: 0xff6420, lava: true });
-            else list.push({ x: li[k], y: li[k + 1], z: li[k + 2], strength: 12, reach: 20, colour: 0x8affc8, steady: true });
+            else list.push({ x: op[k + 1], y: op[k + 4] + 8, z: op[k + 2], strength: 14, reach: 34, colour: 0xd8e6f0, steady: true }); // (a waterfall hall: the daylight down its skylight)
           }
           const v = data.vines ?? [];
           for (let k = 0; k < v.length; k += 7) if (v[k + 4] === 3) list.push({ x: v[k], y: v[k + 1] - v[k + 3] * 0.6, z: v[k + 2], strength: 5, reach: 11, colour: 0xf0c060, steady: true });

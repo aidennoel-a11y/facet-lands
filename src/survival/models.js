@@ -1483,6 +1483,18 @@ export const crystalItemModel = () =>
     .add(new ConeGeometry(0.025, 0.12, 5), 0xc0a0ff, [0.04, 0.06, 0.02], [0.2, 0, -0.5], [1, 1, 1], 0.1)
     .add(new DodecahedronGeometry(0.04, 0), 0x6a6572, [0, 0.02, 0], [0, 0, 0], [1.4, 0.5, 1.2])
     .build();
+/** A geode: a rough, round, dull stone, hollow inside (crack it open: see the recipe). */
+export const geodeModel = () =>
+  R(301)
+    .add(new DodecahedronGeometry(0.11, 1), 0x8a7a68, [0, 0.09, 0], [0.3, 0.5, 0], [1, 0.85, 1.05], 0.14)
+    .add(new DodecahedronGeometry(0.05, 0), 0x6a5e50, [0.07, 0.06, 0.03], [0, 0.6, 0], [1, 0.8, 1], 0.1)
+    .build();
+/** Obsidian: shards of black volcanic glass. */
+export const obsidianModel = () =>
+  R(303)
+    .add(new OctahedronGeometry(0.08, 0), 0x1a1622, [0, 0.06, 0], [0.4, 0.2, 0.3], [0.8, 1.3, 0.55], 0.3)
+    .add(new OctahedronGeometry(0.05, 0), 0x2e2a3a, [0.07, 0.035, 0.03], [0.2, 0.9, -0.4], [1, 0.8, 0.6], 0.3)
+    .build();
 export const caveLampModel = () =>
   R(279)
     .add(new CylinderGeometry(0.07, 0.08, 0.04, 6), 0x5a5058, [0, 0.02, 0])

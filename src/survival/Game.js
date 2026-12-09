@@ -62,7 +62,7 @@ const NAMES = {
 const ATTACKERS = { wolf: 'a wolf', grizzly: 'a grizzly bear', blackBear: 'a black bear', cougar: 'a cougar', moose: 'a moose', boar: 'a wild boar', elk: 'a bull elk', deer: 'a buck', bison: 'a bison', snake: 'a rattlesnake', tiger: 'a tiger', jaguar: 'a jaguar', panther: 'a black panther', crocodile: 'a crocodile', panda: 'a giant panda', mountainGoat: 'a mountain goat', lion: 'a lion', hyena: 'a hyena', elephant: 'an elephant', hippo: 'a hippo', camel: 'a camel', scorpion: 'a scorpion', python: 'a python' };
 const AXES = { axe: 1, bronzeAxe: 1.5, steelAxe: 2, forgedAxe: 3 };
 const PICKS = { pickaxe: 1, bronzePickaxe: 1.3, steelPickaxe: 1.6, forgedPickaxe: 2.2, tuskPickaxe: 3, starPickaxe: 3.6 };
-const SPEARS = new Set(['harpoon', 'spear', 'bronzeSpear', 'steelSpear', 'forgedSpear']);
+const SPEARS = new Set(['harpoon', 'spear', 'obsidianSpear', 'bronzeSpear', 'steelSpear', 'forgedSpear']);
 const CLUBS = new Set(['club', 'mace', 'warHammer']);
 const SWORDS = new Set(['sword', 'fangSword', 'oldSword', 'starBlade', 'bronzeSword']);
 const BOWS = new Set(['bow', 'antlerBow', 'longbow']);
@@ -339,6 +339,12 @@ export class Game {
       this.shrooms.cut.clear();
       for (const k of saved?.shrooms ?? []) this.shrooms.cut.add(k);
     }
+    if (this.eggs) {
+      this.eggs.burnt.clear();
+      for (const k of saved?.eggs ?? []) this.eggs.burnt.add(k);
+      this.eggs.websBurnt.clear();
+      for (const k of saved?.webs ?? []) this.eggs.websBurnt.add(k);
+    }
     this.ruinChests = new Set(saved?.ruins?.chests ?? []);
     this.crownTaken = !!saved?.ruins?.crown;
     this.crownOut = false;
@@ -399,6 +405,8 @@ export class Game {
       burns: this.burnsJSON?.() ?? null,
       cut: this.cutJSON?.() ?? null,
       shrooms: this.shrooms ? [...this.shrooms.cut] : [],
+      eggs: this.eggs ? [...this.eggs.burnt] : [],
+      webs: this.eggs ? [...this.eggs.websBurnt] : [],
       ruins: { crown: this.crownTaken, chests: [...this.ruinChests], seen: [...this.ruinsSeen], waypoint: this.waypoint },
       explored: [...this.explored],
       landmarks: { found: [...this.landmarksFound], hints: [...this.landmarkHints] },
@@ -1732,6 +1740,33 @@ export class Game {
       this.torches.light(toLight);
       this.sound?.call('ignite', 0, 0.5);
       return this.hotbar?.flash('The torch is burning');
+    }
+    // A clutch of spiders' egg sacs in a den, burnt with the torch in your
+    // hand: they flare up and shrivel, and fewer spiders will come out of
+    // the den. Those about come for you.
+    const clutch = TORCHES.has(s.id) ? this.eggs?.pick(origin, direction, REACH) : null;
+    // (Or a web: it flares up and is gone, and won't catch you.)
+    const web = TORCHES.has(s.id) ? this.eggs?.pickWeb(origin, direction, REACH) : null;
+    if (web && (!clutch || web.distance < clutch.distance) && (!built || web.distance < built.distance + 0.3)) {
+      this.#animate('use', 0.3);
+      this.cooldown = 0.5;
+      this.eggs.burnWeb(web);
+      this.sound?.call('ignite', 0, 0.5);
+      this.sound?.call('crackle', 0, 0.5);
+      this.spiders?.webBurnt?.(web.web);
+      this.dirty = true;
+      return this.hotbar?.flash('The web flares up and shrivels away');
+    }
+    if (clutch && (!built || clutch.distance < built.distance + 0.3)) {
+      this.#animate('use', 0.3);
+      this.cooldown = 0.5;
+      this.eggs.burn(clutch);
+      this.sound?.call('ignite', 0, 0.6);
+      this.sound?.call('crackle', 0, 0.7);
+      this.sound?.call('hiss', 0, 0.35);
+      this.spiders?.alarm?.(clutch.clutch.x, clutch.clutch.y, clutch.clutch.z, 30);
+      this.dirty = true;
+      return this.hotbar?.flash('The egg sacs catch and shrivel: fewer spiders will come out of this den');
     }
     // A campfire lit from the torch in your hand.
     if (TORCHES.has(s.id) && this.structures.isFire(at) && !at.lit) {
@@ -4534,6 +4569,8 @@ export class Game {
       if (!prompt && held) {
         if (AXES[held.id] && (this.felling.pickFallen(origin, direction, REACH) || this.trees.pick(origin, direction, REACH) || this.shrooms?.pick(origin, direction, REACH))) prompt = '<kbd>Click</kbd> Chop';
         if (PICKS[held.id] && this.#boulderAlong(origin, direction, REACH)) prompt = '<kbd>Click</kbd> Break rock';
+        if (TORCHES.has(held.id) && this.eggs?.pick(origin, direction, REACH)) prompt = '<kbd>Click</kbd> Burn the egg sacs';
+        else if (TORCHES.has(held.id) && this.eggs?.pickWeb(origin, direction, REACH)) prompt = '<kbd>Click</kbd> Burn the web';
       }
     } else this.structures.preview(null);
     if (this.riding) prompt = this.riding.cart ? '<kbd>W</kbd> Push on · <kbd>S</kbd> Brake / back · look to choose a branch · <kbd>Q</kbd> Get out' : '<kbd>W</kbd> Paddle · <kbd>Q</kbd> Get off';
@@ -4806,6 +4843,13 @@ export class Game {
     // through; drawn into the nearest sliver of the depth range, so it's
     // always in front of the world, never sinking into a wall.)
     this.handMaterial = new MeshLambertMaterial({ vertexColors: true, flatShading: true });
+    // (A torch in your hand has its light right on the stick: lit full on it, at a hand's
+    // breadth, it was blown out to white, worst in the dark, where your eyes have opened up.
+    // What's in your hand is lit no brighter than full daylight makes it: the stick stays wood.)
+    this.handMaterial.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directDiffuse = min(reflectedLight.directDiffuse, diffuseColor.rgb * 0.9);');
+    };
+    this.handMaterial.customProgramCacheKey = () => 'held item lit no brighter than day';
     this.nearest = {
       before: (renderer) => renderer.getContext().depthRange(0, 0.01),
       after: (renderer) => renderer.getContext().depthRange(0, 1),
@@ -5166,8 +5210,8 @@ export class Game {
 
   fearLights() {
     const out = [];
-    for (const s of this.structures.list) if (s.lit) out.push({ x: s.x, z: s.z, r: s.type === 'furnace' ? 7 : 10 });
-    for (const t of this.torches?.torches ?? []) if (t.lit) out.push({ x: t.point.x, z: t.point.z, r: 7 });
+    for (const s of this.structures.list) if (s.lit) out.push({ x: s.x, y: s.y, z: s.z, r: s.type === 'furnace' ? 7 : 10 });
+    for (const t of this.torches?.torches ?? []) if (t.lit) out.push({ x: t.point.x, y: t.point.y, z: t.point.z, r: 7 });
     const held = this.inventory.slots[this.hotbar?.index ?? 0];
     if (TORCHES.has(held?.id) && this.walking && this.survival.alive) out.push({ x: this.camera.position.x, z: this.camera.position.z, r: 8 });
     return out;

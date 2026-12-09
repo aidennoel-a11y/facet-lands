@@ -176,3 +176,21 @@ While playing (flying at 40 m/s, the main thread, headless): about 7 ms a frame,
 Headless test, graphics off, 4 cores (loading screen / whole view): abc123 30 s / 40 s, zq77 29 s / 38 s (before the two rounds 47/55 and 45/52; with 8 km rivers 25/29 and 23/30).
 
 Biomes over 48 km x 48 km round the middle of abc123 (every 300 m): forest 19%, ocean 13%, savanna 11%, monsoon forest 7%, plains 7%, foothills 4%, smoky mountains 4%, lake 4%, mountains 3%, jungle 3%; everything jungly together (jungle, its monsoon-forest ring, jungle mountains and foothills, bamboo, hanging gardens, mangroves) about 12%.
+
+## Cave review (v325)
+
+Bugs found and fixed:
+- The mist banks (silver mist caverns), the firefly swarms (firefly hollows), the abyss's smoke and the waterfall halls' falls were built but never drawn: CaveSystem didn't pass `drift` and `openings` on from the cave builders to CaveLayer.
+- A waterfall hall's light read its place from the wrong list (the glow lights, not the openings), so it was never anywhere: now a soft daylight down its skylight.
+- Spiders walked through dead ones: the push apart was given to the wrong one of the pair (a live spider by a dead one moved not at all).
+- Spiders noticed you through solid rock (from a cave over or under yours, or behind a wall): now only with a clear line to you, or when you're within 6 m.
+
+Faster:
+- Decorations (stalagmites, plants, crystals...): each shape made once at unit size and copied, colours from a remembered table, written straight into their arrays. 120 ms a chunk -> about 85 ms before the new things below, about 90 ms with them (benchmark fhnoyp 0 0 2; the result checked identical, vertex by vertex).
+- The rock: the lava's glow remembered under a number, not a string; the corner weights read from flat lists. Same output, vertex by vertex.
+- The spiders' instanced meshes aren't sent to the graphics card each frame when there are none about.
+- The spiders' drawing makes nothing new each frame (it made a dozen vectors and matrices a frame, more for every leg).
+- The webs' threads have no end caps (too fine to see): half the triangles, about 16,000 fewer in a den chunk. They're drawn on their own now, so one can be burnt.
+- Egg sacs now drawn as one instanced mesh a chunk (to be burnt one clutch at a time), so they're out of the merged decorations: about 11,000 fewer triangles in a spiders' den chunk.
+
+Looked at and left: entrancesNear on each groundAt (a handful of map lookups: cheap), the openings' caches (small, one entry per 400 m region visited), the river and land work the cave builders do on their first chunk (shared with the land's builders already; it's the 22 s "warm-up" in the benchmark, done once).
