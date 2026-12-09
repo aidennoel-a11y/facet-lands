@@ -47,9 +47,9 @@ export const BIOME_TUNING = {
   wetZone: 0.1,
   wetInland: 0.25,
   // Jungle country: its noise's threshold (higher, more jungle).
-  jungleZone: 0.06,
+  jungleZone: 0.12, // (higher: fewer jungles)
   // Jungles of their own out in the warm green lowlands: the chance of one per 5.2 km square (higher, more).
-  jungleBlob: 1,
+  jungleBlob: 0.75, // (how many cells try for a jungle of its own)
   // Wetlands and marshes of their own inland, in the flat green country: the chance of one per 4.5 km square.
   wetBlob: 1,
   // The red outback, between the savanna and the desert: the chance of a stretch per 4.2 km square.
@@ -1361,7 +1361,7 @@ export class TerrainGenerator {
 
   /**
    * The band of monsoon forest round every jungle and every jungle range
-   * (0..1): half a kilometre or so of dry-season forest, bare in the dry
+   * (0..1): a couple of hundred metres of dry-season forest, bare in the dry
    * months and green in the rains, between the jungle and the country beyond.
    */
   /** `f` at the point of a `G`-metre grid nearest (x, z), remembered (per `key`). */
@@ -1408,10 +1408,10 @@ export class TerrainGenerator {
       return false;
     };
     if (aridity <= 0.62) {
-      // (Any jungle within some 300 m: the jungles of the wet zones, and the jungles of their own, both.)
-      const near = this.#gridMemo('jDil2', x, z, 128, (px, pz) => {
+      // (Any jungle within some 160 m: a narrow band round it. The jungles of the wet zones, and the jungles of their own, both.)
+      const near = this.#gridMemo('jDil3', x, z, 128, (px, pz) => {
         let m = 0;
-        for (const d of [0, 128, 256, 320]) for (let k = 0; k < (d ? 12 : 1) && m < 1; k++) {
+        for (const d of [0, 96, 160]) for (let k = 0; k < (d ? 12 : 1) && m < 1; k++) {
           m = Math.max(m, this.#gridMemo('jz128b', px + Math.cos((k / 12) * Math.PI * 2) * d, pz + Math.sin((k / 12) * Math.PI * 2) * d, 128, (qx, qz) => {
             const r = this.#rangeField(qx, qz, {}).value;
             return Math.max(this.#jungleZone(qx, qz, r, this.getAridity(qx, qz, r)), smoothstep(0.3, 0.6, this.#jungleBlob(qx, qz)));
@@ -1428,7 +1428,7 @@ export class TerrainGenerator {
     }) > 0) {
       const near = this.#gridMemo('jmNearV', x, z, 200, (px, pz) => {
         let m = 0;
-        for (const d of [0, 190, 380, 570]) for (let k = 0; k < (d ? 12 : 1) && m < 1; k++) m = Math.max(m, smoothstep(0.02, 0.1, this.#jungleMtn(px + Math.cos((k / 12) * Math.PI * 2) * d, pz + Math.sin((k / 12) * Math.PI * 2) * d)) * (d > 500 ? 0.6 : 1));
+        for (const d of [0, 140, 280]) for (let k = 0; k < (d ? 12 : 1) && m < 1; k++) m = Math.max(m, smoothstep(0.02, 0.1, this.#jungleMtn(px + Math.cos((k / 12) * Math.PI * 2) * d, pz + Math.sin((k / 12) * Math.PI * 2) * d)) * (d > 250 ? 0.6 : 1));
         return m;
       });
       // (Not where it's a real mountain range that stands there, not a jungle one: the monsoon
