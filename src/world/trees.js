@@ -1846,6 +1846,121 @@ function mossyBase(g, upTo, seed) {
   return m;
 }
 
+// --- Prairie and woodland-edge trees (bur oaks, elms, cottonwoods, red
+// cedars, sumac and dogwood): the oak-savanna edge where the tall grass
+// meets the woods. ---
+
+// Bur oak: a short, stout trunk and great crooked limbs spreading wide and
+// low, under a broad, flat-topped crown, often wider than it is tall.
+const BUR_OAK_BLOBS = [
+  [0, 5.4, 0, 2.3],
+  [2.9, 4.8, 0.8, 1.9],
+  [-2.8, 4.9, -0.6, 2.0],
+  [0.7, 4.7, -2.7, 1.8],
+  [-0.9, 4.6, 2.7, 1.8],
+  [2.1, 5.5, -1.9, 1.5],
+  [-2.0, 5.6, 1.8, 1.5],
+];
+function burOak() {
+  const bark = 0x4a3a2e, barkTop = 0x5d4a3a;
+  const wood = [part(new CylinderGeometry(0.42, 0.68, 2.4, 7), bark, barkTop, { y: 1.2, lump: 0.1, seed: 4000 })];
+  BUR_OAK_BLOBS.slice(1, 5).forEach(([x, y, z], i) => {
+    // Out low and nearly level, then a crook up into the crown.
+    const elbow = [x * 0.55, 2.7 + 0.3 * (i % 2), z * 0.55];
+    wood.push(limb([0, 2.1, 0], elbow, 0.3, 0.2, bark, barkTop, 4001 + i));
+    wood.push(limb(elbow, [x * 0.95, y - 0.6, z * 0.95], 0.2, 0.1, bark, barkTop, 4005 + i));
+  });
+  wood.push(...boughs(BUR_OAK_BLOBS, 2.8, 4.0, bark, 4010, { thick: 1.4 }));
+  return withCrown(wood, BUR_OAK_BLOBS.map(([x, y, z, r], i) => part(new IcosahedronGeometry(r, 0), 0x3a5a2a, 0x6f9248, { x, y, z, sy: 0.62, lump: 0.24, seed: 4020 + i })));
+}
+
+// Elm: a vase. The trunk splits low into upright limbs that fan out and
+// arch over at the top into a wide umbrella of leaves.
+const ELM_BLOBS = [
+  [0, 9.6, 0, 2.2],
+  [2.6, 8.8, 0.6, 1.9],
+  [-2.4, 9.0, -0.8, 1.9],
+  [0.6, 8.7, -2.5, 1.8],
+  [-0.8, 8.9, 2.4, 1.8],
+  [1.6, 7.6, 1.6, 1.3],
+  [-1.6, 7.7, -1.5, 1.3],
+];
+function elm() {
+  const bark = 0x5a4a3e, barkTop = 0x6c5a4a;
+  const wood = [part(new CylinderGeometry(0.32, 0.5, 3.2, 7), bark, barkTop, { y: 1.6, lump: 0.06, seed: 4100 })];
+  ELM_BLOBS.slice(1, 5).forEach(([x, y, z], i) => wood.push(limb([0, 3.0, 0], [x * 0.8, y - 1.2, z * 0.8], 0.24, 0.09, bark, barkTop, 4101 + i)));
+  wood.push(...boughs(ELM_BLOBS, 5.5, 7.5, bark, 4110, { thick: 1.1 }));
+  return withCrown(wood, ELM_BLOBS.map(([x, y, z, r], i) => part(new IcosahedronGeometry(r, 0), 0x3c6a2e, 0x7aa850, { x, y, z, sy: 0.6, lump: 0.22, seed: 4120 + i })));
+}
+
+// Cottonwood: the big tree of the creeks and river bottoms out on the
+// plains: tall, a heavy pale trunk, an open, ragged crown in clumps with
+// sky between them; bright yellow in autumn.
+const COTTONWOOD_BLOBS = [
+  [0, 12.2, 0, 2.4],
+  [2.8, 10.6, 0.4, 2.1],
+  [-2.6, 11.0, -1.0, 2.0],
+  [0.4, 9.4, -2.8, 1.9],
+  [-1.0, 9.0, 2.6, 1.9],
+  [1.9, 13.0, 1.6, 1.5],
+  [-2.2, 8.0, 0.2, 1.5],
+];
+function cottonwood() {
+  const bark = 0x7a7064, barkTop = 0x9a9080;
+  const wood = [part(new CylinderGeometry(0.48, 0.8, 5.0, 7), bark, barkTop, { y: 2.5, lump: 0.12, seed: 4200 })];
+  COTTONWOOD_BLOBS.slice(1).forEach(([x, y, z], i) => wood.push(limb([0, 4.4 + i * 0.4, 0], [x * 0.85, y - 0.8, z * 0.85], 0.28 - i * 0.02, 0.08, bark, barkTop, 4201 + i)));
+  wood.push(...boughs(COTTONWOOD_BLOBS, 6, 10, bark, 4210, { thick: 1.2 }));
+  return withCrown(wood, COTTONWOOD_BLOBS.map(([x, y, z, r], i) => part(new IcosahedronGeometry(r, 0), 0x46742e, 0x8ab454, { x, y, z, sy: 0.78, lump: 0.3, seed: 4220 + i })));
+}
+
+// Eastern red cedar: a dense, dark, blue-green cone, a little ragged, the
+// dark spires dotted along the prairie's edges and over old fields.
+function redCedar() {
+  const tiers = [[1.5, 2.6, 1.9], [1.25, 2.4, 3.3], [0.95, 2.2, 4.6], [0.6, 1.9, 5.8]];
+  return withCrown(
+    [limb([0, 0, 0], [0, 6.4, 0], 0.22, 0.05, 0x6a4232, 0x7e5440, 4300)],
+    tiers.map(([r, h, y], i) => part(new ConeGeometry(r, h, 7, 1), 0x24402e, 0x4a6a48, { y, lump: 0.22, seed: 4310 + i })),
+  );
+}
+
+// Sumac: a patch of stout, forked stems with flat, open clusters of long
+// leaves on top: green in summer, and the fiercest scarlet of them all in
+// autumn, dark red seed cones standing up through it.
+const SUMAC_BLOBS = [
+  [0, 1.7, 0, 0.75],
+  [0.9, 1.35, 0.4, 0.6],
+  [-0.8, 1.45, -0.3, 0.62],
+  [0.2, 1.25, -0.9, 0.55],
+  [-0.3, 1.2, 0.9, 0.55],
+];
+function sumac() {
+  const bark = 0x6a5446;
+  return withCrown(
+    SUMAC_BLOBS.map(([x, y, z], i) => limb([x * 0.3, 0, z * 0.3], [x, y - 0.1, z], 0.05, 0.03, bark, 0x7a6252, 4400 + i)),
+    SUMAC_BLOBS.map(([x, y, z, r], i) => part(new DodecahedronGeometry(r, 0), 0x3f6e2c, 0x7aa64a, { x, y, z, sy: 0.45, lump: 0.25, seed: 4410 + i })),
+    SUMAC_BLOBS.slice(0, 3).map(([x, y, z], i) => part(new ConeGeometry(0.1, 0.32, 5, 1), 0x6a1418, 0x9a2420, { x, y: y + 0.3, z, seed: 4420 + i })),
+  );
+}
+
+// Dogwood: a low, rounded thicket of red-twigged stems, deep burgundy in
+// autumn and its red stems bright against the snow all winter.
+const DOGWOOD_BLOBS = [
+  [0, 0.85, 0, 0.85],
+  [0.7, 0.65, 0.35, 0.65],
+  [-0.65, 0.7, -0.3, 0.68],
+  [0.1, 0.6, -0.7, 0.6],
+];
+function dogwood() {
+  const stem = 0x8a2a22, stemTip = 0xa8402e;
+  return withCrown(
+    DOGWOOD_BLOBS.flatMap(([x, y, z, r], i) => [
+      limb([x * 0.2, 0, z * 0.2], [x * 1.05, y + r * 0.45, z * 1.05], 0.035, 0.015, stem, stemTip, 4500 + i),
+      limb([x * 0.2, 0, z * 0.2], [x * 0.5 - z * 0.5, y + r * 0.6, z * 0.5 + x * 0.5], 0.03, 0.012, stem, stemTip, 4505 + i),
+    ]),
+    DOGWOOD_BLOBS.map(([x, y, z, r], i) => part(new DodecahedronGeometry(r, 0), 0x3e6e34, 0x76a452, { x, y, z, sy: 0.75, lump: 0.2, seed: 4510 + i })),
+  );
+}
+
 export const TREE_GEOMETRIES = {
   cherryBlossom: cherryBlossom(),
   cherryRound: cherryRound(),
@@ -1904,6 +2019,12 @@ export const TREE_GEOMETRIES = {
   limberPine: limberPine(),
   juniper: juniper(),
   deadBristlecone: deadBristlecone(),
+  burOak: burOak(),
+  elm: elm(),
+  cottonwood: cottonwood(),
+  redCedar: redCedar(),
+  sumac: sumac(),
+  dogwood: dogwood(),
 };
 // (Some of the rainforest's trees mossy at the foot, some not.)
 TREE_GEOMETRIES.sitkaMossy = mossyBase(TREE_GEOMETRIES.sitkaSpruce, 6.5, 3);
@@ -1930,6 +2051,7 @@ const SEASONAL = {
   spinifex: [0, 0, 0], termiteMound: [0, 0, 0], ghostGum: [0, 0, 0], jacaranda: [0, 0, 0], bristlecone: [0, 1, 0], pricklyPear: [0, 0, 0], bloomCactus: [0, 0, 0], cliffVines: [0, 0, 0], limberPine: [0, 1, 0], juniper: [0, 1, 0], deadBristlecone: [0, 1, 0],
   cherryBlossom: [1, 1, 1], // (its blossom thickest in spring; red-gold in autumn; bare in winter)
   cherryRound: [1, 1, 1],
+  burOak: [1, 1, 0], elm: [1, 1, 0], cottonwood: [1, 1, 0], redCedar: [0, 1, 0], sumac: [1, 1, 0], dogwood: [1, 1, 1],
 };
 // Each deciduous species' own autumn colour (linear RGB), so every tree of
 // a kind turns the same: birches a vibrant yellow, maples scarlet, oaks russet...
@@ -1940,6 +2062,7 @@ export const FALL = {
   bush: [0.68, 0.08, 0.05], appleTree: [0.85, 0.5, 0.08], raspberryBush: [0.45, 0.05, 0.1], blueberryBush: [0.75, 0.06, 0.12],
   cherryBlossom: [0.85, 0.25, 0.08],
   cherryRound: [0.85, 0.25, 0.08],
+  burOak: [0.42, 0.24, 0.07], elm: [0.88, 0.7, 0.1], cottonwood: [0.98, 0.82, 0.08], sumac: [0.9, 0.04, 0.02], dogwood: [0.42, 0.04, 0.1],
 };
 function markSeasons(geometries) {
   for (const [type, full] of Object.entries(geometries)) for (const g of [full, full.userData.lean].filter(Boolean)) {
@@ -1991,7 +2114,7 @@ export function treeGeometry(type, bare, far = false) {
 export const STIFF = new Set(['cactus', 'smallCactus', 'joshuaTree', 'baobab', 'termiteMound', 'pricklyPear', 'bloomCactus', 'cliffVines']);
 
 /** Species too small to bump into. */
-export const NO_COLLIDE = new Set(['bush', 'dryBush', 'smallCactus', 'ocotillo', 'raspberryBush', 'blueberryBush', 'spinifex', 'pricklyPear', 'cliffVines']);
+export const NO_COLLIDE = new Set(['bush', 'dryBush', 'smallCactus', 'ocotillo', 'raspberryBush', 'blueberryBush', 'spinifex', 'pricklyPear', 'cliffVines', 'sumac', 'dogwood']);
 
 const crown = (type) => onMesh(TREE_GEOMETRIES[type].userData.crown);
 

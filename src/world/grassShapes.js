@@ -31,7 +31,14 @@ class Shape {
    * `droop`: how far its tip falls back down (0 standing, 1 to the ground);
    * `turn`: which way its flat side faces (default across its lean).
    */
-  blade(x, z, angle, h, w, reach, { segs = 1, droop = 0, root, tip, sway = 1, part = 0, turn = null } = {}) {
+  blade(x, z, angle, h, w, reach, { segs = 1, droop = 0, root, tip, sway = 1, part = 0, turn = null, vary = false } = {}) {
+    // (A meadow's blades each their own: most green, some gone gold, a few rust-red at the tip, as a prairie's are.)
+    if (vary) {
+      const p = this.rand();
+      if (p < 0.28) tip = [1.6, 1.32, 0.6];
+      else if (p < 0.4) tip = [1.55, 0.92, 0.6];
+      else if (p < 0.5) tip = [1.3, 1.3, 0.8];
+    }
     const ca = Math.cos(angle), sa = Math.sin(angle), f = turn ?? angle + Math.PI / 2, fx = Math.cos(f), fz = Math.sin(f);
     const pts = [];
     for (let s = 0; s <= segs; s++) {
@@ -76,7 +83,7 @@ function lawn() {
   const s = new Shape(61);
   for (let k = 0; k < 8; k++) {
     const a = s.rand() * TAU, r = Math.sqrt(s.rand()) * 0.22;
-    s.blade(Math.cos(a) * r, Math.sin(a) * r, a, 0.16 + s.rand() * 0.14, 0.022, 0.02 + s.rand() * 0.04, { root: ROOT, tip: [1.12, 1.24, 0.98], sway: 0.55, turn: s.rand() * TAU });
+    s.blade(Math.cos(a) * r, Math.sin(a) * r, a, 0.38 + s.rand() * 0.3, 0.024, 0.02 + s.rand() * 0.04, { root: ROOT, vary: true, tip: [1.12, 1.24, 0.98], sway: 0.55, turn: s.rand() * TAU });
   }
   return s.build();
 }
@@ -86,7 +93,7 @@ function bunch() {
   const s = new Shape(67);
   for (let k = 0; k < 5; k++) {
     const a = (k / 5) * TAU + s.rand() * 0.6;
-    s.blade(Math.cos(a) * 0.04, Math.sin(a) * 0.04, a, 0.42 + s.rand() * 0.18, 0.05, 0.4 + s.rand() * 0.2, { segs: 2, droop: 0.45, root: ROOT, tip: [0.95, 1.12, 1.22], sway: 0.6 });
+    s.blade(Math.cos(a) * 0.04, Math.sin(a) * 0.04, a, 0.6 + s.rand() * 0.25, 0.05, 0.4 + s.rand() * 0.2, { segs: 2, droop: 0.45, root: ROOT, vary: true, tip: [0.95, 1.12, 1.22], sway: 0.6 });
   }
   return s.build();
 }
@@ -96,7 +103,7 @@ function timothy() {
   const s = new Shape(71);
   for (let k = 0; k < 3; k++) {
     const a = s.rand() * TAU, r = s.rand() * 0.1, x = Math.cos(a) * r, z = Math.sin(a) * r;
-    const top = s.blade(x, z, a, 0.85 + s.rand() * 0.35, 0.025, 0.1 + s.rand() * 0.12, { root: ROOT, tip: [1.1, 1.15, 0.92], sway: 1.1 });
+    const top = s.blade(x, z, a, 0.85 + s.rand() * 0.35, 0.025, 0.1 + s.rand() * 0.12, { root: ROOT, vary: true, tip: [1.1, 1.15, 0.92], sway: 1.1 });
     // (The head: a narrow oval, tipped over a little.)
     const hx = Math.cos(a) * 0.05, hz = Math.sin(a) * 0.05, fx = -Math.sin(a) * 0.028, fz = Math.cos(a) * 0.028, HEAD = [1.5, 1.42, 1.05];
     const lo = [top[0] - hx * 0.4, top[1] - 0.12, top[2] - hz * 0.4], hi = [top[0] + hx, top[1] + 0.09, top[2] + hz];
@@ -115,7 +122,7 @@ function feather() {
   const s = new Shape(73);
   for (let k = 0; k < 5; k++) {
     const a = s.rand() * TAU;
-    s.blade(Math.cos(a) * 0.03, Math.sin(a) * 0.03, a, 0.6 + s.rand() * 0.25, 0.016, 0.45 + s.rand() * 0.25, { segs: 2, droop: 0.7, root: ROOT, tip: [1.38, 1.42, 1.34], sway: 1.6 });
+    s.blade(Math.cos(a) * 0.03, Math.sin(a) * 0.03, a, 0.75 + s.rand() * 0.3, 0.016, 0.45 + s.rand() * 0.25, { segs: 2, droop: 0.7, root: ROOT, vary: true, tip: [1.38, 1.42, 1.34], sway: 1.6 });
   }
   return s.build();
 }
@@ -125,7 +132,7 @@ function broadleaf() {
   const s = new Shape(79);
   for (let k = 0; k < 3; k++) {
     const a = (k / 3) * TAU + s.rand() * 0.8;
-    s.blade(Math.cos(a) * 0.05, Math.sin(a) * 0.05, a, 0.34 + s.rand() * 0.14, 0.1, 0.32 + s.rand() * 0.12, { segs: 2, droop: 0.5, root: [0.55, 0.62, 0.5], tip: [0.92, 1.12, 0.84], sway: 0.85 });
+    s.blade(Math.cos(a) * 0.05, Math.sin(a) * 0.05, a, 0.5 + s.rand() * 0.2, 0.1, 0.32 + s.rand() * 0.12, { segs: 2, droop: 0.5, root: [0.55, 0.62, 0.5], tip: [0.92, 1.12, 0.84], sway: 0.85 });
   }
   return s.build();
 }
@@ -135,7 +142,7 @@ function plume() {
   const s = new Shape(83);
   for (let k = 0; k < 2; k++) {
     const a = s.rand() * TAU, r = s.rand() * 0.08;
-    const top = s.blade(Math.cos(a) * r, Math.sin(a) * r, a, 0.8 + s.rand() * 0.3, 0.025, 0.12, { root: ROOT, tip: [1.1, 1.1, 0.9], sway: 1.2 });
+    const top = s.blade(Math.cos(a) * r, Math.sin(a) * r, a, 0.8 + s.rand() * 0.3, 0.025, 0.12, { root: ROOT, vary: true, tip: [1.1, 1.1, 0.9], sway: 1.2 });
     // (The plume: a fan of three soft pale tufts, drooping one way.)
     const PL = [1.62, 1.52, 1.36];
     for (let p = 0; p < 3; p++) {
@@ -168,7 +175,7 @@ function dune() {
   const s = new Shape(97);
   for (let k = 0; k < 5; k++) {
     const r = s.rand() * 0.12, a = s.rand() * TAU, lean = 0.4 + (s.rand() - 0.5) * 0.5;
-    s.blade(Math.cos(a) * r, Math.sin(a) * r, lean, 0.55 + s.rand() * 0.3, 0.03, 0.3 + s.rand() * 0.2, { segs: 2, droop: 0.2, root: [0.7, 0.7, 0.62], tip: [1.26, 1.22, 0.96], sway: 1 });
+    s.blade(Math.cos(a) * r, Math.sin(a) * r, lean, 0.55 + s.rand() * 0.3, 0.03, 0.3 + s.rand() * 0.2, { segs: 2, droop: 0.2, root: [0.7, 0.7, 0.62], vary: true, tip: [1.26, 1.22, 0.96], sway: 1 });
   }
   return s.build();
 }
@@ -243,15 +250,33 @@ function tussock() {
   const s = new Shape(127);
   for (let k = 0; k < 8; k++) {
     const a = s.rand() * TAU, r = Math.sqrt(s.rand()) * 0.12;
-    s.blade(Math.cos(a) * r, Math.sin(a) * r, a, 0.45 + s.rand() * 0.3, 0.035, 0.06 + s.rand() * 0.1, { root: [0.62, 0.62, 0.54], tip: [1.38, 1.02, 0.8], sway: 0.45, turn: s.rand() * TAU });
+    s.blade(Math.cos(a) * r, Math.sin(a) * r, a, 0.55 + s.rand() * 0.3, 0.035, 0.06 + s.rand() * 0.1, { root: [0.62, 0.62, 0.54], vary: true, tip: [1.38, 1.02, 0.8], sway: 0.45, turn: s.rand() * TAU });
   }
   return s.build();
 }
 
-/** The new shapes, in order: kinds 6 to 19 (see grassPlacement). */
-export const MORE_GRASS = [lawn, bunch, timothy, feather, broadleaf, plume, clover, dune, spiky, rush, cushion, fern, bigleaf, tussock];
+/** Goldenrod: a few tall leafy stems, each crowned with an arching yellow plume of tiny flowers (from summer on: see Seasons). (14.) */
+function goldenrod() {
+  const s = new Shape(131);
+  for (let k = 0; k < 3; k++) {
+    const a = s.rand() * TAU, r = s.rand() * 0.1;
+    const top = s.blade(Math.cos(a) * r, Math.sin(a) * r, a, 0.75 + s.rand() * 0.3, 0.035, 0.08, { root: ROOT, tip: [0.95, 1.1, 0.8], sway: 0.9 });
+    const Y = [3.0, 2.0, 0.25];
+    for (let p = 0; p < 3; p++) {
+      const b = a + (p - 1) * 0.7, len = 0.16 + p * 0.02;
+      const tx = top[0] + Math.cos(b) * len, tz = top[2] + Math.sin(b) * len, ty = top[1] - 0.04 + (p === 1 ? 0.06 : 0);
+      const fx = -Math.sin(b) * 0.035, fz = Math.cos(b) * 0.035;
+      s.tri([top[0] + fx, top[1] - 0.02, top[2] + fz], [top[0] - fx, top[1] - 0.02, top[2] - fz], [tx, ty, tz], Y, Y, Y, 1, 1);
+    }
+  }
+  for (let k = 0; k < 2; k++) s.blade(0, 0, s.rand() * TAU, 0.3, 0.05, 0.15, { root: ROOT, tip: [0.95, 1.12, 0.85], sway: 0.7 });
+  return s.build();
+}
+
+/** The new shapes, in order: kinds 6 to 20 (see grassPlacement). */
+export const MORE_GRASS = [lawn, bunch, timothy, feather, broadleaf, plume, clover, dune, spiky, rush, cushion, fern, bigleaf, tussock, goldenrod];
 /** Their names, by kind (6 on). */
-export const KIND = { lawn: 6, bunch: 7, timothy: 8, feather: 9, broadleaf: 10, plume: 11, clover: 12, dune: 13, spiky: 14, rush: 15, cushion: 16, fern: 17, bigleaf: 18, tussock: 19 };
+export const KIND = { lawn: 6, bunch: 7, timothy: 8, feather: 9, broadleaf: 10, plume: 11, clover: 12, dune: 13, spiky: 14, rush: 15, cushion: 16, fern: 17, bigleaf: 18, tussock: 19, goldenrod: 20 };
 
 /** The older shapes given `aGrass` too: swaying as they always did, the tall stalks' heads marked as seed heads. */
 export function withGrassAttribute(g, kind) {

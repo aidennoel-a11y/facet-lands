@@ -1,12 +1,15 @@
 // The ground you've dug: a shovel-load at a time out of the earth (or
-// sand), a pickaxe's bite at a time out of the stone under it. Kept as how
-// deep each 25 cm square of the land has been dug down, in tiles of 8 m;
-// what's drawn (see DigLayer) and what you walk on (see
-// ChunkManager.groundHeightAt) both read it. Plain numbers, no drawing here.
+// sand), a pickaxe's bite at a time out of the stone under it. Each load
+// presses a round dip into the ground, deepest in its middle and easing
+// out to nothing at its edge; kept as how far down the ground's been dug at
+// each point of a fine lattice (12.5 cm apart), in tiles of 4 m. What's
+// drawn (see DigLayer: the ground itself bent down, in facets like the rest
+// of the land) and what you walk on (see ChunkManager.groundHeightAt) both
+// read it. Plain numbers, no drawing here.
 
-/** The squares dug, this many metres a side. */
-export const DIG_CELL = 0.25;
-/** Squares to a tile's side. */
+/** The lattice's spacing (m): the squares between its points are drawn as two triangles each. */
+export const DIG_CELL = 0.125;
+/** Points to a tile's side. */
 export const DIG_TILE = 32;
 const TILE_M = DIG_CELL * DIG_TILE;
 /** As deep as you can dig (m): past it, bedrock. */
@@ -20,7 +23,7 @@ const hash = (i, k) => {
 export class Digging {
   constructor(generator) {
     this.generator = generator;
-    this.tiles = new Map(); // "ti,tk" -> Float32Array(DIG_TILE²): how deep each square's dug
+    this.tiles = new Map(); // "ti,tk" -> Float32Array(DIG_TILE²): how far down each point of the lattice is dug
     this.version = 0; // (counts up with every change: see DigLayer)
     this.changed = new Set(); // (tiles changed since last asked: see takeChanged)
     this.soils = new Map(); // (each 8 m tile's ground, worked out once: see soilAt)
@@ -30,11 +33,16 @@ export class Digging {
     return `${ti},${tk}`;
   }
 
-  /** How deep the square (i, k) (in DIG_CELL squares) is dug. */
-  cell(i, k) {
+  /** How far down the lattice point (i, k) is dug. */
+  corner(i, k) {
     const ti = Math.floor(i / DIG_TILE), tk = Math.floor(k / DIG_TILE);
     const t = this.tiles.get(`${ti},${tk}`);
     return t ? t[(k - tk * DIG_TILE) * DIG_TILE + (i - ti * DIG_TILE)] : 0;
+  }
+
+  /** How deep the square (i, k) (its corners the points i..i+1, k..k+1) is dug at its deepest: 0 where it's not dug at all. */
+  cell(i, k) {
+    return Math.max(this.corner(i, k), this.corner(i + 1, k), this.corner(i, k + 1), this.corner(i + 1, k + 1));
   }
 
   #set(i, k, v) {
@@ -43,36 +51,20 @@ export class Digging {
     if (!t) this.tiles.set(key, (t = new Float32Array(DIG_TILE * DIG_TILE)));
     t[(k - tk * DIG_TILE) * DIG_TILE + (i - ti * DIG_TILE)] = v;
     this.changed.add(key);
-    // (A square on a tile's edge: the tiles beside it are drawn to it too.)
+    // (A point on a tile's low edge is a corner of squares in the tiles beside it too: drawn afresh there as well.)
     const li = i - ti * DIG_TILE, lk = k - tk * DIG_TILE;
     if (li === 0) this.changed.add(`${ti - 1},${tk}`);
-    if (li === DIG_TILE - 1) this.changed.add(`${ti + 1},${tk}`);
     if (lk === 0) this.changed.add(`${ti},${tk - 1}`);
-    if (lk === DIG_TILE - 1) this.changed.add(`${ti},${tk + 1}`);
-  }
-
-  /**
-   * How far down a corner of the squares (i, k: the corner at the low x, low z
-   * of square i, k) lies: the average of the dug squares round it (those not
-   * dug don't count: their ground's drawn as it is, and a wall drops from
-   * its edge to the dug floor). 0 where none round it is dug.
-   */
-  corner(i, k) {
-    let sum = 0, n = 0;
-    for (let dk = -1; dk <= 0; dk++) for (let di = -1; di <= 0; di++) {
-      const d = this.cell(i + di, k + dk);
-      if (d > 0) (sum += d), n++;
-    }
-    return n ? sum / n : 0;
+    if (li === 0 && lk === 0) this.changed.add(`${ti - 1},${tk - 1}`);
   }
 
   /** How far the ground at (x, z) is dug down (m), as it's drawn: 0 where it's not. */
   depthAt(x, z) {
     if (!this.tiles.size) return 0;
     const fx = x / DIG_CELL, fz = z / DIG_CELL, i = Math.floor(fx), k = Math.floor(fz);
-    if (!(this.cell(i, k) > 0)) return 0;
     const u = fx - i, v = fz - k;
     const a = this.corner(i, k), b = this.corner(i + 1, k), c = this.corner(i, k + 1), d = this.corner(i + 1, k + 1);
+    if (!(a > 0 || b > 0 || c > 0 || d > 0)) return 0;
     // (On the square's two triangles, split the way DigLayer draws it: corner (i, k) to (i + 1, k + 1).)
     return u > v ? a + (b - a) * u + (d - b) * v : a + (d - c) * u + (c - a) * v;
   }
@@ -113,9 +105,10 @@ export class Digging {
   }
 
   /**
-   * Digs a load out round (x, z): `r` across (m), `amount` deep at its
-   * middle, of `what` ('soil': earth or sand, down to the stone; 'stone':
-   * the stone, below the soil). Returns how much it took (m³), 0 if none.
+   * Digs a load out round (x, z): a round dip `r` in radius (m), `amount`
+   * deep at its middle, easing out to nothing at its edge; of `what`
+   * ('soil': earth or sand, down to the stone; 'stone': the stone, below the
+   * soil). Returns how much it took (m³), 0 if none.
    */
   dig(x, z, r, amount, what) {
     let took = 0;
@@ -123,11 +116,12 @@ export class Digging {
     const ci = x / DIG_CELL, ck = z / DIG_CELL;
     for (let k = Math.floor(ck - R); k <= Math.ceil(ck + R); k++) {
       for (let i = Math.floor(ci - R); i <= Math.ceil(ci + R); i++) {
-        const d = Math.hypot(i + 0.5 - ci, k + 0.5 - ck) / R;
-        if (d > 1) continue;
-        // (Deepest in the middle of the load, shallower round its edge; a little rough.)
-        const want = amount * (1 - d * d * 0.55) * (0.9 + 0.2 * hash(i, k));
-        const was = this.cell(i, k), px = (i + 0.5) * DIG_CELL, pz = (k + 0.5) * DIG_CELL, soil = this.soilAt(px, pz).soil;
+        const d = Math.hypot(i - ci, k - ck) / R;
+        if (d >= 1) continue;
+        // (Deepest in the middle, easing out round its edge; a little rough.)
+        const fall = 1 - d * d;
+        const want = amount * fall * fall * (0.9 + 0.2 * hash(i, k));
+        const was = this.corner(i, k), px = i * DIG_CELL, pz = k * DIG_CELL, soil = this.soilAt(px, pz).soil;
         let to;
         if (what === 'soil') to = Math.min(Math.max(was, soil), was + want);
         else to = was < soil - 0.02 ? was : Math.min(DIG_MAX, was + want);

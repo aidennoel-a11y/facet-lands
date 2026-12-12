@@ -55,6 +55,14 @@ export const BIOMES = {
         { type: 'bush', weight: 0.5, minHeight: 5, maxHeight: 130 },
         { type: 'raspberryBush', weight: 0.22, minHeight: 5, maxHeight: 110 },
         { type: 'appleTree', weight: 0.15, minHeight: 5, maxHeight: 70 }, // (now and then, among the others)
+        // (The prairie edge, low down: bur oaks and elms, cottonwoods by the
+        // water, dark red cedars, sumac and dogwood thickets at the wood's edge.)
+        { type: 'burOak', weight: 0.45, minHeight: 5, maxHeight: 60 },
+        { type: 'elm', weight: 0.25, minHeight: 5, maxHeight: 45 },
+        { type: 'cottonwood', weight: 0.2, minHeight: 4, maxHeight: 22 },
+        { type: 'redCedar', weight: 0.3, minHeight: 8, maxHeight: 90 },
+        { type: 'sumac', weight: 0.3, minHeight: 5, maxHeight: 80 },
+        { type: 'dogwood', weight: 0.25, minHeight: 5, maxHeight: 70 },
         { type: 'deadPine', weight: 0.06, minHeight: 30, maxHeight: 160 },
       ],
     },
@@ -123,6 +131,9 @@ export const BIOMES = {
         { type: 'spruce', weight: 0.5, minHeight: 60, maxHeight: 230 },
         { type: 'aspen', weight: 0.4, minHeight: 10, maxHeight: 160, grove: true }, // aspen stands
         { type: 'oak', weight: 0.2, minHeight: 5, maxHeight: 90 }, // bur oak, low down
+        { type: 'burOak', weight: 0.35, minHeight: 5, maxHeight: 90 },
+        { type: 'redCedar', weight: 0.3, minHeight: 5, maxHeight: 120 },
+        { type: 'sumac', weight: 0.15, minHeight: 5, maxHeight: 110 },
         { type: 'bush', weight: 0.3, minHeight: 5, maxHeight: 200 },
         { type: 'blueberryBush', weight: 0.2, minHeight: 20, maxHeight: 200 },
         { type: 'deadPine', weight: 0.08, minHeight: 20, maxHeight: 230 },
@@ -160,6 +171,8 @@ export const BIOMES = {
         { type: 'broadleaf', weight: 1, minHeight: -99, maxHeight: 150 },
         { type: 'oak', weight: 0.7, minHeight: -99, maxHeight: 140 },
         { type: 'maple', weight: 0.6, minHeight: -99, maxHeight: 150 },
+        { type: 'elm', weight: 0.25, minHeight: -99, maxHeight: 90 },
+        { type: 'dogwood', weight: 0.3, minHeight: -99, maxHeight: 140 },
         { type: 'poplar', weight: 0.45, minHeight: -99, maxHeight: 110 },
         { type: 'birch', weight: 0.2, minHeight: 40, maxHeight: 999 },
         { type: 'pine', weight: 0.6, minHeight: -99, maxHeight: 999 },
@@ -243,6 +256,7 @@ export const BIOMES = {
         { type: 'bush', weight: 0.6, minHeight: -99, maxHeight: 60 },
         { type: 'deadPine', weight: 0.35, minHeight: -99, maxHeight: 60 },
         { type: 'poplar', weight: 0.1, minHeight: -99, maxHeight: 60 },
+        { type: 'cottonwood', weight: 0.15, minHeight: 1, maxHeight: 40 },
       ],
     },
   },
@@ -521,6 +535,9 @@ export const BIOMES = {
       clumped: false,
       species: [
         { type: 'oak', weight: 3, minHeight: -99, maxHeight: 999 },
+        { type: 'burOak', weight: 0.8, minHeight: -99, maxHeight: 999 },
+        { type: 'elm', weight: 0.3, minHeight: -99, maxHeight: 999 },
+        { type: 'dogwood', weight: 0.2, minHeight: -99, maxHeight: 999 },
         { type: 'maple', weight: 0.2, minHeight: -99, maxHeight: 999 },
         { type: 'bush', weight: 0.25, minHeight: -99, maxHeight: 999 },
         { type: 'appleTree', weight: 0.05, minHeight: -99, maxHeight: 999 },
@@ -562,6 +579,11 @@ export const BIOMES = {
         { type: 'bush', weight: 0.25, minHeight: 4, maxHeight: 130 },
         { type: 'raspberryBush', weight: 0.12, minHeight: 4, maxHeight: 110 },
         { type: 'pine', weight: 0.08, minHeight: 20, maxHeight: 150 },
+        { type: 'burOak', weight: 0.35, minHeight: 4, maxHeight: 90 }, // (lone spreading oaks out on the grass)
+        { type: 'cottonwood', weight: 0.15, minHeight: 4, maxHeight: 25 },
+        { type: 'redCedar', weight: 0.2, minHeight: 4, maxHeight: 110 },
+        { type: 'sumac', weight: 0.25, minHeight: 4, maxHeight: 100 },
+        { type: 'dogwood', weight: 0.2, minHeight: 4, maxHeight: 90 },
       ],
     },
   },

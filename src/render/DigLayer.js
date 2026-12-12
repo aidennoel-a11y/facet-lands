@@ -2,15 +2,15 @@ import { BufferAttribute, BufferGeometry, Color, DataTexture, FrontSide, Mesh, M
 import { DIG_CELL, DIG_TILE } from '../world/Digging.js';
 
 /**
- * What you've dug, drawn: each dug 25 cm square of the land its own small
- * floor, at the depth it's dug (sloping smoothly into the squares round it
- * dug too), with walls dropping to it from the ground's edge where the
- * square beside it isn't dug; earth, sand or stone by how deep. The land's
- * own (coarser) surface is left out over exactly those squares (a map of
- * them round you, a texel to a square: see addDigMask), and over them it
- * casts no shadow, so light gets down into a hole.
+ * What you've dug, drawn: the ground itself bent down into it, a fine sheet
+ * of facets (two triangles to every 12.5 cm square of the dig's lattice)
+ * sinking from the land's surface at the dip's rim to its depth in the
+ * middle, round and smooth-sided, earth, sand or stone by how deep. The
+ * land's own (coarser) surface is left out over exactly those squares (a
+ * map of them round you, a texel to a square: see addDigMask), and over
+ * them it casts no shadow, so light gets down into a hole.
  */
-const N = 1024; // (texels a side: 256 m round you)
+const N = 2048; // (texels a side: 256 m round you)
 const SPAN = N * DIG_CELL;
 const maskData = new Uint8Array(N * N);
 export const digMask = new DataTexture(maskData, N, N, RedFormat);
@@ -126,7 +126,7 @@ export class DigLayer {
       for (let i = 0; i < DIG_TILE; i++) {
         const u = i0 + i;
         if (u < 0 || u >= N) continue;
-        maskData[v * N + u] = t[k * DIG_TILE + i] > 0 ? 255 : 0;
+        maskData[v * N + u] = this.digging.cell(ti * DIG_TILE + i, tk * DIG_TILE + k) > 0 ? 255 : 0;
       }
     }
   }
@@ -190,19 +190,19 @@ export class DigLayer {
     const UP = [0, 1, 0];
     for (let k = 0; k < DIG_TILE; k++) {
       for (let i = 0; i < DIG_TILE; i++) {
-        if (!(t[k * DIG_TILE + i] > 0)) continue;
         const gi = I0 + i, gk = K0 + k;
+        if (!(dig.cell(gi, gk) > 0)) continue;
         const a = P(gi, gk), b = P(gi + 1, gk), c = P(gi, gk + 1), d = P(gi + 1, gk + 1);
-        // The floor: split from corner (i, k) to (i + 1, k + 1), as Digging.depthAt reads it.
+        // The ground, bent down: split from corner (i, k) to (i + 1, k + 1), as Digging.depthAt reads it.
         tri(a, c, d, UP);
         tri(a, d, b, UP);
-        // The walls: down from the edge of each square beside it that's not dug.
-        for (const [di, dk, p, q, want] of [[-1, 0, a, c, [1, 0, 0]], [1, 0, b, d, [-1, 0, 0]], [0, -1, a, b, [0, 0, 1]], [0, 1, c, d, [0, 0, -1]]]) {
+        // (At the dip's rim, against ground not dug: a lip turned a hand's breadth down under the land's
+        // edge, so no hairline crack can open between the two where the land's own facets bend.)
+        for (const [di, dk, p, q, want] of [[-1, 0, a, c, [-1, 0, 0]], [1, 0, b, d, [1, 0, 0]], [0, -1, a, b, [0, 0, -1]], [0, 1, c, d, [0, 0, 1]]]) {
           if (dig.cell(gi + di, gk + dk) > 0) continue;
-          const pt = [p[0], p[1] + p[3], p[2], 0, true], qt = [q[0], q[1] + q[3], q[2], 0, true];
-          const pb = [p[0], p[1], p[2], p[3], true], qb = [q[0], q[1], q[2], q[3], true];
-          tri(pt, qt, qb, want);
-          tri(pt, qb, pb, want);
+          const pb = [p[0], p[1] - 0.06, p[2], p[3], true], qb = [q[0], q[1] - 0.06, q[2], q[3], true];
+          tri(p, q, qb, want);
+          tri(p, qb, pb, want);
         }
       }
     }

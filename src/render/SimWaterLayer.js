@@ -1,5 +1,5 @@
 import { BufferAttribute, BufferGeometry, Color, DynamicDrawUsage, Mesh, MeshLambertMaterial } from 'three';
-import { DIG_CELL, DIG_TILE } from '../world/Digging.js';
+import { WATER_CELL as DIG_CELL, WATER_TILE as DIG_TILE } from '../world/WaterSim.js';
 
 /**
  * The moving water (see WaterSim), drawn: over every wet 25 cm square a

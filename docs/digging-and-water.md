@@ -1,18 +1,22 @@
 # Digging and running water (v326)
 
-- **Shovel** (stick, log, vine): click the ground to dig out one load, about
-  25 cm across and 20 cm deep; you stand still for 0.75 s as you dig. The
+- **Shovel** (stick, log, vine): click the ground to press out one load, a
+  round dip about half a metre across and 20 cm deep in its middle, easing
+  out to nothing at its rim (v327: round, the ground itself bent down; it
+  was squares with straight walls in v326); you stand still for 0.75 s as you dig. The
   dirt is gone for now. Earth or sand down to the stone under it
   (src/world/Digging.js soilAt: about 1.5 m of earth most places, 3 m of
   sand in deserts and on beaches, thin to none on steep or high ground);
   past that, the **pickaxe** digs the stone (and says to use a shovel on
   earth). Down to 6 m.
-- What's dug is kept as the depth of each 25 cm square (tiles of 8 m),
-  saved with the world. DigLayer draws each dug square's floor and the walls
-  down to it; the land's own surface, its shadow and its grass are left out
-  over exactly those squares (a mask texture round you, 256 m across).
+- What's dug is kept as how far down each point of a 12.5 cm lattice is dug
+  (tiles of 4 m), saved with the world. DigLayer draws the ground there as a
+  fine sheet of facets bent down into the dip (two triangles a square), its
+  rim meeting the land; the land's own surface, its shadow and its grass are
+  left out over exactly those squares (a mask texture round you, 256 m
+  across).
   Walking reads the dug depth (ChunkManager.groundHeightAt).
-- **Running water** (src/world/WaterSim.js): on the same 25 cm squares,
+- **Running water** (src/world/WaterSim.js): on 25 cm squares,
   near you. Water passes to lower neighbours each 20th of a second, so it
   runs downhill, fills a trench, levels out. A river, lake or the sea where
   a trench breaks into it is an endless supply at its own level (it only

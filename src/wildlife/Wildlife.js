@@ -5665,7 +5665,12 @@ export class Wildlife {
     // (Only those in view are posed and drawn: one out of sight, more than
     // a few metres off, isn't. Close by, its shadow might fall in view.)
     const cam = ctx?.camera;
-    if (cam) view.setFromProjectionMatrix(viewMatrix.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    // (The camera as it is now, this frame's turn of your head and all: its matrices as they were
+    // last drawn are a frame behind, and turning, those just coming into view were left out.)
+    if (cam) {
+      cam.updateMatrixWorld();
+      view.setFromProjectionMatrix(viewMatrix.copy(cam.matrixWorld).invert().premultiply(cam.projectionMatrix));
+    }
     for (const a of this.animals) {
       const rig = this.rigs[a.kind], sp = SPECIES[a.kind], M = rig.meshes;
       if (counts[a.kind] >= sp.max) continue;
@@ -5678,7 +5683,7 @@ export class Wildlife {
       if (cam && !a.ridden) {
         const h = (sp.height ?? 1) * a.scale, near = Math.abs(a.x - cam.position.x) < 15 && Math.abs(a.z - cam.position.z) < 15;
         sphere.center.set(a.x, (a.y ?? 0) + h * 0.5, a.z);
-        sphere.radius = Math.max(h, (sp.radius ?? 0.5) * a.scale * 3, sp.serpent ? 3 * a.scale : 0) + 2;
+        sphere.radius = Math.max(h, (sp.radius ?? 0.5) * a.scale * 3, sp.serpent ? 3 * a.scale : 0) + 4; // (a generous margin: legs, tails, and turning fast)
         if (!near && !view.intersectsSphere(sphere)) {
           a.m = null;
           a.hm = null;

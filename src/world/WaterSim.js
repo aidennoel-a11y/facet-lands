@@ -1,8 +1,10 @@
-import { DIG_CELL, DIG_TILE } from './Digging.js';
+// (Its own squares, 25 cm, coarser than the digging's lattice: the water's worked out on these.)
+const DIG_CELL = 0.25, DIG_TILE = 32;
+export const WATER_CELL = DIG_CELL, WATER_TILE = DIG_TILE;
 
 // Water that moves: poured from a bucket, or let out of a river, a lake or
-// the sea into a trench you've dug. Kept on the same 25 cm squares as the
-// digging (how deep the water lies on each), in tiles of 8 m: each moment
+// the sea into a trench you've dug. Kept on 25 cm squares (coarser than the
+// digging's lattice; how deep the water lies on each), in tiles of 8 m: each moment
 // every square passes water to the squares beside it that lie lower (ground
 // and water together), so it runs downhill, fills a trench from its low
 // end, pools in a dip and levels out. A river, lake or the sea where a

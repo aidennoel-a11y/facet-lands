@@ -21,12 +21,12 @@ const surface = { normalY: 1 };
 // grass, 5 marsh grass, 6 lawn grass, 7 bunchgrass, 8 timothy, 9 feather
 // grass, 10 broad-leaf grass, 11 plume grass, 12 clover, 13 dune grass,
 // 14 spiky desert tufts, 15 rushes and cattails, 16 cushion plants, 17
-// small ferns, 18 big-leaved low plants, 19 tussocks.
-export const GRASS_KINDS = 20;
-const MEADOW = { 6: 1, 7: 0.7, 8: 0.55, 9: 0.3, 10: 0.4, 11: 0.25, 12: 0.45, 0: 0.5, 4: 0.15 };
+// small ferns, 18 big-leaved low plants, 19 tussocks, 20 goldenrod.
+export const GRASS_KINDS = 21;
+const MEADOW = { 6: 0.9, 7: 0.7, 8: 0.55, 9: 0.35, 10: 0.4, 11: 0.25, 12: 0.28, 0: 0.8, 4: 0.15, 20: 0.18 };
 const MIX = {
   temperate: MEADOW, cherry: MEADOW, jacaranda: MEADOW,
-  parkland: { ...MEADOW, 1: 0.35, 9: 0.45 },
+  parkland: { ...MEADOW, 1: 0.35, 9: 0.45, 20: 0.25 },
   oakwood: { ...MEADOW, 17: 0.35, 6: 0.6 },
   cascades: { ...MEADOW, 17: 0.4, 19: 0.25 },
   smoky: { ...MEADOW, 17: 0.5, 10: 0.5 },
@@ -58,7 +58,7 @@ const MOUNTAIN = { 19: 0.6, 16: 0.5, 6: 0.3 };
 const WET_LOVING = new Set([3, 5, 10, 12, 15, 18, 17]);
 const DRY_LOVING = new Set([1, 4, 7, 9, 14, 19]);
 // (Low ones: never grown rank and long.)
-const LOW = new Set([6, 12, 16, 17, 18]);
+const LOW = new Set([12, 16, 17, 18]);
 
 /**
  * Where the grass tufts in a chunk stand, how big and turned they are and
@@ -309,7 +309,9 @@ export function placeGrass(generator, config, cx, cz, groundHeightAt, far = fals
       tilt.setFromUnitVectors(up, normal);
       yaw.setFromAxisAngle(up, hash2(gi, gj, seed + 5) * Math.PI * 2);
       rotation.multiplyQuaternions(tilt, yaw);
-      scale.set(s, s * (0.8 + hash2(gi, gj, seed + 6) * 0.5) * (kind === 1 || kind === 3 || kind === 15 ? 1 + 0.3 * wet : LOW.has(kind) ? Math.min(1.15, long) : long), s);
+      // (Out on the meadows and plains each clump spreading wider, so the ground's lost under the grass, as a prairie's is.)
+      const spread = LOW.has(kind) ? 1 : 1 + 0.3 * Math.min(1, tallLand + 0.5 * (mix[6] + mix[8] > 0.6 ? 1 : 0));
+      scale.set(s * spread, s * (0.8 + hash2(gi, gj, seed + 6) * 0.5) * (kind === 1 || kind === 3 || kind === 15 ? 1 + 0.3 * wet : LOW.has(kind) ? Math.min(1.15, long) : long), s * spread);
       matrix.compose(position, rotation, scale).toArray(matrices, count * 16);
       count++;
     }

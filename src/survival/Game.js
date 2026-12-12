@@ -2857,7 +2857,7 @@ export class Game {
     this.rootedUntil = this.time + 0.75;
     this.#later(0.32, () => {
       const stone = what === 'stone';
-      const took = this.digging.dig(ground.x, ground.z, stone ? 0.15 : 0.17, stone ? 0.12 : 0.2, what);
+      const took = this.digging.dig(ground.x, ground.z, stone ? 0.22 : 0.28, stone ? 0.14 : 0.22, what);
       if (!took) return this.hotbar?.flash(stone ? 'As deep as it goes: bedrock' : 'Down to the stone: the pickaxe from here');
       this.inventory.wear(i, 1);
       this.sound?.call(stone ? 'strike' : 'dig', 0, stone ? 0.6 : 0.55);

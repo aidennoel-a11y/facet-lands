@@ -509,7 +509,7 @@ export function seasonalGrass(material) {
           float gSeason = vGrassSeasonal * (1.0 - vGrassDry);
           // Spring: shorter, coming up; summer: full height; autumn: some lying over,
           // the seed heads bending; (winter: flattened, below).
-          transformed.y *= 1.0 - 0.28 * uSpring * gSeason;
+          transformed.y *= 1.0 - 0.15 * uSpring * gSeason;
           float gFlat = uAutumn * gSeason * (vGrassHue > 0.55 ? 0.35 : 0.12);
           transformed.y *= 1.0 - gFlat;
           transformed.xz *= 1.0 + gFlat * 0.8;

@@ -3,7 +3,7 @@ import { hash2, mulberry32 } from '../../noise/random.js';
 import { seasonUniforms } from '../../render/Seasons.js';
 
 // The trees that drop their leaves.
-const DECIDUOUS = new Set(['broadleaf', 'birch', 'poplar', 'maple', 'oak', 'silverBirch', 'aspen', 'weepingWillow', 'swampWillow']);
+const DECIDUOUS = new Set(['broadleaf', 'birch', 'poplar', 'maple', 'oak', 'silverBirch', 'aspen', 'weepingWillow', 'swampWillow', 'burOak', 'elm', 'cottonwood']);
 const LEAF_COLORS = [0xb85a1c, 0xd08a2a, 0x8e3a18, 0xc9a23a, 0x6e4a22, 0xa8461e].map((c) => new Color(c));
 
 /**

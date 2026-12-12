@@ -80,3 +80,25 @@ verified, the performance numbers).
 - Not done: separate wildflower clusters among the grasses (the flower
   layer already has daisies, poppies, cornflowers, clover and lupins, so
   left as it is); per-biome spring timing beyond monsoon and desert.
+
+## More trees for the prairie edge (v327)
+
+From the user's tallgrass prairie and oak-edge photos. Six new kinds, each about as cheap to draw as the oak:
+
+- **Bur oak**: short stout trunk, wide crooked limbs, broad flat crown. Russet-brown in autumn.
+- **Elm**: vase shape with an umbrella crown. Yellow in autumn.
+- **Cottonwood**: tall and pale-barked, with a ragged crown; low ground near water. Bright yellow in autumn.
+- **Eastern red cedar**: dark blue-green cone, evergreen.
+- **Sumac**: shrub with flat leaf clusters and dark red seed cones. Scarlet in autumn.
+- **Dogwood**: low shrub with red stems. Burgundy in autumn, red stems in winter.
+
+Where they grow:
+
+- Temperate highlands, low down
+- Black Hills
+- Ancient oak wood
+- Smoky Mountains (elm and dogwood)
+- Birch & aspen parkland
+- Wetlands (cottonwood)
+
+Not done yet: per-tree autumn colour variety within one kind, and wind-flutter leaf clusters for the new kinds.
