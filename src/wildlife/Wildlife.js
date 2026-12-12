@@ -4132,7 +4132,9 @@ export class Wildlife {
     // crouched). Too close for that (on the ground, or flying low over
     // them): they bolt.
     const p = ctx.player, onFoot = p && p.mode === 'walk' && p.alive;
-    const stance = (!onFoot ? 1 : p.crouch ? (p.moving ? 0.45 : 0.3) * (1 - 0.05 * (p.sneak ?? 0)) : p.sprint ? 1.5 : p.moving ? 1 : 0.6) * (onFoot && p.quiet && p.moving ? 0.85 : 1); // (soft boots: your steps quieter)
+    const stance = (!onFoot ? 1 : p.crouch ? (p.moving ? 0.45 : 0.3) * (1 - 0.05 * (p.sneak ?? 0)) : p.sprint ? 1.5 : p.moving ? 1 : 0.6) * (onFoot && p.quiet && p.moving ? 0.85 : 1) // (soft boots: your steps quieter)
+      // (Dry autumn or winter grass crackling underfoot carries; damp green grass hushes your steps.)
+      * (onFoot && p.moving ? (1 + (p.crouch ? 0.3 : 0.6) * (p.rustle ?? 0)) * (1 - 0.15 * (p.hush ?? 0)) : 1);
     // (In tall grass you're half hidden: crouched in it, nearly.)
     const cover = onFoot ? (p.cover ?? 0) * (p.crouch ? 1 : 0.6) : 0;
     const reach = sp.flee * stance * (1 - 0.55 * cover) * (onFoot && p.camo && p.crouch ? 0.6 : 1) * (t.above > 25 ? 0.5 : 1) * (onFoot ? this.#scent(a, ctx) : 1) * this.#wary(a);

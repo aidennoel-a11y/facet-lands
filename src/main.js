@@ -25,6 +25,10 @@ import { SeaLife } from './wildlife/SeaLife.js';
 import { CaveSpiders } from './wildlife/CaveSpiders.js';
 import { cutShroomKey, fellShroom, pickShroom, shroomCapAt, shroomCollide, shroomsCut } from './world/layers/CaveLayer.js';
 import { surgeAt } from './world/caves/lavaSurge.js';
+import { DIG_CELL, Digging } from './world/Digging.js';
+import { WaterSim } from './world/WaterSim.js';
+import { SimWaterLayer } from './render/SimWaterLayer.js';
+import { addDigMask, DigLayer } from './render/DigLayer.js';
 import { burnEggs, burnWeb, caveFocus, caveGlowLights, caveNightVision, caveTorch, createCaveLayer, eggsBurnt, eggsNear, pickEggs, pickWeb, roostFlocks, updateCaveLife, websNear } from './world/layers/CaveLayer.js';
 import { websBurnt } from './world/caves/CaveSystem.js';
 import { endLife, StartMenu, rememberWorld } from './ui/StartMenu.js';
@@ -192,7 +196,7 @@ const light = { direction: dayNight.shaftDirection, color: dayNight.shaftColor, 
 // --- Terrain -----------------------------------------------------------------
 // Double-sided so that, from inside a cave, a lip of ground overhanging the
 // mouth shows as ground rather than letting the sky through.
-const terrainMaterial = addTilledSoil(seasonalTerrain(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), WORLD.seaLevel));
+const terrainMaterial = addDigMask(addTilledSoil(seasonalTerrain(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), WORLD.seaLevel)));
 // The seasons turn over every few game days (see Seasons).
 const seasons = new Seasons(WORLD.daysPerSeason, WORLD.seasonTurnDays);
 // A heightfield has no back faces, so render its front faces into the shadow map.
@@ -213,6 +217,21 @@ if (TEST.get('seed')) WORLD.seed = TEST.get('seed');
 if (TEST.get('vd')) WORLD.viewDistance = +TEST.get('vd');
 let generator = new TerrainGenerator(WORLD.seed, WORLD);
 const chunks = new ChunkManager(scene, generator, WORLD, terrainMaterial);
+// The ground you dig (see Digging): walked on as dug, drawn by DigLayer.
+const digging = new Digging(generator);
+chunks.digging = digging;
+const digLayer = new DigLayer(scene, digging, terrainMaterial, (x, z) => chunks.baseHeightAt(x, z));
+// Water that runs (see WaterSim): out of a river, a lake or the sea into what you've dug, or poured from a bucket.
+const waterSim = new WaterSim(
+  (x, z) => chunks.groundHeightAt(x, z),
+  (x, z) => {
+    const w = waterAt(x, z, false, true);
+    return w && !w.frozen ? w.level : null;
+  },
+  (x, z) => digging.cell(Math.floor(x / DIG_CELL), Math.floor(z / DIG_CELL)) > 0,
+);
+digging.onDig = (x, z) => waterSim.dugAt(x, z);
+const simWater = new SimWaterLayer(scene, waterSim);
 chunks.takeCaveRivers(); // (the cave builders' rivers handed on to the land's, and back)
 // (Each cave's materials made ready on the graphics card in the background as it's built: see ChunkManager.#warm.)
 chunks.precompile = (object) => renderer.compileAsync?.(object, camera, scene).catch(() => {});
@@ -1056,11 +1075,11 @@ function surfAt(x, z) {
   s.upZ = gz;
   return s;
 }
-function waterAt(x, z, ice = false) {
+function waterAt(x, z, ice = false, natural = false) {
   // Underground: the still lakes of the great chambers, the rivers in the
   // rock, the pools on cave floors (or lava). Not the sea or the rivers
   // far overhead.
-  if (sheltered) {
+  if (sheltered && !natural) {
     const w = generator.caves.waterAt(x, camera.position.y - 1.2, z);
     // (An underground river runs, and carries you, or your raft, along it.)
     const fl = w?.river ? generator.caves.field.riverFlow(x, z) : null;
@@ -1099,6 +1118,11 @@ function waterAt(x, z, ice = false) {
     }
   }
   if (found?.frozen && !ice) return null;
+  // (Water that's run, or been poured, out over the land: see WaterSim. `natural`: without it, the land's own.)
+  if (!natural && waterSim.tiles.size) {
+    const sw = waterSim.at(x, z);
+    if (sw && sw.depth > 0.03 && (!found || sw.level > found.level)) found = { level: sw.level, fx: sw.fx, fz: sw.fz, speed: Math.min(2, Math.hypot(sw.fx, sw.fz) * 3), sim: true };
+  }
   return found;
 }
 
@@ -1661,6 +1685,7 @@ const controls = new PlayerControls(camera, canvas, {
     treeBump(position.x - bx, position.z - bz);
     // (Into the leaves a little way, not through them; and they slow you.)
     controls.speedFactor = trees.leaves(position, radius, feet, controls.eyeHeight + 0.1, crownFrom.set ? crownFrom : null) * (game.structures.onRoad(position.x, position.z) ? 1.3 : 1); // (quicker on a paved road)
+    if (game.time < (game.rootedUntil ?? 0)) controls.speedFactor = 0; // (standing to a stroke of the shovel)
     // (Wading in a tar pit: stuck fast, a slow drag through it, no jumping out.)
     const tar = landmarks.waterAt(position.x, position.z, feet - 0.05);
     controls.noJump = !!tar?.tar;
@@ -1933,6 +1958,8 @@ torches.loadWorld(WORLD.seed);
 const geese = new Geese(scene); // (skeins of geese passing over, spring and autumn)
 
 const game = new Game({
+  digging,
+  waterSim,
   scene, camera, controls, chunks, trees, rocks, logs, mushrooms, fish, traces, torches, wildlife, sound, config: WORLD,
   solidHit: (origin, direction, reach) => solidHit(origin, direction, reach),
   readTracks: (x, z, r) => readTracks(x, z, r),
@@ -1992,6 +2019,7 @@ const game = new Game({
 });
 // (Tin and copper lying at the boulders' feet: see GroundItems.)
 game.items.rocksIn = (cx, cz, g) => rocks.candidates(cx, cz, g);
+game.structures.wetNear = (x, z, r) => waterSim.wetNear(x, z, r); // (crops by water you've let in or poured: watered)
 felledTop = (x, z) => game.felling.trunkTopAt(x, z);
 // The deep snow lying over the land round about you (see SnowBlanket).
 const snowColds = new Map();
@@ -2295,6 +2323,12 @@ function setSeed(seed, saveKey = null, place = true, later = false) {
   if (generator.caves) generator.caves.field.lazy = chunks.workers.length > 0;
   game.trees.removed.clear(); // (the new world's felled trees are loaded below)
   chunks.setGenerator(generator);
+  digging.generator = generator;
+  digging.soils.clear();
+  digging.load([]); // (the new world's digs are loaded with it: see Game.load)
+  digLayer.clear();
+  waterSim.load([]);
+  simWater.clear();
   minimap.invalidate();
   bigMap.reset(); // (the old world's map tiles are no good now)
   torches.loadWorld(seed);
@@ -3859,6 +3893,9 @@ function tick(now) {
   // (The ore and the rest on the cave floors: only what could be made out from here drawn. See GroundItems.packCave.)
   game.items.packNear(camera.position.x, camera.position.z); // (the small things lying about: only those near enough to see. See GroundItems.packNear.)
   if (sheltered) game.items.packCave(camera.position.x, camera.position.y, camera.position.z, 70, scene.fog?.far ?? 400);
+  digLayer.update(camera.position);
+  waterSim.update(dt, camera.position);
+  simWater.update(dt, camera.position);
   updateCaveLife(now / 1000, sheltered ? camera.position : null, (x, y, z) => generator.caves.clearLine(camera.position.x, camera.position.y, camera.position.z, x, y, z));
   // The spiders in the dark, round you when you're down in the caves.
   // The landmarks near you (found, the first time you come to one), and the old mines' timbers.
@@ -4223,7 +4260,7 @@ requestAnimationFrame(tick);
 
 // Exposed for tinkering from the dev console.
 globalThis.__prof = prof;
-window.world = { eyes, skyLayers, ruins, social, birdBurst, greatBoulders, prof, flood, riverFlood, startQuake: (power = 1) => (quake.at = { start: mp.roomTime() ?? performance.now() / 1000, dur: 10, power }), rockfalls, fireSeason, avalanches, startAvalanche, THREE, landmarks, mineProps, geese, tornadoes, spawnTornado, dayNight, spiders, bigMap, mp, sync, waterAt, game, traces, fish, fires, spiders, volcanoes, sandstorm, devils, renderer, scene, camera, chunks, farTrees, trees, fallingLeaves, cloudShadowUniforms, wildlife, insects, water, rivers, controls, dayNight, clouds, weather, seasons, rain, lightning, sound, showers, aurora, bow, rayEffects, torches, hotbar, groundAt, placeTrees, snowBlanket, seasonUniforms, TREE_GEOMETRIES, whiteout, get localRain() { return localRain; }, get generator() { return generator; }, WORLD };
+window.world = { eyes, digging, waterSim, skyLayers, ruins, social, birdBurst, greatBoulders, prof, flood, riverFlood, startQuake: (power = 1) => (quake.at = { start: mp.roomTime() ?? performance.now() / 1000, dur: 10, power }), rockfalls, fireSeason, avalanches, startAvalanche, THREE, landmarks, mineProps, geese, tornadoes, spawnTornado, dayNight, spiders, bigMap, mp, sync, waterAt, game, traces, fish, fires, spiders, volcanoes, sandstorm, devils, renderer, scene, camera, chunks, farTrees, trees, fallingLeaves, cloudShadowUniforms, wildlife, insects, water, rivers, controls, dayNight, clouds, weather, seasons, rain, lightning, sound, showers, aurora, bow, rayEffects, torches, hotbar, groundAt, placeTrees, snowBlanket, seasonUniforms, TREE_GEOMETRIES, whiteout, get localRain() { return localRain; }, get generator() { return generator; }, WORLD };
 
 // (The rest of a test address: the time of day, weather and season, and
 // the panels hidden for a clean picture. See TEST.)

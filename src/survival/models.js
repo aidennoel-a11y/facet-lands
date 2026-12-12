@@ -158,6 +158,16 @@ export const axeModel = (metal = 0x8e8a84, edge = 0xbcb8b0) =>
     .build(); // (the handle up +y, the head at the top)
 
 /** A pickaxe: a handle, and a curved head pointed both ways. */
+/** A wooden spade: a long handle, a crosspiece to grip at its top, a broad blade. (Upright, the blade at the foot.) */
+export const shovelModel = () =>
+  new Parts(18)
+    .add(new CylinderGeometry(0.02, 0.024, 0.82, 5), 0x8a6038, [0, 0.12, 0])
+    .add(new CylinderGeometry(0.016, 0.016, 0.14, 4), 0x7a5430, [0, 0.54, 0], [0, 0, Math.PI / 2])
+    .add(new BoxGeometry(0.17, 0.24, 0.02), 0x8e8a84, [0, -0.4, 0.01], [0.12, 0, 0], [1, 1, 1], 0.05)
+    .add(new BoxGeometry(0.15, 0.04, 0.022), 0xbcb8b0, [0, -0.53, 0.025], [0.12, 0, 0])
+    .add(new BoxGeometry(0.06, 0.08, 0.03), 0x6e6a64, [0, -0.26, 0])
+    .build();
+
 export const pickaxeModel = (metal = 0x8e8a84, edge = 0xbcb8b0) =>
   new Parts(16)
     .add(new CylinderGeometry(0.022, 0.028, 0.66, 5), 0x8a6038, [0, 0.33, 0])

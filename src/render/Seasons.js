@@ -484,8 +484,10 @@ export function seasonalGrass(material) {
   return hook(
     material,
     (shader) => {
+      // (aGrass may be declared already, by the wind: see addWind's grass.)
+      const aGrass = shader.vertexShader.includes('attribute vec2 aGrass;') ? '' : 'attribute vec2 aGrass;\n';
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nuniform float uWinter;\nuniform float uSeasonTime;\nuniform float uGrassGone;\nattribute float aWarm;\nvarying float vGrassSeasonal;\nvarying float vGrassDry;')
+        .replace('#include <common>', `#include <common>\nuniform float uWinter;\nuniform float uSpring;\nuniform float uAutumn;\nuniform float uSeasonTime;\nuniform float uGrassGone;\nattribute float aWarm;\nattribute float aArid;\n${aGrass}varying float vGrassSeasonal;\nvarying float vGrassDry;\nvarying float vGrassHue;\nvarying float vGrassPart;\nvarying float vGrassArid;`)
         .replace(
           '#include <begin_vertex>',
           /* glsl */ `#include <begin_vertex>
@@ -495,29 +497,64 @@ export function seasonalGrass(material) {
           float gst = mod(uSeasonTime, 4.0);
           vGrassDry = max(-aWarm, 0.0) * (1.0 - smoothstep(0.03, 0.26, gst) * (1.0 - smoothstep(1.88, 2.16, gst)));
           transformed.y *= 1.0 - 0.45 * vGrassDry;
+          vGrassArid = aArid;
+          vGrassPart = aGrass.y;
+          // (Each tuft its own: which way it turns in the autumn, whether it lies over.)
+          #ifdef USE_INSTANCING
+            vec2 gOrigin = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz;
+          #else
+            vec2 gOrigin = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz;
+          #endif
+          vGrassHue = fract(sin(dot(floor(gOrigin * 0.7), vec2(12.9898, 78.233))) * 43758.5453);
+          float gSeason = vGrassSeasonal * (1.0 - vGrassDry);
+          // Spring: shorter, coming up; summer: full height; autumn: some lying over,
+          // the seed heads bending; (winter: flattened, below).
+          transformed.y *= 1.0 - 0.28 * uSpring * gSeason;
+          float gFlat = uAutumn * gSeason * (vGrassHue > 0.55 ? 0.35 : 0.12);
+          transformed.y *= 1.0 - gFlat;
+          transformed.xz *= 1.0 + gFlat * 0.8;
+          // The seed heads and plumes: none in spring; out in summer; bending over in
+          // autumn; mostly broken off by midwinter.
+          if (aGrass.y > 0.5 && aGrass.y < 1.5) {
+            float hide = clamp(uSpring * 1.4 - 0.2, 0.0, 1.0) * gSeason + 0.6 * uWinter * gSeason;
+            transformed.y -= 0.12 * uAutumn * gSeason;
+            transformed *= 1.0 - 0.97 * clamp(hide, 0.0, 1.0);
+          }
           #ifdef USE_INSTANCING_COLOR
             float grassGreen = clamp((instanceColor.g - max(instanceColor.r, instanceColor.b)) * 9.0, 0.0, 1.0);
-            transformed.y *= 1.0 - 0.85 * uWinter * grassGreen * vGrassSeasonal;
+            transformed.y *= 1.0 - 0.8 * uWinter * grassGreen * vGrassSeasonal;
           #endif
           // (Dead and gone under the snow after the winter's second snowfall, in the lands with a real winter; growing back up in spring.)
           transformed *= 1.0 - uGrassGone * smoothstep(0.3, 0.7, vGrassSeasonal);`,
         );
-      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${COMMON}\nvarying float vGrassSeasonal;\nvarying float vGrassDry;`).replace(
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${COMMON}\nuniform float uWet;\nvarying float vGrassSeasonal;\nvarying float vGrassDry;\nvarying float vGrassHue;\nvarying float vGrassPart;\nvarying float vGrassArid;`).replace(
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
         {
           vec3 c = diffuseColor.rgb;
           float g = seasonGreen(c);
-          c = mix(c, c * vec3(0.9, 1.15, 0.8), uSpring * g * 0.7);
-          c = mix(c, vec3(0.55, 0.38, 0.12), uAutumn * g * 0.6 * vGrassSeasonal);
-          c = mix(c, vec3(0.7, 0.72, 0.74), uWinter * g * 0.8 * vGrassSeasonal);
-          c = mix(c, vec3(0.86, 0.89, 0.93), uSnowfall * g * 0.75 * vGrassSeasonal); // dusted with fresh snow
+          float summer = clamp(1.0 - uSpring - uAutumn - uWinter, 0.0, 1.0);
+          float s = vGrassSeasonal;
+          // (A cattail's head stays its brown, whatever the season.)
+          if (vGrassPart > 1.5) g = 0.0;
+          // Spring: fresh, bright. Summer: deeper. (The seed heads pale, ripening.)
+          c = mix(c, c * vec3(0.9, 1.18, 0.78), uSpring * g * 0.75);
+          c = mix(c, c * vec3(0.9, 0.97, 0.86), summer * g * 0.6 * s);
+          if (vGrassPart > 0.5 && vGrassPart < 1.5) c = mix(c, vec3(0.78, 0.7, 0.46) * (0.85 + 0.3 * vGrassHue), (0.35 * summer + 0.7 * uAutumn) * s);
+          // Late summer and autumn: gold, tan, rust, tuft by tuft.
+          vec3 fall = vGrassHue < 0.4 ? vec3(0.62, 0.48, 0.16) : vGrassHue < 0.75 ? vec3(0.55, 0.42, 0.26) : vec3(0.52, 0.26, 0.1);
+          c = mix(c, fall * (0.8 + 0.4 * dot(c, vec3(0.33))), uAutumn * g * 0.7 * s);
+          // Winter: dead brown, flattened (above), dusted with snow.
+          c = mix(c, vec3(0.4, 0.33, 0.22), uWinter * g * 0.8 * s);
+          c = mix(c, vec3(0.86, 0.89, 0.93), uSnowfall * g * 0.75 * s); // dusted with fresh snow
           c = mix(c, vec3(0.74, 0.62, 0.3) * (0.8 + 0.4 * dot(c, vec3(0.33))), vGrassDry * 0.85); // (the monsoon forest's, dry)
+          // (The desert's dry grass greening, a while, after rain.)
+          c = mix(c, c * vec3(0.7, 1.35, 0.7), vGrassArid * uWet * 0.7);
           diffuseColor.rgb = c;
         }`,
       );
     },
-    'season-grass',
+    'season-grass-2',
   );
 }
 

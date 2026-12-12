@@ -1635,7 +1635,8 @@ export class Structures {
       // (A plot by a ditch running from water: watered, always.)
       if (s.type === 'plot' && (!s.ditchCheck || ctx.time > s.ditchCheck)) {
         s.ditchCheck = ctx.time + 3;
-        s.ditched = this.ditchDistance(s.x, s.z) < 3.2;
+        // (Or water lying by it, let in from a river or poured from a bucket: see WaterSim.)
+        s.ditched = this.ditchDistance(s.x, s.z) < 3.2 || !!this.wetNear?.(s.x, s.z, 1.6);
       }
       if (s.ditched) s.watered = Math.max(s.watered ?? 0, 60);
       // (Out in the open, the winter's first snowfall kills what's in the ground: withered, then gone. Under glass it lives on.)

@@ -1,0 +1,31 @@
+# Digging and running water (v326)
+
+- **Shovel** (stick, log, vine): click the ground to dig out one load, about
+  25 cm across and 20 cm deep; you stand still for 0.75 s as you dig. The
+  dirt is gone for now. Earth or sand down to the stone under it
+  (src/world/Digging.js soilAt: about 1.5 m of earth most places, 3 m of
+  sand in deserts and on beaches, thin to none on steep or high ground);
+  past that, the **pickaxe** digs the stone (and says to use a shovel on
+  earth). Down to 6 m.
+- What's dug is kept as the depth of each 25 cm square (tiles of 8 m),
+  saved with the world. DigLayer draws each dug square's floor and the walls
+  down to it; the land's own surface, its shadow and its grass are left out
+  over exactly those squares (a mask texture round you, 256 m across).
+  Walking reads the dug depth (ChunkManager.groundHeightAt).
+- **Running water** (src/world/WaterSim.js): on the same 25 cm squares,
+  near you. Water passes to lower neighbours each 20th of a second, so it
+  runs downhill, fills a trench, levels out. A river, lake or the sea where
+  a trench breaks into it is an endless supply at its own level (it only
+  feeds dug or already wet squares, so rivers don't spill over their own
+  banks). Water out on undug ground soaks in quickly, so a flood spreads
+  thin and stops; in a dug channel it soaks away slowly. Drawn by
+  SimWaterLayer; you wade and swim in it (main waterAt). Saved with the
+  world.
+- **Bucket** (the milk pail, renamed): click water to fill it, click the
+  ground to pour it out; milk as before. Crops: a plot with water lying
+  within 1.6 m of it, or poured over it, counts as watered.
+
+Not done yet: tunnels sideways into hills (the ground is one height per
+square); trees, boulders and buildings standing over a hole you dig under
+them; your digs and water seen by others online; where the dug dirt goes;
+water running into caves.

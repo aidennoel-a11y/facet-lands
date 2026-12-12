@@ -188,7 +188,8 @@ export const ITEMS = {
   fireArrow: { name: 'Fire arrow', weight: 0.06, fire: true, group: 'Tools' }, // (a waxed rag at its head, lit as you loose it: it sets what it hits burning)
   skis: { name: 'Skis', tool: true, durability: 400, weight: 3, group: 'Tools' }, // (held: on deep snow, after the winter's second snowfall, you slide)
   climbingPicks: { name: 'Climbing picks', tool: true, durability: 300, weight: 1.6, group: 'Tools' }, // (carried: rock too steep to walk, scrambled up)
-  pail: { name: 'Milk pail', tool: true, durability: 150, weight: 1, group: 'Tools' }, // (Q on a tame nanny goat with it)
+  pail: { name: 'Bucket', tool: true, durability: 150, weight: 1, group: 'Tools' }, // (for water, milk and the like: Q on a tame nanny goat with it for milk)
+  shovel: { name: 'Shovel', tool: true, durability: 160, weight: 1.6, group: 'Tools' }, // (digs the earth, a load at a time: see Digging)
   fishingRod: { name: 'Fishing rod', tool: true, durability: 60, weight: 0.8, group: 'Tools' },
   waterskin: { name: 'Waterskin', tool: true, weight: 0.4, holds: 5, group: 'Tools' }, // (water: 0..5 drinks; clean or not)
   pot: { name: 'Iron pot', tool: true, durability: 60, weight: 2, group: 'Tools' },
@@ -373,6 +374,7 @@ export const weightOf = (s) => (s ? (ITEMS[s.id]?.weight ?? 0.5) * s.count : 0);
 
 export const RECIPES = [
   { id: 'axe', needs: { stick: 2, rock: 2 }, note: 'Chops trees; a weapon at a pinch' },
+  { id: 'shovel', needs: { stick: 1, log: 1, vine: 1 }, note: 'A wooden spade: click the ground to dig out a load of earth or sand (down to the stone: past that, the pickaxe)' },
   { id: 'pickaxe', needs: { stick: 2, rock: 3 }, note: 'Breaks rock: boulders (which break up and are gone) and rock faces give stone and flint; ore veins give their ore' },
   { id: 'spear', needs: { log: 1, rock: 1, vine: 1 }, note: 'Click to stab, right-click to throw' },
   { id: 'flintSteel', needs: { flint: 1, rock: 1 }, note: 'Flint struck on a hard rock: lights campfires and furnaces' },
@@ -507,7 +509,7 @@ export const RECIPES = [
   { id: 'sign', needs: { log: 1, stick: 2 }, note: 'A board on a post: Q at it to write on it (a name for your camp, a warning, the way home)' },
   { id: 'candle', needs: { beeswax: 1, vine: 1 }, makes: 2, note: 'Two beeswax candles: a small soft light to set on a table or a shelf, or on a wall (lit as you set it)' },
   { id: 'lantern', needs: { ironBar: 1, candle: 1, deerSkin: 1 }, note: 'A candle behind panes of scraped hide in an iron frame: a steady light the rain and wind don\'t put out. Hang it on a wall or set it down' },
-  { id: 'pail', needs: { log: 1, vine: 2 }, note: 'Q on a tame nanny goat with it in hand: milk (twice a day)' },
+  { id: 'pail', needs: { log: 1, vine: 2 }, note: 'A wooden bucket: for milk (Q on a tame nanny goat with it in hand, twice a day)' },
   { id: 'cheese', needs: { milk: 4, salt: 1 }, at: 'fire', note: 'Milk warmed by a fire, curdled with salt, pressed: cheese that keeps a season and more' },
   { id: 'beeBox', needs: { log: 2, stick: 4, honey: 1 }, note: 'Set it down among flowers (not in the desert or the snow), honey in it for bait: a wild swarm moves in within a day or so (not in winter). Q for honey and beeswax: a lit torch in hand smokes the bees quiet' },
   { id: 'longbow', needs: { log: 1, rope: 1, deerSkin: 1 }, at: 'bench', bench: 1, note: 'A tall bow from one stave: slower to draw full, but arrows fly far further and strike harder' },
@@ -616,7 +618,7 @@ export const BLUEPRINT_MATS = {};
  * in RECIPES is in one of them.
  */
 export const TIERS = [
-  { id: 'stone', name: 'Stone', tag: 'From the start', ids: ['glider', 'skis', 'axe', 'pickaxe', 'spear', 'obsidianSpear', 'sickle', 'torch', 'coalTorch', 'caveLamp', 'crystal', 'silkRope', 'bow', 'arrow', 'strawHat', 'fishingRod', 'bandage', 'campfire', 'flintSteel', 'hoe', 'rope', 'stake', 'flag', 'snare', 'fineFlintSteel', 'leanTo', 'strawBed'] },
+  { id: 'stone', name: 'Stone', tag: 'From the start', ids: ['glider', 'skis', 'axe', 'pickaxe', 'shovel', 'spear', 'obsidianSpear', 'sickle', 'torch', 'coalTorch', 'caveLamp', 'crystal', 'silkRope', 'bow', 'arrow', 'strawHat', 'fishingRod', 'bandage', 'campfire', 'flintSteel', 'hoe', 'rope', 'stake', 'flag', 'snare', 'fineFlintSteel', 'leanTo', 'strawBed'] },
   { id: 'camp', name: 'Camp', tag: 'Set down a campfire', unlock: 'campfire', ids: ['workbench', 'carpenterBench', 'gatehouse', 'fireplace', 'lanternPost', 'flowerBed', 'stall', 'hitchPost', 'trough', 'hayRack', 'dock', 'ditch', 'barnWall', 'barnWindow', 'barnDoor', 'barnRoof', 'redDye', 'whiteDye', 'blackDye', 'greenDye', 'yellowDye', 'glowDye', 'glowTonic', 'appleSapling', 'berryCutting', 'sapling', 'waterskin', 'waterFilter', 'logBridge', 'ropeBridge', 'chair', 'table', 'shelf', 'trophyRack', 'coop', 'sign', 'ladder', 'beeBox', 'candle', 'pail', 'cheese', 'boots', 'furBoots', 'gloves', 'furHat', 'longbow', 'fireArrow', 'quiver', 'backpack', 'saddlebags', 'repairBench', 'saltedMeat', 'saltedFish', 'dryingRack', 'tanningRack', 'coat', 'armour', 'leatherCap', 'camoCloak', 'furCloak', 'chest', 'bed', 'furnace', 'fence', 'fenceGate', 'wall', 'gate', 'roof', 'raft', 'grindstone', 'dough', 'stoneFloor', 'stoneWall', 'stoneStairs', 'stoneFence', 'chimney', 'chimneyWall', 'slateRoof', 'cellar', 'fishTrap', 'smokingRack', 'woodWindow', 'stoneWindow', 'logWall', 'logFloor', 'logStairs', 'logRoof', 'flatRoof', 'step', 'bedroll', 'logWindow', 'logDoor', 'stoneDoor', 'treePlatform', 'treeDeck', 'stiltFloor', 'rug', 'banner', 'gable', 'hatchFloor', 'seedPumpkin', 'greenhouse'] },
   { id: 'bronze', name: 'Bronze', tag: 'Smelt copper ore in a furnace, then tin with two copper bars: bronze', unlock: 'bronzeBar', ids: ['bellows', 'bronzeAxe', 'bronzePickaxe', 'bronzeSpear', 'bronzeSword', 'bronzeArmour', 'bronzeHelmet', 'armourStand', 'weaponRack', 'painting'] },
   { id: 'iron', name: 'Iron', tag: 'Smelt iron ore into a bar in a furnace fitted with bronze bellows, with charcoal (sticks charred in the furnace)', unlock: 'ironBar', ids: ['saltpetre', 'blackPowder', 'powderCharge', 'steelAxe', 'steelPickaxe', 'steelSpear', 'harpoon', 'pot', 'shears', 'saddle', 'anvil', 'masterBench', 'lantern', 'canoe', 'sailboat', 'climbingPicks', 'waterMill', 'windmill', 'fineDough'] },
@@ -958,6 +960,7 @@ ICONS.bronzeAxe = ICONS.axe.replaceAll('#8e8a84', '#c89a4a').replaceAll('#c8c4bc
 ICONS.bronzePickaxe = ICONS.pickaxe.replaceAll('#8e8a84', '#c89a4a').replaceAll('#c8c4bc', '#e8c070');
 ICONS.harpoon = ICONS.spear.replaceAll('#5a5e68', '#6a7078').replaceAll('#a8acb4', '#c8ccd4') + `<path d="M22 8l3 1M23 11l-1 3" stroke="#6a7078" stroke-width="1.6"/><circle cx="8" cy="25" r="3" fill="none" stroke="#b89a60" stroke-width="1.6"/>`;
 ICONS.bronzeSpear = ICONS.spear.replaceAll('#5a5e68', '#a87a34').replaceAll('#a8acb4', '#e8c070');
+ICONS.shovel = `<path d="M22 4l2 2-9 11-2-2z" fill="#9a6e44"/><path d="M21 3h5v2h-5z" fill="#7a5634"/><path d="M14 14l4 4-6 8c-2 2-5 1-6-1s0-4 2-5z" fill="#8a8e94"/><path d="M8 21l4 4c-2 1-3 1-4 0s-1-2 0-4z" fill="#b8bcc2"/>`;
 ICONS.obsidianSpear = ICONS.spear.replaceAll('#5a5e68', '#1e1a26').replaceAll('#a8acb4', '#5a5670');
 ICONS.geode = `<path d="M6 19c0-7 5-12 11-12s10 5 10 11-5 9-11 9S6 25 6 19z" fill="#8a7a68"/><path d="M11 18c0-3 3-6 6-6s6 3 6 6-3 5-6 5-6-2-6-5z" fill="#4a3a5a"/><path d="M13 18l2-4 2 3 2-3 2 4-3 3h-3z" fill="#c8a8ff"/><path d="M9 13l3-3 2 1z" fill="#a8988a"/>`;
 ICONS.obsidian = `<path d="M7 24l4-14 7-4 8 9-3 11-9 1z" fill="#1e1a26"/><path d="M11 10l7-4 2 9-7 2z" fill="#3a3648"/><path d="M18 6l8 9-6 0z" fill="#5a5670"/><path d="M13 17l7-2 3 11-9 1z" fill="#14121a"/>`;

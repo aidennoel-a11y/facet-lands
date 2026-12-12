@@ -20,6 +20,8 @@ the code is the check of what's in the game.
 | [ores-and-progression.md](ores-and-progression.md) | Where every ore is, the tiers, the gaps and advice (Dec 2026); 3 new ideas, the rest pointing to the lists above |
 | [survival-dread.md](survival-dread.md) | Fearing the night while staying realistic (Dec 2026); 6 new ideas, the rest pointing to the lists above |
 | [caves-ideas.md](caves-ideas.md) | Caves: easier to get around, more interesting, and something new for each kind of cave (Dec 2026); about 20 new ideas, the rest pointing to the lists above |
+| [digging-and-water.md](digging-and-water.md) | Digging with a shovel and pickaxe, running water, the bucket (Dec 2026): what was built and what's left |
+| [grass-meadows-seasons.md](grass-meadows-seasons.md) | Grass, meadows and seasons: many grass types with their own shapes, biome mixes, seasons, wind, hunting (Dec 2026); planned, waiting for the go-ahead |
 | [performance-caves.md](performance-caves.md) | Cave loading, moving through caves, and triangles drawn: measured and changed (Dec 2026); 5 new ideas |
 
 ## Built so far from the lists

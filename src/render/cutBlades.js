@@ -31,6 +31,7 @@ export class CutBlades {
       mesh.instanceMatrix.setUsage(DynamicDrawUsage);
       mesh.setColorAt(0, new Color());
       mesh.count = 0;
+      mesh.visible = false;
       mesh.frustumCulled = false;
       mesh.name = `cut grass ${kind}`;
       scene.add(mesh);
@@ -76,6 +77,7 @@ export class CutBlades {
     }
     this.meshes.forEach((mesh, k) => {
       mesh.count = counts[k];
+      mesh.visible = counts[k] > 0; // (20 kinds of grass now: those with nothing falling not drawn at all)
       if (counts[k]) {
         mesh.instanceMatrix.needsUpdate = true;
         mesh.instanceColor.needsUpdate = true;

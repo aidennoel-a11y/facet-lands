@@ -15,6 +15,51 @@ const color = new Color();
 const SWAMP_GREEN = new Color(0.3, 0.46, 0.16);
 const surface = { normalY: 1 };
 
+// Which grasses grow together in each biome, and how much of each: 4 to 6
+// kinds most places, each its own shape (see GrassLayer, grassShapes). Kinds:
+// 0 tuft, 1 tall seeding stalks, 2 broad clump, 3 sedge, 4 fine golden
+// grass, 5 marsh grass, 6 lawn grass, 7 bunchgrass, 8 timothy, 9 feather
+// grass, 10 broad-leaf grass, 11 plume grass, 12 clover, 13 dune grass,
+// 14 spiky desert tufts, 15 rushes and cattails, 16 cushion plants, 17
+// small ferns, 18 big-leaved low plants, 19 tussocks.
+export const GRASS_KINDS = 20;
+const MEADOW = { 6: 1, 7: 0.7, 8: 0.55, 9: 0.3, 10: 0.4, 11: 0.25, 12: 0.45, 0: 0.5, 4: 0.15 };
+const MIX = {
+  temperate: MEADOW, cherry: MEADOW, jacaranda: MEADOW,
+  parkland: { ...MEADOW, 1: 0.35, 9: 0.45 },
+  oakwood: { ...MEADOW, 17: 0.35, 6: 0.6 },
+  cascades: { ...MEADOW, 17: 0.4, 19: 0.25 },
+  smoky: { ...MEADOW, 17: 0.5, 10: 0.5 },
+  savanna: { 1: 1.2, 7: 0.8, 19: 0.7, 4: 0.4, 14: 0.2, 0: 0.2 },
+  outback: { 7: 0.8, 14: 0.6, 19: 0.5, 4: 0.4 },
+  savannaMountains: { 19: 0.8, 7: 0.6, 1: 0.6, 14: 0.2 },
+  desert: { 7: 0.6, 14: 0.9, 4: 0.2 },
+  badlands: { 7: 0.6, 14: 0.8, 19: 0.3 },
+  saltFlat: { 14: 0.8, 7: 0.2 },
+  cactusBloom: { 7: 0.6, 14: 0.6, 11: 0.25 },
+  wetland: { 3: 1, 5: 0.8, 15: 0.7, 10: 0.35, 12: 0.2 },
+  mangrove: { 3: 0.8, 5: 0.9, 15: 0.5 },
+  jungle: { 10: 1, 18: 0.6, 17: 0.6, 5: 0.3, 0: 0.2 },
+  rainforest: { 10: 0.8, 17: 0.9, 18: 0.4 },
+  monsoon: { 10: 0.8, 7: 0.4, 17: 0.3, 1: 0.3 },
+  jungleFoothills: { 10: 0.8, 17: 0.5, 18: 0.4 },
+  jungleMountains: { 10: 0.6, 17: 0.6, 19: 0.3 },
+  bamboo: { 10: 0.7, 17: 0.5, 7: 0.2 },
+  bambooGorge: { 10: 0.7, 17: 0.6 },
+  hangingGardens: { 10: 0.8, 18: 0.6, 17: 0.5 },
+  pine: { 19: 0.8, 6: 0.5, 16: 0.4, 9: 0.2, 17: 0.3 },
+  blackHills: { 19: 0.7, 6: 0.5, 7: 0.4, 9: 0.2 },
+  bristlecone: { 19: 0.6, 16: 0.7, 14: 0.2 },
+  redwood: { 17: 0.9, 10: 0.5, 6: 0.3 },
+  volcanic: { 19: 0.6, 7: 0.5, 16: 0.3 },
+};
+const MOUNTAIN = { 19: 0.6, 16: 0.5, 6: 0.3 };
+// (Those that like it wet, by the water and in the dips; those that like it dry, on the slopes and the rises.)
+const WET_LOVING = new Set([3, 5, 10, 12, 15, 18, 17]);
+const DRY_LOVING = new Set([1, 4, 7, 9, 14, 19]);
+// (Low ones: never grown rank and long.)
+const LOW = new Set([6, 12, 16, 17, 18]);
+
 /**
  * Where the grass tufts in a chunk stand, how big and turned they are and
  * what colour (the ground's under them): { matrices (16 floats each,
@@ -37,6 +82,44 @@ export function placeGrass(generator, config, cx, cz, groundHeightAt, far = fals
   // How warm the country is (in and near the jungle: no straw-coloured
   // autumn, no winter): on a 24 m grid, remembered for the chunk.
   const warms = new Float32Array(cells * cells), warmth = new Map();
+  const arids = new Float32Array(cells * cells); // (how much it's the desert's grass: it greens after rain, see Seasons)
+  // The biome's mix of grasses, on an 8 m grid; and each kind's patches (where it's
+  // thick, where it's not), on a 2 m grid: both remembered for the chunk.
+  const mixes = new Map();
+  const mixAt = (wx, wz) => {
+    const key = Math.floor(wx / 8) * 65536 + Math.floor(wz / 8);
+    let m = mixes.get(key);
+    if (!m) {
+      const px = Math.floor(wx / 8) * 8 + 4, pz = Math.floor(wz / 8) * 8 + 4, w = generator.getBiomeWeights(px, pz, {});
+      m = new Float32Array(GRASS_KINDS + 1);
+      let total = 0;
+      for (const id in w) {
+        const share = w[id];
+        if (!(share > 0.01)) continue;
+        const mix = MIX[id] ?? MEADOW;
+        for (const k in mix) m[k] += share * mix[k];
+        total += share;
+      }
+      if (total < 0.5) for (const k in MEADOW) m[k] += (1 - total) * MEADOW[k];
+      const mtn = generator.getMountainness?.(px, pz) ?? 0;
+      if (mtn > 0.3) for (const k in MOUNTAIN) m[k] += (mtn - 0.3) * MOUNTAIN[k];
+      m[GRASS_KINDS] = Math.min(1, (w.desert ?? 0) + (w.badlands ?? 0) + (w.saltFlat ?? 0) + (w.cactusBloom ?? 0) + 0.6 * (w.outback ?? 0));
+      mixes.set(key, m);
+    }
+    return m;
+  };
+  const P = 64, patchGrid = new Float32Array(P * P * GRASS_KINDS).fill(NaN);
+  const patchAt = (lx, lz, k) => {
+    const i = Math.min(P - 1, Math.max(0, Math.floor(lx / 2))), j = Math.min(P - 1, Math.max(0, Math.floor(lz / 2))), o = (j * P + i) * GRASS_KINDS + k;
+    let v = patchGrid[o];
+    if (v !== v) {
+      const n = generator.grassNoise.noise2D((originX + i * 2) * 0.075 + k * 17.3, (originZ + j * 2) * 0.075 - k * 9.1);
+      const f = 0.15 + Math.max(0, n + 0.35);
+      patchGrid[o] = v = f * f;
+    }
+    return v;
+  };
+  const score = new Float32Array(GRASS_KINDS);
   const warmAt = (wx, wz) => {
     const key = Math.floor(wx / 24) * 65536 + Math.floor(wz / 24);
     let v = warmth.get(key);
@@ -83,9 +166,28 @@ export function placeGrass(generator, config, cx, cz, groundHeightAt, far = fals
       const keep = hash2(gi, gj, seed);
       const swamp = swampAt(wx, wz);
       const density = Math.max(generator.getGrassDensity(wx, wz), 0.95 * swamp);
-      if (keep > density) continue;
+      if (keep > density) {
+        // (On the dunes behind a sea beach: a sparse clump of dune grass here and there, leaning with the wind.)
+        if (keep > 0.3 || far) continue;
+        const dg = groundHeightAt(lx, lz, surface);
+        if (!(dg > seaLevel + 1.1 && dg < seaLevel + 6.5) || surface.normalY < 0.8 || generator.getOceanness(wx, wz) < 0.5) continue;
+        if (generator.getShore(wx, wz, dg) || swamp > 0.3 || hash2(gi, gj, seed + 11) > 0.45) continue;
+        const v = 0.85 + hash2(gi, gj, seed + 3) * 0.3, ds = 0.8 + hash2(gi, gj, seed + 4) * 0.6;
+        colors.set([0.5 * v, 0.55 * v, 0.3 * v], count * 3);
+        kinds[count] = 13;
+        warms[count] = warmAt(wx, wz);
+        position.set(lx, dg - 0.05, lz);
+        // (All the clumps on a stretch of dune leaning the same way, as the wind off the sea has set them.)
+        rotation.setFromAxisAngle(up, generator.grassNoise.noise2D(wx * 0.004, wz * 0.004) * 1.2);
+        scale.set(ds, ds * (0.8 + hash2(gi, gj, seed + 6) * 0.4), ds);
+        matrix.compose(position, rotation, scale).toArray(matrices, count * 16);
+        count++;
+        continue;
+      }
       const ground = groundHeightAt(lx, lz, surface);
       if (!(ground >= seaLevel + (swamp > 0.5 ? 0.05 : 0.7)) || surface.normalY < 0.72) continue; // also skips cave mouths (and above the high tide, in a swamp)
+      // (Thinning out as the slope steepens, before it gives out altogether.)
+      if (surface.normalY < 0.9 && keep > density * (0.35 + 0.65 * smoothstep(0.72, 0.9, surface.normalY))) continue;
       // (A jungle range's mountains: grass up their lower slopes where the trees thin out, a little
       // steeper and higher than elsewhere, but never on their tops.)
       const jmtn = surface.normalY < 0.8 || ground > 120 ? generator.getBiomeWeights(wx, wz, {}).jungleMountains ?? 0 : 0;
@@ -154,16 +256,43 @@ export function placeGrass(generator, config, cx, cz, groundHeightAt, far = fals
       const giant = giantAt(wx, wz);
       const long = (1 + 0.9 * tallLand * (1 - giant)) * (1 + 0.95 * tall * (1 - giant)) * (1 - 0.4 * short) * (1 + 0.25 * bw.parkland) * (1 - 0.6 * giant);
       const stalky = Math.min(1, tallLand + 0.6 * tall) * (1 - giant);
-      const pick = hash2(gi, gj, seed + 8);
-      // Sedges by the water and in the marshes; fine golden-headed grass
-      // where it runs yellow.
-      const sedge = Math.min(0.6, 0.55 * wet + 0.4 * (bw.wetland + bw.mangrove));
-      const golden = 0.25 * smoothstep(0, 0.8, tint) + 0.06;
-      // (And in the swamps, among them, the marsh grass: soft, broad, arching blades.)
-      const marsh = 0.45 * swamp + 0.12 * wet * (bw.wetland + bw.mangrove > 0.2 ? 1 : 0);
-      const kind = hash2(gi, gj, seed + 10) < marsh ? 5 : pick < sedge ? 3 : pick < sedge + golden ? 4 : pick < sedge + golden + 0.35 * stalky ? 1 : pick < sedge + golden + 0.35 * stalky + 0.12 + 0.15 * stalky ? 2 : 0;
+      // Which grass: from the biome's mix, as each kind is thick or thin in its
+      // own patches here (so clumps of one, patches where another has the best of
+      // it, blending at the edges); the wet-loving ones by the water and in the
+      // swamps, the dry-loving ones on slopes and in the drier, golden patches.
+      const mix = mixAt(wx, wz);
+      const dry = Math.min(1, (1 - surface.normalY) * 5 + 0.4 * Math.max(0, tint));
+      let total = 0;
+      for (let k = 0; k < GRASS_KINDS; k++) {
+        let v = mix[k];
+        if (!(v > 0)) {
+          score[k] = 0;
+          continue;
+        }
+        if (WET_LOVING.has(k)) v *= 0.7 + 1.3 * Math.max(wet, swamp);
+        if (DRY_LOVING.has(k)) v *= (0.7 + 0.8 * dry) * (1 - 0.5 * wet);
+        if (k === 1) v *= 1 + stalky;
+        if (k === 8 || k === 11) v *= 1 + 0.5 * stalky;
+        if (k === 3) v += 0.6 * wet;
+        if (k === 5) v += 0.5 * swamp;
+        v *= patchAt(lx, lz, k);
+        score[k] = v;
+        total += v;
+      }
+      let kind = 0;
+      if (total > 0) {
+        let r = hash2(gi, gj, seed + 8) * total;
+        for (let k = 0; k < GRASS_KINDS; k++) {
+          r -= score[k];
+          if (r <= 0 && score[k] > 0) {
+            kind = k;
+            break;
+          }
+        }
+      }
       kinds[count] = kind;
       warms[count] = warmAt(wx, wz);
+      arids[count] = mix[GRASS_KINDS];
       // (Leaning with the slope, so the uphill blades don't start inside the hill; and lifted
       // where the clump sits across a fold of the ground, so none starts under the far facet.)
       normal.set(surface.normalX ?? 0, surface.normalY, surface.normalZ ?? 0).normalize();
@@ -180,10 +309,10 @@ export function placeGrass(generator, config, cx, cz, groundHeightAt, far = fals
       tilt.setFromUnitVectors(up, normal);
       yaw.setFromAxisAngle(up, hash2(gi, gj, seed + 5) * Math.PI * 2);
       rotation.multiplyQuaternions(tilt, yaw);
-      scale.set(s, s * (0.8 + hash2(gi, gj, seed + 6) * 0.5) * (kind === 1 || kind === 3 ? 1 + 0.3 * wet : long), s);
+      scale.set(s, s * (0.8 + hash2(gi, gj, seed + 6) * 0.5) * (kind === 1 || kind === 3 || kind === 15 ? 1 + 0.3 * wet : LOW.has(kind) ? Math.min(1.15, long) : long), s);
       matrix.compose(position, rotation, scale).toArray(matrices, count * 16);
       count++;
     }
   }
-  return { matrices: matrices.slice(0, count * 16), colors: colors.slice(0, count * 3), kinds: kinds.slice(0, count), warms: warms.slice(0, count), count };
+  return { matrices: matrices.slice(0, count * 16), colors: colors.slice(0, count * 3), kinds: kinds.slice(0, count), warms: warms.slice(0, count), arids: arids.slice(0, count), count };
 }

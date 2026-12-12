@@ -76,7 +76,7 @@ export function describeWind(strength) {
  *   fade      [start, end] distance from the camera over which instances
  *             shrink to nothing (used for grass), or null
  */
-export function addWind(material, { strength = 0.02, speed = 1.2, fade = null, gust = 0, still = null, dangle = false, local = 0 } = {}) {
+export function addWind(material, { strength = 0.02, speed = 1.2, fade = null, gust = 0, still = null, dangle = false, local = 0, grass = false } = {}) {
   const f = (n) => n.toFixed(4);
   // (A gust bends it right over downwind, and shows the paler undersides:
   // \`vGust\` for the fragment shader.)
@@ -94,7 +94,7 @@ export function addWind(material, { strength = 0.02, speed = 1.2, fade = null, g
     shader.uniforms.uWindStrength = windStrength;
     shader.uniforms.uWindDir = windDirection;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\nuniform float uWindTime;\nuniform float uWindStrength;\nuniform vec2 uWindDir;\nvarying float vGust;\n${dangle ? 'attribute float aDangle;\n' : ''}${GUST}`)
+      .replace('#include <common>', `#include <common>\nuniform float uWindTime;\nuniform float uWindStrength;\nuniform vec2 uWindDir;\nvarying float vGust;\n${dangle ? 'attribute float aDangle;\n' : ''}${grass ? 'attribute vec2 aGrass;\n' : ''}${GUST}`)
       .replace(
         '#include <begin_vertex>',
         /* glsl */ `#include <begin_vertex>
@@ -108,6 +108,11 @@ export function addWind(material, { strength = 0.02, speed = 1.2, fade = null, g
         ${still ? `float wNear = 1.0 - smoothstep(${f(still[0])}, ${f(still[1])}, distance(wOrigin.xz, cameraPosition.xz));\n        if (wNear > 0.0) {` : 'float wNear = 1.0;\n        {'}
         float wPhase = uWindTime * ${f(speed)} + wOrigin.x * 0.045 + wOrigin.z * 0.037${local ? ` + (position.x * 1.3 + position.z * 0.9) * ${f(local)}` : ''};
         float wBend = windReach(transformed.y) * ${f(strength)} * uWindStrength * wNear;
+        ${grass ? `// (Each grass its own way: clover hardly at all, bunchgrass stiffly, feather grass rippling
+        // (a wave running through the clump, blade by blade), a seed head nodding on its stem.)
+        wBend *= aGrass.x;
+        if (aGrass.x > 1.4) wPhase += (position.x * 2.1 + position.z * 1.7);
+        if (aGrass.y > 0.5 && aGrass.y < 1.5) transformed.y -= (0.5 + 0.5 * sin(wPhase * 1.9 + position.x * 5.0)) * 0.05 * (0.4 + uWindStrength) * wNear;` : ''}
         ${dangle ? `// (A weeping willow: the tree itself stiffer than most, but its hanging streamers
         // swinging freely in the wind, the more the further down them, each its own way.)
         if (aDangle != 0.0) wBend *= 0.35;

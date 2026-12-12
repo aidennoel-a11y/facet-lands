@@ -339,6 +339,8 @@ export class Game {
       this.shrooms.cut.clear();
       for (const k of saved?.shrooms ?? []) this.shrooms.cut.add(k);
     }
+    this.digging?.load(saved?.digs ?? []);
+    this.waterSim?.load(saved?.water ?? []);
     if (this.eggs) {
       this.eggs.burnt.clear();
       for (const k of saved?.eggs ?? []) this.eggs.burnt.add(k);
@@ -406,6 +408,8 @@ export class Game {
       cut: this.cutJSON?.() ?? null,
       shrooms: this.shrooms ? [...this.shrooms.cut] : [],
       eggs: this.eggs ? [...this.eggs.burnt] : [],
+      digs: this.digging?.toJSON() ?? [],
+      water: this.waterSim?.toJSON() ?? [],
       webs: this.eggs ? [...this.eggs.websBurnt] : [],
       ruins: { crown: this.crownTaken, chests: [...this.ruinChests], seen: [...this.ruinsSeen], waypoint: this.waypoint },
       explored: [...this.explored],
@@ -655,11 +659,11 @@ export class Game {
       const text = held?.id === 'shears' ? (regrown && !beast.young ? 'Shear the sheep' : 'Its wool is still growing back') : held?.id === 'wheat' ? 'Feed the sheep (two fed: a lamb)' : 'Your sheep (shears to shear it, wheat to feed it)';
       found.push({ kind: 'sheep', distance: carcass.distance, animal: beast, text });
     }
-    // A tame goat: a pail in hand to milk a nanny; grain to feed it (two fed: a kid).
+    // A tame goat: a bucket in hand to milk a nanny; grain to feed it (two fed: a kid).
     if (beast?.kind === 'goat' && beast.tame) {
       const ready = !beast.billy && !beast.young && this.wildlife.time - (beast.milked ?? -1e9) > 720;
       const text = held?.id === 'pail' ? (beast.billy ? 'A billy goat: no milk from him' : beast.young ? 'Too young to milk' : ready ? 'Milk the goat' : 'Milked not long ago: give her half a day')
-        : held && FOWL_FOOD.has(held.id) ? 'Feed the goat (two fed close: a kid)' : `Your ${beast.billy ? 'billy ' : ''}goat (a pail to milk her, grain to feed)`;
+        : held && FOWL_FOOD.has(held.id) ? 'Feed the goat (two fed close: a kid)' : `Your ${beast.billy ? 'billy ' : ''}goat (a bucket to milk her, grain to feed)`;
       found.push({ kind: 'goat', distance: carcass.distance, animal: beast, ready, text });
     }
     // A tame turkey or duck: grain in hand to feed it (two fed close: a chick).
@@ -1720,6 +1724,8 @@ export class Game {
       if (plotAt?.type === 'plot') return this.hotbar?.flash(this.#structureText(plotAt));
       return this.#dig(i);
     }
+    if (s.id === 'shovel') return this.#shovel(i, origin, direction);
+    if (s.id === 'pail') return this.#bucket(s, origin, direction);
     if (AXES[s.id]) return this.#axe(i, origin, direction, AXES[s.id] * (1 + 0.06 * this.skillLevel('woodcutting')) * (s.honed > 0 ? 1.33 : 1));
     if (PICKS[s.id]) return this.#mine(i, origin, direction, PICKS[s.id] * (1 + 0.06 * this.skillLevel('mining')));
     if (SPEARS.has(s.id)) return this.#stab(i, origin, direction);
@@ -2778,6 +2784,89 @@ export class Game {
    * of ore (lying in the rock, each its own look: see oreNodeModel) gives
    * its ore, the harder ones taking more blows.
    */
+  // Where a ray from `origin` first goes into the ground (as it's dug: see Digging), within `reach`: { x, y, z } or null.
+  #groundAlong(origin, direction, reach) {
+    let prev = null;
+    for (let t = 0.2; t <= reach; t += 0.04) {
+      const x = origin.x + direction.x * t, y = origin.y + direction.y * t, z = origin.z + direction.z * t, g = this.groundAt(x, z);
+      if (Number.isFinite(g) && y <= g) {
+        // (Back half a step, then halved down onto it.)
+        let lo = prev ?? t - 0.04, hi = t;
+        for (let k = 0; k < 5; k++) {
+          const m = (lo + hi) / 2, gy = this.groundAt(origin.x + direction.x * m, origin.z + direction.z * m);
+          if (origin.y + direction.y * m <= gy) hi = m;
+          else lo = m;
+        }
+        return { x: origin.x + direction.x * hi, y: origin.y + direction.y * hi, z: origin.z + direction.z * hi, distance: hi };
+      }
+      prev = t;
+    }
+    return null;
+  }
+
+  // The shovel: a load of earth (or sand) dug out where you look, if it's
+  // in reach, the length and breadth of the blade, a hand's breadth or so
+  // deep. You stand to it a moment as you dig. (Down to the stone: past
+  // that, the pickaxe.)
+  #shovel(i, origin, direction) {
+    if (!this.digging) return;
+    const ground = this.#groundAlong(origin, direction, REACH);
+    if (!ground) return this.hotbar?.flash('Point at the ground in front of you to dig');
+    if (this.digging.materialAt(ground.x, ground.z) === 'stone') return this.hotbar?.flash('Stone: break into it with a pickaxe');
+    this.#digGround(i, ground, 'soil');
+  }
+
+  // The bucket: dipped in water (a river, a lake, the sea, or water you've
+  // let run), it's full; full, it's emptied out where you look, and the water
+  // runs from there (watering what's growing where it goes). See WaterSim.
+  #bucket(s, origin, direction) {
+    const BUCKET = 0.08; // (m³: a big wooden bucket's worth)
+    // (Where the look first meets water or the ground.)
+    let hit = null, wet = null;
+    for (let t = 0.3; t <= REACH + 0.5 && !hit; t += 0.05) {
+      const x = origin.x + direction.x * t, y = origin.y + direction.y * t, z = origin.z + direction.z * t;
+      const w = this.waterAt?.(x, z);
+      if (w && !w.frozen && y <= w.level) (hit = { x, y, z }), (wet = w);
+      else if (y <= this.groundAt(x, z)) hit = { x, y, z };
+    }
+    if (!hit) return this.hotbar?.flash(s.full ? 'Point at the ground to pour it out' : 'Point at water to fill it');
+    this.#animate('use', 0.45);
+    this.cooldown = 0.5;
+    if (!s.full) {
+      if (!wet) return this.hotbar?.flash('Dip it in water to fill it: a river, a lake, a pool');
+      // (Water you've let run: some of it taken up; a river, a lake or the sea: as much as it holds.)
+      if (wet.sim && this.waterSim.scoop(hit.x, hit.z, BUCKET) < BUCKET * 0.3) return this.hotbar?.flash('Too shallow to fill it here');
+      s.full = true;
+      this.sound?.call('splash', 0, 0.4);
+      this.dirty = true;
+      return this.hotbar?.flash('A bucket of water: click to pour it out');
+    }
+    if (wet && !wet.sim) return this.hotbar?.flash('Pour it out on the ground');
+    s.full = false;
+    this.waterSim?.pour(hit.x, hit.z, BUCKET);
+    this.sound?.call('pour', 0, 0.6);
+    // (Poured over a plot: watered, there and then.)
+    for (const p of this.structures.list) if (p.type === 'plot' && Math.hypot(p.x - hit.x, p.z - hit.z) < 1.6) this.structures.water(p);
+    this.dirty = true;
+  }
+
+  // One load dug (the shovel's of earth, the pick's of stone): the stroke, and you held still for it.
+  #digGround(i, ground, what) {
+    this.#animate('dig', 0.75);
+    this.cooldown = 0.75;
+    this.rootedUntil = this.time + 0.75;
+    this.#later(0.32, () => {
+      const stone = what === 'stone';
+      const took = this.digging.dig(ground.x, ground.z, stone ? 0.15 : 0.17, stone ? 0.12 : 0.2, what);
+      if (!took) return this.hotbar?.flash(stone ? 'As deep as it goes: bedrock' : 'Down to the stone: the pickaxe from here');
+      this.inventory.wear(i, 1);
+      this.sound?.call(stone ? 'strike' : 'dig', 0, stone ? 0.6 : 0.55);
+      if (stone) this.sound?.call('pebbles', 0, 0.35);
+      if (stone) this.wildlife.noise?.(ground.x, ground.z, 0.9);
+      this.dirty = true;
+    });
+  }
+
   #mine(i, origin, direction, power) {
     this.#animate('chop', 0.62);
     this.cooldown = 0.7 / Math.sqrt(power);
@@ -2794,7 +2883,10 @@ export class Game {
       } else if (boulder && boulder.distance <= faceD + 0.3) (where = boulder.point), (stone = boulder);
       else if (face && (face.cave || face.normal.y < 0.6 || this.#mesaTop(face.point))) where = face.point; // (a mesa's top is bare caprock: you can break it, flat as it is)
       if (!where) {
-        if (face) this.hotbar?.flash('Only soil here: find bare rock, a boulder or a vein of ore');
+        // The ground itself: where it's stone (bare rock, or dug down to the stone), the pick bites into it.
+        const ground = this.digging && !face?.cave ? this.#groundAlong(origin, direction, REACH + 0.3) : null;
+        if (ground && this.digging.materialAt(ground.x, ground.z) === 'stone') return this.#digGround(i, ground, 'stone');
+        if (ground || face) this.hotbar?.flash('Earth here: dig it with a shovel. The pick is for stone: bare rock, a boulder, a vein of ore');
         return this.sound?.call('whoosh', 0, 0.2);
       }
       this.inventory.wear(i, 1);
@@ -4668,9 +4760,23 @@ export class Game {
     const tallLand = Math.max(g.getPlainness(x, z), 0.9 * w.savanna, w.parkland);
     const n = g.grassNoise.fbm(x * 0.006 + 50, z * 0.006 - 50, 2);
     const tall = Math.min(1, tallLand + 0.8 * Math.max(0, Math.min(1, (n - 0.08) / 0.3)));
-    const v = tall * Math.min(1, g.getGrassDensity(x, z) * 1.3);
-    this._cover = { x, z, v };
+    // (Tall grass hides you best in summer, at its full height; in spring it's still short, through
+    // the autumn it lies over, and in winter there's little standing: see Seasons.seasonalGrass.)
+    const c2 = this.lastCtx ?? {}, season = (c2.summer ?? 1) + 0.55 * (c2.spring ?? 0) + 0.75 * (c2.autumn ?? 0) + 0.25 * (c2.winter ?? 0);
+    const density = g.getGrassDensity(x, z);
+    const v = tall * Math.min(1, density * 1.3) * Math.min(1, season);
+    this._cover = { x, z, v, density };
     return v;
+  }
+
+  // How the grass underfoot sounds as you go through it: dry autumn and winter grass crackles
+  // (`rustle`: heard further off); damp green grass in spring and summer, or after rain, hushes your steps.
+  #grassSound(x, z) {
+    this.#grassCover(x, z);
+    const c = this.lastCtx ?? {}, density = Math.min(1, (this._cover?.density ?? 0) * 1.3), rain = Math.min(1, c.rain ?? 0);
+    const dry = Math.min(1, 0.8 * (c.autumn ?? 0) + (c.winter ?? 0)) * (1 - rain) * (1 - (c.snow ?? 0));
+    const damp = Math.min(1, (c.spring ?? 0) + (c.summer ?? 0) * 0.6 + rain);
+    return { rustle: density * dry, hush: density * damp * (1 - dry) };
   }
 
   /** For the animals: where you are and what you're doing. */
@@ -4679,6 +4785,7 @@ export class Game {
     return {
       x: p.x, y: p.y, z: p.z, mode: c.mode, crouch: c.crouch, moving: c.moving, sprint: c.sprinting, sneak: this.skillLevel('sneaking'), quiet: !!ITEMS[this.inventory.feet?.id]?.quiet, alive: this.survival.alive && !this.riding && !this.climbing,
       cover: Math.min(1, this.#grassCover(p.x, p.z) + (ITEMS[this.inventory.worn?.id]?.hush ? 0.35 : 0)),
+      ...this.#grassSound(p.x, p.z),
       camo: !!ITEMS[this.inventory.worn?.id]?.camo,
       smell: this.grime ?? 0, // (blood and dirt on you: smelt further off)
       lure: ['wheat', 'seedWheat', 'seedCorn', 'corn'].includes(this.inventory.slots[this.hotbar?.index ?? 0]?.id),
@@ -4919,6 +5026,7 @@ export class Game {
       mesh.scale.setScalar(0.62);
       mesh.position.set(0, -0.06, 0);
     } else if (SPEARS.has(id)) mesh.rotation.set(0, Math.PI, 0), mesh.scale.setScalar(0.7), mesh.position.set(0, 0, -0.2);
+    else if (id === 'shovel') mesh.rotation.set(0.95, 0, 0.12), mesh.scale.setScalar(0.62), mesh.position.set(0, -0.02, -0.1); // (the blade down and out in front of you, the handle back to your hands)
     else if (BOWS.has(id)) mesh.rotation.set(0, 0, 0.25), mesh.scale.setScalar(0.75), mesh.position.set(-0.12, 0.1, -0.05);
     else if (id === 'crossbow') mesh.rotation.set(0, Math.PI, 0), mesh.scale.setScalar(0.9), mesh.position.set(-0.14, 0.08, -0.12);
     else if (id === 'fishingRod') mesh.rotation.set(-1.05, 0, 0), mesh.scale.setScalar(0.75), mesh.position.set(0, -0.05, 0);
@@ -5135,6 +5243,28 @@ export class Game {
         px -= Math.min(0, lift) * 0.06;
         py += Math.max(0, lift) * 0.14;
         pz += Math.max(0, lift) * 0.12;
+      } else if (a.kind === 'dig') {
+        // A stroke of the shovel (or pick, into the ground): driven down and
+        // in, the load levered up, and swung off to the side.
+        if (u < 0.35) {
+          const e = u / 0.35;
+          rx -= e * 0.5;
+          py -= e * 0.16;
+          pz -= e * 0.14;
+        } else if (u < 0.7) {
+          const e = (u - 0.35) / 0.35;
+          rx += -0.5 + e * 0.95;
+          py += -0.16 + e * 0.24;
+          pz -= 0.14 * (1 - e);
+          rz += e * 0.35;
+          px += e * 0.08;
+        } else {
+          const e = (u - 0.7) / 0.3;
+          rx += 0.45 * (1 - e);
+          py += 0.08 * (1 - e);
+          rz += 0.35 * (1 - e);
+          px += 0.08 * (1 - e);
+        }
       } else if (a.kind === 'thrust' || a.kind === 'throw') {
         const out = u < 0.3 ? -u / 0.3 * 0.12 : u < 0.5 ? -0.12 + ((u - 0.3) / 0.2) * 0.5 : 0.38 * (1 - (u - 0.5) / 0.5);
         pz -= out;
