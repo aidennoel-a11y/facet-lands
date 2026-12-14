@@ -27,6 +27,10 @@ varying vec2 vDigXZ;
 bool dugHere() {
   vec2 duv = (vDigXZ - uDigOrigin.xy) / uDigOrigin.z;
   return duv.x > 0.0 && duv.y > 0.0 && duv.x < 1.0 && duv.y < 1.0 && texture2D(uDigMask, duv).r > 0.5;
+}
+bool holeHere() {
+  vec2 duv = (vDigXZ - uDigOrigin.xy) / uDigOrigin.z;
+  return duv.x > 0.0 && duv.y > 0.0 && duv.x < 1.0 && duv.y < 1.0 && texture2D(uDigMask, duv).r > 0.9;
 }`;
 
 function inject(shader, discardWhere) {
@@ -49,10 +53,11 @@ export function addDigMask(material) {
   const previous = material.onBeforeCompile;
   material.onBeforeCompile = (shader, renderer) => {
     previous?.call(material, shader, renderer);
-    inject(shader, '#ifndef USE_COLOR_ALPHA\nif (dugHere()) discard;\n#endif');
+    // (And over a tunnel's mouth, the dug floor too: the tunnel's own walls meet the land there. See TunnelLayer.)
+    inject(shader, '#ifndef USE_COLOR_ALPHA\nif (dugHere()) discard;\n#else\nif (holeHere()) discard;\n#endif');
   };
   const previousKey = material.customProgramCacheKey?.bind(material);
-  material.customProgramCacheKey = () => `${previousKey ? previousKey() : ''}|dug`;
+  material.customProgramCacheKey = () => `${previousKey ? previousKey() : ''}|dug-holes`;
   return material;
 }
 
@@ -86,6 +91,15 @@ export class DigLayer {
     this.meshes = new Map(); // tile key -> mesh
     this.pending = new Set(); // (tiles to draw, when the land under them is there)
     this.origin = null;
+    /** (x, z) => whether the land's surface there's been dug through into a tunnel (see Tunnels.holeAt), or null. */
+    this.holeAt = null;
+    /** () => the keys of the 4 m tiles with tunnels under them. */
+    this.holeColumns = () => [];
+  }
+
+  /** The 4 m tiles `keys` painted again (a tunnel dug under them). */
+  repaint(keys) {
+    for (const key of keys) this.pending.add(key);
   }
 
   /** Every frame (cheap when nothing's changed). */
@@ -98,7 +112,7 @@ export class DigLayer {
       this.origin = [ox, oz];
       digOrigin.value.set(ox, oz, SPAN);
       maskData.fill(0);
-      for (const key of this.digging.tiles.keys()) this.#paint(key);
+      for (const key of new Set([...this.digging.tiles.keys(), ...this.holeColumns()])) this.#paint(key);
       digMask.needsUpdate = true;
     }
     let painted = false;
@@ -116,9 +130,9 @@ export class DigLayer {
 
   // The tile's dug squares into the map.
   #paint(key) {
-    const t = this.digging.tile(key);
-    if (!t || !this.origin) return;
+    if (!this.origin) return;
     const [ti, tk] = key.split(',').map(Number);
+    const holes = this.holeAt && this.holeColumns().includes(key);
     const i0 = Math.round((ti * DIG_TILE * DIG_CELL - this.origin[0]) / DIG_CELL), k0 = Math.round((tk * DIG_TILE * DIG_CELL - this.origin[1]) / DIG_CELL);
     for (let k = 0; k < DIG_TILE; k++) {
       const v = k0 + k;
@@ -126,7 +140,9 @@ export class DigLayer {
       for (let i = 0; i < DIG_TILE; i++) {
         const u = i0 + i;
         if (u < 0 || u >= N) continue;
-        maskData[v * N + u] = this.digging.cell(ti * DIG_TILE + i, tk * DIG_TILE + k) > 0 ? 255 : 0;
+        // (Dug: 160. Dug through, into a tunnel: 255.)
+        const gi = ti * DIG_TILE + i, gk = tk * DIG_TILE + k;
+        maskData[v * N + u] = holes && this.holeAt((gi + 0.5) * DIG_CELL, (gk + 0.5) * DIG_CELL) ? 255 : this.digging.cell(gi, gk) > 0 ? 160 : 0;
       }
     }
   }

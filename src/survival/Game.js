@@ -340,6 +340,7 @@ export class Game {
       for (const k of saved?.shrooms ?? []) this.shrooms.cut.add(k);
     }
     this.digging?.load(saved?.digs ?? []);
+    this.digging?.tunnels?.load(saved?.tunnels ?? []);
     this.waterSim?.load(saved?.water ?? []);
     if (this.eggs) {
       this.eggs.burnt.clear();
@@ -409,6 +410,7 @@ export class Game {
       shrooms: this.shrooms ? [...this.shrooms.cut] : [],
       eggs: this.eggs ? [...this.eggs.burnt] : [],
       digs: this.digging?.toJSON() ?? [],
+      tunnels: this.digging?.tunnels?.toJSON() ?? [],
       water: this.waterSim?.toJSON() ?? [],
       webs: this.eggs ? [...this.eggs.websBurnt] : [],
       ruins: { crown: this.crownTaken, chests: [...this.ruinChests], seen: [...this.ruinsSeen], waypoint: this.waypoint },
@@ -2810,10 +2812,74 @@ export class Game {
   // that, the pickaxe.)
   #shovel(i, origin, direction) {
     if (!this.digging) return;
+    // (Into a hillside, a pit's side or a tunnel: a tunnel, dug on in. Down at the ground: dug down.)
+    const side = this.#tunnelHit(origin, direction, REACH);
+    if (side?.sideways) return this.#tunnel(i, side, direction, 'soil');
     const ground = this.#groundAlong(origin, direction, REACH);
     if (!ground) return this.hotbar?.flash('Point at the ground in front of you to dig');
     if (this.digging.materialAt(ground.x, ground.z) === 'stone') return this.hotbar?.flash('Stone: break into it with a pickaxe');
     this.#digGround(i, ground, 'soil');
+  }
+
+  // Where the look first meets the ground, tunnels and all (the land's surface, or a tunnel's wall,
+  // roof or floor): { x, y, z, distance, sideways }, sideways if it's one to tunnel into (a tunnel's
+  // own wall, a steep bank or hillside, or the ground looked at across rather than down at).
+  #tunnelHit(origin, direction, reach) {
+    const tunnels = this.digging?.tunnels;
+    if (!tunnels) return null;
+    const solid = (x, y, z) => {
+      const g = this.groundAt(x, z);
+      return Number.isFinite(g) && y <= g && tunnels.field(x, y, z) > 0;
+    };
+    let prev = 0.2;
+    for (let t = 0.2; t <= reach; t += 0.04) {
+      if (!solid(origin.x + direction.x * t, origin.y + direction.y * t, origin.z + direction.z * t)) {
+        prev = t;
+        continue;
+      }
+      let lo = prev, hi = t;
+      for (let k = 0; k < 5; k++) {
+        const m = (lo + hi) / 2;
+        if (solid(origin.x + direction.x * m, origin.y + direction.y * m, origin.z + direction.z * m)) hi = m;
+        else lo = m;
+      }
+      const x = origin.x + direction.x * hi, y = origin.y + direction.y * hi, z = origin.z + direction.z * hi;
+      const g = this.groundAt(x, z);
+      const inside = g - y > 0.25 || tunnels.field(x, y + 0.3, z) < 0 || tunnels.field(x, y - 0.3, z) < 0;
+      const slope = Math.max(Math.abs(this.groundAt(x + 0.3, z) - this.groundAt(x - 0.3, z)), Math.abs(this.groundAt(x, z + 0.3) - this.groundAt(x, z - 0.3))) / 0.6;
+      return { x, y, z, distance: hi, inside, sideways: inside || slope > 1 || direction.y > -0.4 };
+    }
+    return null;
+  }
+
+  // A load dug out sideways (the shovel's of earth, the pick's of stone), on into a tunnel: see Tunnels.
+  #tunnel(i, hit, direction, what) {
+    this.#animate('dig', 0.75);
+    this.cooldown = 0.75;
+    this.rootedUntil = this.time + 0.75;
+    this.#later(0.32, () => {
+      const stone = what === 'stone', dig = this.digging, gen = dig.generator;
+      // (Each point dug only by the right tool: earth by the shovel, stone by the pick. Not up in the open air.)
+      const allow = (x, y, z) => {
+        const surface = this.groundAt(x, z);
+        if (!(y < surface + 0.3)) return false;
+        const deep = gen.getHeight(x, z) - y, soil = dig.soilAt(x, z).soil;
+        return stone ? deep >= soil - 0.1 : deep < soil + 0.1;
+      };
+      const c = { x: hit.x + direction.x * 0.3, y: hit.y + direction.y * 0.3, z: hit.z + direction.z * 0.3 };
+      const took = dig.tunnels.carve(c.x, c.y, c.z, stone ? 0.36 : 0.44, allow);
+      if (took < 0.004) return this.hotbar?.flash(stone ? 'Earth here: dig it with a shovel' : 'Stone: break into it with a pickaxe');
+      this.inventory.wear(i, 1);
+      this.sound?.call(stone ? 'strike' : 'dig', 0, stone ? 0.6 : 0.55);
+      if (stone) {
+        this.sound?.call('pebbles', 0, 0.35);
+        this.wildlife.noise?.(c.x, c.z, 0.9);
+        // (Broken stone: a rock in hand now and then.)
+        this.tunnelRock = (this.tunnelRock ?? 0) + took;
+        if (this.tunnelRock > 0.35) (this.tunnelRock = 0), this.#give('rock', 1, { x: c.x, y: c.y + 0.3, z: c.z });
+      }
+      this.dirty = true;
+    });
   }
 
   // The bucket: dipped in water (a river, a lake, the sea, or water you've
@@ -2836,6 +2902,7 @@ export class Game {
       if (!wet) return this.hotbar?.flash('Dip it in water to fill it: a river, a lake, a pool');
       // (Water you've let run: some of it taken up; a river, a lake or the sea: as much as it holds.)
       if (wet.sim && this.waterSim.scoop(hit.x, hit.z, BUCKET) < BUCKET * 0.3) return this.hotbar?.flash('Too shallow to fill it here');
+      if (wet.sim) this.onWater?.('scoop', hit.x, hit.z, BUCKET);
       s.full = true;
       this.sound?.call('splash', 0, 0.4);
       this.dirty = true;
@@ -2844,6 +2911,7 @@ export class Game {
     if (wet && !wet.sim) return this.hotbar?.flash('Pour it out on the ground');
     s.full = false;
     this.waterSim?.pour(hit.x, hit.z, BUCKET);
+    this.onWater?.('pour', hit.x, hit.z, BUCKET); // (online: the others' water too)
     this.sound?.call('pour', 0, 0.6);
     // (Poured over a plot: watered, there and then.)
     for (const p of this.structures.list) if (p.type === 'plot' && Math.hypot(p.x - hit.x, p.z - hit.z) < 1.6) this.structures.water(p);
@@ -2876,12 +2944,15 @@ export class Game {
       const boulder = this.#boulderAlong(origin, direction, REACH + 0.3);
       const face = this.solidHit(origin, direction, REACH + 0.3);
       const faceD = face ? face.point.distanceTo(origin) : Infinity;
-      let where = null, target = null, stone = null;
+      let where = null, target = null, stone = null, side = null;
       if (vein?.item.node && vein.distance <= Math.min(faceD, boulder?.distance ?? Infinity) + 0.4) {
         target = vein;
         where = new Vector3(vein.item.x, vein.item.y + 0.2, vein.item.z);
       } else if (boulder && boulder.distance <= faceD + 0.3) (where = boulder.point), (stone = boulder);
-      else if (face && (face.cave || face.normal.y < 0.6 || this.#mesaTop(face.point))) where = face.point; // (a mesa's top is bare caprock: you can break it, flat as it is)
+      else if (!face?.cave && (side = this.#tunnelHit(origin, direction, REACH + 0.3)) && (side.inside || (side.sideways && this.digging.materialAt(side.x, side.z, this.digging.generator.getHeight(side.x, side.z) - side.y) === 'stone')) && side.distance <= faceD + 0.3) {
+        // (Into the stone of a tunnel, a pit's side or a hillside: dug on in. See #tunnel.)
+        return this.#tunnel(i, side, direction, 'stone');
+      } else if (face && (face.cave || face.normal.y < 0.6 || this.#mesaTop(face.point))) where = face.point; // (a mesa's top is bare caprock: you can break it, flat as it is)
       if (!where) {
         // The ground itself: where it's stone (bare rock, or dug down to the stone), the pick bites into it.
         const ground = this.digging && !face?.cave ? this.#groundAlong(origin, direction, REACH + 0.3) : null;

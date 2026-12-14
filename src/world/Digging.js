@@ -149,14 +149,38 @@ export class Digging {
   }
 
   /** Saved: each tile's depths in centimetres. */
+  /** The tile `key` as it's saved (or sent online): null if nothing's dug in it. */
+  tileJSON(key) {
+    const t = this.tiles.get(key);
+    if (!t) return null;
+    const cm = new Int16Array(t.length);
+    let any = false;
+    for (let n = 0; n < t.length; n++) if ((cm[n] = Math.round(t[n] * 100))) any = true;
+    return any ? btoa(String.fromCharCode(...new Uint8Array(cm.buffer))) : null;
+  }
+
+  /** A tile as saved (or sent online, someone else's digging): put in place of what was there. */
+  putTile(key, b64) {
+    try {
+      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      const cm = new Int16Array(bytes.buffer), t = new Float32Array(DIG_TILE * DIG_TILE);
+      for (let n = 0; n < t.length && n < cm.length; n++) t[n] = cm[n] / 100;
+      this.tiles.set(key, t);
+      const [ti, tk] = key.split(',').map(Number);
+      for (const k of [key, `${ti - 1},${tk}`, `${ti},${tk - 1}`, `${ti - 1},${tk - 1}`]) this.changed.add(k);
+      this.version++;
+      // (The water round it woken: it may run in now. See WaterSim.dugAt.)
+      this.onDig?.((ti + 0.5) * TILE_M, (tk + 0.5) * TILE_M);
+    } catch {
+      // (A damaged tile: left as it was.)
+    }
+  }
+
   toJSON() {
     const out = [];
-    for (const [key, t] of this.tiles) {
-      const cm = new Int16Array(t.length);
-      let any = false;
-      for (let n = 0; n < t.length; n++) if ((cm[n] = Math.round(t[n] * 100))) any = true;
-      if (!any) continue;
-      out.push([key, btoa(String.fromCharCode(...new Uint8Array(cm.buffer)))]);
+    for (const key of this.tiles.keys()) {
+      const b64 = this.tileJSON(key);
+      if (b64) out.push([key, b64]);
     }
     return out;
   }

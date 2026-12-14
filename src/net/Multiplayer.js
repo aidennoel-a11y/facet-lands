@@ -480,7 +480,7 @@ export class Remote {
  * VERSION): raised whenever that changes, so a game and a server, or two
  * players, that don't match say so instead of quietly not sharing things.
  */
-export const VERSION = 5;
+export const VERSION = 6;
 
 /** The game's own server, online for everyone (see server/README.md: it runs on Render). */
 export const DEFAULT_SERVER = 'wss://facet-lands-server.onrender.com';

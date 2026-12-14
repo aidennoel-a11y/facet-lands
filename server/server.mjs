@@ -41,7 +41,7 @@ const PORT = Number(process.env.PORT) || 8787;
 // The version of the game this server speaks (net/Multiplayer.js's
 // VERSION): raised whenever what goes between them changes. A world is
 // only joined by players on the same version as its host.
-const VERSION = 5;
+const VERSION = 6;
 const TICK = 1000 / 15; // (how often everyone's positions go out)
 const MAX_PLAYERS = 16;
 const COLOURS = ['#d8572a', '#3a86c8', '#e0b030', '#5aa34a', '#a35ac8', '#d84a8a', '#3ab0a8', '#8a6a4a'];
@@ -70,7 +70,7 @@ function hourOf(room) {
 // put: { stumps: [rec], ... }, del: { stumps: [key], ... } } (each record
 // carries its own key, `k`).
 const SETS = ['felled', 'taken', 'mushrooms', 'broken', 'landmarks', 'shrooms', 'finds']; // (and landmarks found, giant mushrooms cut down, nests robbed)
-const MAPS = ['stumps', 'structures', 'torches', 'drops'];
+const MAPS = ['stumps', 'structures', 'torches', 'drops', 'digs', 'tunnels']; // (and the ground dug, and tunnels: whole 4 m tiles and blocks)
 const newEdits = () => ({ ...Object.fromEntries(SETS.map((k) => [k, new Set()])), ...Object.fromEntries(MAPS.map((k) => [k, new Map()])) });
 function mergeEdit(edits, e) {
   for (const k of SETS) for (const key of e.add?.[k] ?? []) if (typeof key === 'string') edits[k].add(key);

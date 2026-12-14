@@ -51,3 +51,51 @@ The fix:
 Test by the user's creek (seed yqz4qp, x -9650, z 963), 16 trenches dug toward the water from all directions:
 - Before: 8 dry.
 - After: 2 dry. One sits above the creek's level; the other is a test mistake (that trench runs along the bank, and does fill).
+
+## v329: tunnels, and digging shared online
+
+### Tunnels (src/world/Tunnels.js, src/render/TunnelLayer.js)
+
+How you dig one:
+- Look at a hillside, a pit's side, or across the ground rather than down at it (looking up from more than about 22° below level), then click with the shovel or pickaxe. Each stroke carves a round load out ahead of you.
+- Looking down at the ground digs down, as before.
+- Shovel loads are about 0.9 m across; pickaxe loads are about 0.7 m.
+- The shovel takes only earth or sand, and the pickaxe only stone, judged by the soil depth at that spot (Digging.soilAt). A tunnel can pass from one to the other.
+- Every third of a cubic metre or so of stone gives a rock.
+- To get a tunnel tall enough to walk in, dig high and low (about three strokes for each 0.6 m along).
+
+How it's stored:
+- Air in the ground is kept on a 3D lattice: points 25 cm apart, in 4 m blocks that line up with the dig tiles.
+- Each point holds how far it is from the dug-out air (negative inside).
+
+How it's drawn:
+- The walls are a faceted sheet round the air (surface nets), coloured earth, sand or stone, darker deeper in.
+- Where a wall would stand up out of the land at a tunnel's mouth, it's pressed down onto the land's surface.
+- The land is left out over the mouth through the dig mask: value 255 means "dug through"; 160 means "dug down", as before.
+- The dug-floor sheet is left out over a mouth too, so a tunnel can open from the bottom of a pit.
+
+Walking:
+- Tunnels.groundAt uses the caves' method: the first solid point below, refined by halving; a wall where there's rock at step height; a roof above.
+- main.js uses it wherever a tunnel is in that 4 m column.
+- You can set torches on tunnel walls.
+
+Saving:
+- Packed small: hundredths of a metre, with runs of untouched ground squashed. About 0.7 KB per 4 m block of tunnel.
+
+Not done yet:
+- Water doesn't run into tunnels. The water sim only knows the ground's surface, so water flows over a tunnel's mouth as if it were closed.
+- Dropped items and animals don't know about tunnels.
+- No supports or cave-ins.
+
+### Online
+
+Digs and tunnels:
+- Each changed 4 m dig tile and tunnel block goes to the server whole, every half second while it's changing, in two new record kinds ("digs", "tunnels") alongside stumps and structures.
+- The server keeps them, and whoever joins later gets the lot.
+- Last change to a tile wins, so two people digging the same 4 m square in the same half second could lose one stroke.
+
+Water:
+- Poured and scooped bucket water goes out as a one-off event, so everyone's water does the same.
+- Water let in from rivers needs no sending: everyone has the same digs, so their water fills the same.
+
+The server's version was raised to 6. Both the game and the server must be the new version to play together; the online server updates itself from GitHub.
