@@ -1,4 +1,5 @@
 import { TORCH_GLINT, waterLit } from '../../render/torchGlint.js';
+import { addDigWaterMask } from '../../render/DigLayer.js';
 import { boundsOf, throwReach } from '../../render/cullBounds.js';
 import {
   BoxGeometry,
@@ -197,6 +198,7 @@ export function createRiverLayer(skyColor, skyTop = new Color(0x7fb4e6)) {
       );
   };
   material.customProgramCacheKey = () => 'river-v5';
+  addDigWaterMask(material); // (not over ground you've dug: the water let in fills it there. See DigLayer.)
   seasonalWater(material); // ponds freeze in winter
 
   // Waterfall spray: little cubes, each flying on its own arc (start, velocity,

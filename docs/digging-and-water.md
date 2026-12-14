@@ -99,3 +99,25 @@ Water:
 - Water let in from rivers needs no sending: everyone has the same digs, so their water fills the same.
 
 The server's version was raised to 6. Both the game and the server must be the new version to play together; the online server updates itself from GitHub.
+
+## v330: digging bends the land's own triangles; no flat water sheet over digs
+
+The user reported two problems:
+- Digs looked like squares removed.
+- Digging by lakes and rivers showed the water was a flat sheet.
+
+What changed in drawing digs (DigLayer):
+- The land is no longer hidden square by square.
+- Each of the land's own triangles that a dig reaches is taken out of the chunk's mesh: its three corners are collapsed to one point under the ground.
+- It's drawn again as the same triangle split 14 ways a side, each small corner let down by the dig depth there.
+- The hole's outer edge is the land's own triangle edges, and the small triangles stay the land's colour where nothing's dug. At the rim the colour blends from turf to earth.
+- Neighbouring cut triangles split their shared edge identically, so nothing cracks.
+- When a chunk is rebuilt (detail level changes, reloaded), its geometry is a new object, so it is cut again.
+
+What stays the same:
+- The dig mask (12.5 cm squares) is now only for hiding grass, and for tunnel mouths (still cut square by square; not yet reworked).
+
+Water (WaterSim, WaterLayer, RiverLayer):
+- The lake/sea sheet and the river ribbon are left out over dug squares (addDigWaterMask).
+- A dug square is never a river or lake "supply" square, even when it's dug below the water's level. The water flows in from the real river or lake squares beside it and fills the hole, drawn by SimWaterLayer.
+- Browser test at a riverbank: the trench filled from the river end, 0.76 m deep after 25 s.

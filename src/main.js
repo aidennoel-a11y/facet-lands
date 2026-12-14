@@ -222,7 +222,7 @@ const chunks = new ChunkManager(scene, generator, WORLD, terrainMaterial);
 // The ground you dig (see Digging): walked on as dug, drawn by DigLayer.
 const digging = new Digging(generator);
 chunks.digging = digging;
-const digLayer = new DigLayer(scene, digging, terrainMaterial, (x, z) => chunks.baseHeightAt(x, z));
+const digLayer = new DigLayer(scene, digging, terrainMaterial, (x, z) => chunks.baseHeightAt(x, z), (key) => chunks.chunks.get(key), WORLD.chunkSize);
 // Water that runs (see WaterSim): out of a river, a lake or the sea into what you've dug, or poured from a bucket.
 const waterSim = new WaterSim(
   (x, z) => chunks.groundHeightAt(x, z),

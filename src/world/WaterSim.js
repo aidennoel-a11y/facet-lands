@@ -71,7 +71,8 @@ export class WaterSim {
       if (dug[k * N + i]) for (const [ox, oz] of QUARTERS) h = Math.min(h, this.ground(x + ox, z + oz));
       g[k * N + i] = h;
       const lv = this.fixed(x, z);
-      if (lv !== null && lv !== undefined && lv > h + 0.02) (src[k * N + i] = lv), (sources = true);
+      // (Not where it's been dug: there the river or lake runs in and fills it, the water drawn as it lies. See SimWaterLayer.)
+      if (!dug[k * N + i] && lv !== null && lv !== undefined && lv > h + 0.02) (src[k * N + i] = lv), (sources = true);
     }
     t.ground = g;
     t.source = src;
