@@ -53,14 +53,14 @@ export const WORLD = {
   rockMaxLod: 2,
 
   // Grass
-  grassSpacing: 1.6, // metres between grass tufts
+  grassSpacing: 1.15, // metres between grass tufts (thick: see grassPlacement)
   grassMaxLod: 0,
   grassFade: [80, 125], // tufts shrink away between these distances (m)
   // And beyond them, out to the next ring of chunks, sparse, bigger clumps
   // of far grass (on the nearer chunks too, under the close grass), so the
   // grassland doesn't stop dead a hundred metres off.
   farGrassMaxLod: 1,
-  farGrassSpacing: 5.5,
+  farGrassSpacing: 4.5,
   farGrassFade: [230, 290],
 
   // Sun, moon and sky

@@ -33,3 +33,21 @@ Not done yet: tunnels sideways into hills (the ground is one height per
 square); trees, boulders and buildings standing over a hole you dig under
 them; your digs and water seen by others online; where the dug dirt goes;
 water running into caves.
+
+## v328: trenches by creeks now fill
+
+The bug: a trench dug up to a creek often stayed dry, worst when it ran at a slant.
+
+Why:
+- Water moved between 25 cm squares only straight across.
+- Each square used the ground height at its centre.
+- A slanting trench left a zig-zag of high edge squares between the creek and the trench bottom, which blocked the water.
+
+The fix:
+- Water now also flows corner to corner, at a smaller share.
+- A dug square uses the lowest of five points inside it.
+- Digging also makes the water squares next door, so a creek lying in the neighbouring 8 m tile is seen.
+
+Test by the user's creek (seed yqz4qp, x -9650, z 963), 16 trenches dug toward the water from all directions:
+- Before: 8 dry.
+- After: 2 dry. One sits above the creek's level; the other is a test mistake (that trench runs along the bank, and does fill).

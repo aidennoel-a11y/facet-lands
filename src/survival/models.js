@@ -2439,12 +2439,12 @@ export function beeBoxModel() {
 }
 
 /** A wooden milk pail, bound with withies (full: milk to the brim). */
-export function pailModel(full = false) {
+export function pailModel(full = false, liquid = 0xf4f0e6) {
   const b = new Parts(183);
   b.add(new CylinderGeometry(0.13, 0.11, 0.24, 8), 0xa8845a, [0, 0.12, 0]);
   for (const y of [0.04, 0.2]) b.add(new TorusGeometry(0.125, 0.01, 3, 8), 0x5a4a30, [0, y, 0], [Math.PI / 2, 0, 0]);
   b.add(new TorusGeometry(0.12, 0.008, 3, 8, Math.PI), 0x6e4c32, [0, 0.24, 0]);
-  if (full) b.add(new CylinderGeometry(0.115, 0.115, 0.01, 8), 0xf4f0e6, [0, 0.22, 0]);
+  if (full) b.add(new CylinderGeometry(0.115, 0.115, 0.01, 8), liquid, [0, 0.22, 0]);
   return b.build();
 }
 

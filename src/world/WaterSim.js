@@ -20,8 +20,12 @@ const PASS = 0.22; // (of the difference in level between two squares, passed ea
 const DRY = 0.004; // (m: thinner than this, it's gone)
 const SOAK_GROUND = 0.004, SOAK_DUG = 0.0005; // (m a second soaked away: on the ground as it is; in a dug channel)
 const REACH = 140; // (m: the water's worked out within this of you)
-const DI = [-1, 1, 0, 0], DK = [0, 0, -1, 1];
-const OUT = new Float64Array(4), TO_T = [null, null, null, null], TO_D = new Int32Array(4);
+// (The eight squares round: straight across, and corner to corner, less (they touch less), so a
+// trench dug on the slant runs as well as one dug square to the grid.)
+const DI = [-1, 1, 0, 0, -1, 1, -1, 1], DK = [0, 0, -1, 1, -1, -1, 1, 1];
+const SHARE = [1, 1, 1, 1, 0.45, 0.45, 0.45, 0.45].map((f) => f * 0.6);
+const QUARTERS = [[-0.0625, -0.0625], [0.0625, -0.0625], [-0.0625, 0.0625], [0.0625, 0.0625]];
+const OUT = new Float64Array(8), TO_T = new Array(8).fill(null), TO_D = new Int32Array(8);
 
 export class WaterSim {
   /**
@@ -59,12 +63,15 @@ export class WaterSim {
     let sources = false;
     for (let k = 0; k < N; k++) for (let i = 0; i < N; i++) {
       const x = (t.ti * N + i + 0.5) * DIG_CELL, z = (t.tk * N + k + 0.5) * DIG_CELL;
-      const h = this.ground(x, z);
+      let h = this.ground(x, z);
       if (!Number.isFinite(h)) return false;
+      dug[k * N + i] = this.dug(x, z) ? 1 : 0;
+      // (A dug square: as deep as the deepest of it, so water finds its way
+      // along a trench that only crosses a corner of the square.)
+      if (dug[k * N + i]) for (const [ox, oz] of QUARTERS) h = Math.min(h, this.ground(x + ox, z + oz));
       g[k * N + i] = h;
       const lv = this.fixed(x, z);
       if (lv !== null && lv !== undefined && lv > h + 0.02) (src[k * N + i] = lv), (sources = true);
-      dug[k * N + i] = this.dug(x, z) ? 1 : 0;
     }
     t.ground = g;
     t.source = src;
@@ -77,7 +84,8 @@ export class WaterSim {
   dugAt(x, z) {
     const ti = Math.floor(x / DIG_CELL / N), tk = Math.floor(z / DIG_CELL / N);
     for (let dk = -1; dk <= 1; dk++) for (let di = -1; di <= 1; di++) {
-      const t = this.#tile(ti + di, tk + dk, di === 0 && dk === 0);
+      // (The tiles round it made too: the river feeding a trench dug up to it may lie in the next one over.)
+      const t = this.#tile(ti + di, tk + dk);
       if (t) (t.ground = null), (t.still = 0);
     }
   }
@@ -174,7 +182,7 @@ export class WaterSim {
           const h = G[c] + w;
           // How much would go to each lower neighbour; no more than the water there, in all.
           let total = 0;
-          for (let n = 0; n < 4; n++) {
+          for (let n = 0; n < 8; n++) {
             OUT[n] = 0;
             TO_T[n] = null;
             const ni = i + DI[n], nk = k + DK[n];
@@ -190,14 +198,14 @@ export class WaterSim {
             if (supply && !(u.water[d] > DRY) && !u.dug[d]) continue;
             const dh = h - (u.ground[d] + u.water[d]);
             if (dh <= 0) continue;
-            OUT[n] = dh * PASS;
+            OUT[n] = dh * PASS * SHARE[n];
             TO_T[n] = u;
             TO_D[n] = d;
             total += OUT[n];
           }
           if (total <= 0) continue;
           const scale = supply ? 1 : Math.min(1, (w * 0.98) / total);
-          for (let n = 0; n < 4; n++) {
+          for (let n = 0; n < 8; n++) {
             const u = TO_T[n];
             if (!u) continue;
             const amt = OUT[n] * scale;

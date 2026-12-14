@@ -2158,6 +2158,12 @@ export const LEAF_GEOMETRIES = {
   jacaranda: leaves(70, [0.35, 0.65], [0x8a6ad8, 0xa890e8, 0x7458c0, 0xc0aaf0, 0x9a7ae0], crown('jacaranda'), 44),
   ghostGum: leaves(24, [0.3, 0.5], [0x6a7a48, 0x82925a, 0x5a6a3e], crown('ghostGum'), 45),
   bristlecone: leaves(18, [0.25, 0.4], [0x2a4a30, 0x3a5a3a, 0x446a44], crown('bristlecone'), 46),
+  burOak: leaves(95, [0.45, 0.8], [0x3e6a2e, 0x52803a, 0x64924a, 0x47742f, 0x739e52], crown('burOak'), 50),
+  elm: leaves(85, [0.4, 0.75], [0x4a7a34, 0x5c8e40, 0x70a24e, 0x426e2e], crown('elm'), 51),
+  cottonwood: leaves(95, [0.45, 0.8], [0x5a8a3a, 0x6f9e46, 0x86b456, 0x4f7e34, 0x98c066], crown('cottonwood'), 52),
+  redCedar: leaves(40, [0.25, 0.45], [0x22402c, 0x2e4e38, 0x3a5c44, 0x445e3c], crown('redCedar'), 53),
+  sumac: leaves(26, [0.25, 0.45], [0x4a7a32, 0x5c8e3e, 0x6ea04a], crown('sumac'), 54),
+  dogwood: leaves(20, [0.22, 0.4], [0x4a7a3c, 0x5c8c48, 0x6e9e54], crown('dogwood'), 55),
 };
 LEAF_GEOMETRIES.sitkaMossy = LEAF_GEOMETRIES.sitkaSpruce;
 LEAF_GEOMETRIES.cedarMossy = LEAF_GEOMETRIES.cedar;

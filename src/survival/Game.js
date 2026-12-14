@@ -10,7 +10,7 @@ import { GroundItems } from './GroundItems.js';
 import { Hud } from './Hud.js';
 import { Inventory } from './Inventory.js';
 import { BLADES, BLUEPRINT_MATS, GRINDS, ITEMS, RECIPES, RELICS, TIERS, stackOf, weightOf, tierOf, usesText } from './items.js';
-import { bobberModel, bowModel, ladderLean } from './models.js';
+import { bobberModel, bowModel, ladderLean, pailModel } from './models.js';
 import { Structures } from './Structures.js';
 import { Survival } from './Survival.js';
 import { TreeFinds } from './TreeFinds.js';
@@ -5158,14 +5158,16 @@ export class Game {
 
   #drawHeld(dt, held, walking) {
     const id = (walking || this.acting) && this.survival.alive && !this.hud.busy ? held?.id ?? null : null;
-    if (id !== this.heldId) {
+    const full = id === 'pail' && !!held?.full; // (a bucket of water: water to the brim)
+    if (id !== this.heldId || full !== this.heldFull) {
       this.heldId = id;
+      this.heldFull = full;
       this.grip.clear();
       this.rodTip = null;
       this.bowString = null;
       if (id) {
         // (The bow without its string: that's drawn back, below.)
-        const geometry = TORCHES.has(id) ? this.items.model('stick') : BOWS.has(id) ? (id === 'longbow' ? (this.bareLongbow ??= bowModel(false, 0xb8885a).scale(1, 1.35, 1.1)) : (this.bareBow ??= bowModel(false))) : this.items.model(id);
+        const geometry = TORCHES.has(id) ? this.items.model('stick') : BOWS.has(id) ? (id === 'longbow' ? (this.bareLongbow ??= bowModel(false, 0xb8885a).scale(1, 1.35, 1.1)) : (this.bareBow ??= bowModel(false))) : full ? (this.fullBucket ??= pailModel(true, 0x4f86a8)) : this.items.model(id);
         const mesh = new Mesh(geometry, this.handMaterial);
         mesh.renderOrder = 999;
         mesh.onBeforeRender = this.nearest.before;

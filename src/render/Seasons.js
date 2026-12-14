@@ -454,7 +454,14 @@ export function seasonalTrees(material, leaves = false, randFrom = null, warmFro
             float lagDays = 3.0 + 2.4 * fract(sin(dot(vFall, vec3(12.99, 78.23, 37.72))) * 43758.55) + 0.5 * vTreeRand + 0.6 * seasonNoise(vFlowerAt.xz * 1.3 + vFlowerAt.y * 0.7)
               - 2.6 * smoothstep(80.0, 150.0, vTreeY);
             float turned = smoothstep(lagDays / uFallSpan, lagDays / uFallSpan + 0.03, uFallClock);
-            c = mix(c, vFall * (0.8 + 0.4 * dot(c, vec3(0.33))), turned * leafy * 0.9 * seasonal);
+            // (Not every tree of a kind quite the same: some redder, some
+            // more golden, and the crown mottled, lighter and darker in patches.)
+            vec3 fallC = vFall;
+            float fallTilt = fract(vTreeRand * 7.31);
+            fallC = mix(fallC, fallC * vec3(1.12, 0.62, 0.55), smoothstep(0.62, 1.0, fallTilt));
+            fallC = mix(fallC, vec3(fallC.r * 0.96, max(fallC.g, fallC.r * 0.78), fallC.b), 0.7 * smoothstep(0.38, 0.0, fallTilt));
+            fallC *= 0.82 + 0.36 * seasonNoise(vFlowerAt.xz * 0.7 + vFlowerAt.y * 0.4 + vTreeRand * 5.0);
+            c = mix(c, fallC * (0.8 + 0.4 * dot(c, vec3(0.33))), turned * leafy * 0.9 * seasonal);
             ${leaves || randFrom ? '' : `// Moss up the north side of the trunks, in damp country: on about
             // one tree in six.
             // A ragged, soft edge: noise nudges where it starts, and it thins with height.

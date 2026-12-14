@@ -165,7 +165,7 @@ export function placeGrass(generator, config, cx, cz, groundHeightAt, far = fals
       // failing on density alone fails anyway).
       const keep = hash2(gi, gj, seed);
       const swamp = swampAt(wx, wz);
-      const density = Math.max(generator.getGrassDensity(wx, wz), 0.95 * swamp);
+      const density = Math.max(0.5 + 0.5 * generator.getGrassDensity(wx, wz), 0.95 * swamp); // (thick: few bare gaps)
       if (keep > density) {
         // (On the dunes behind a sea beach: a sparse clump of dune grass here and there, leaning with the wind.)
         if (keep > 0.3 || far) continue;

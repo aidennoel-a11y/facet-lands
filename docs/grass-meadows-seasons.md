@@ -101,4 +101,8 @@ Where they grow:
 - Birch & aspen parkland
 - Wetlands (cottonwood)
 
-Not done yet: per-tree autumn colour variety within one kind, and wind-flutter leaf clusters for the new kinds.
+v328:
+- Leaf clusters added to all six new trees (they looked bare up close).
+- Autumn colour varies tree to tree (some redder, some more golden), mottled across each crown.
+- Grass much thicker: tufts 1.15 m apart (was 1.6), fewer bare gaps (density floor 0.5), far grass 4.5 m (was 5.5); low-quality setting 1.6 m (was 2.2).
+- A bucket of water shows water in it.

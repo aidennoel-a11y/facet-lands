@@ -29,7 +29,7 @@ export const QUALITY = {
       rockMaxLod: 1,
       farTreeMaxLod: 4,
       farTreeDetailLod: 2,
-      grassSpacing: 2.2,
+      grassSpacing: 1.6,
       grassFade: [45, 70],
       farGrassMaxLod: 0,
       farGrassFade: [100, 128],
