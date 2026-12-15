@@ -35,3 +35,47 @@ Digging forces us to cut holes in 1 and 2 and patch in 3. There's always a seam 
 3. Rivers: kept flowing by their upstream ends.
 4. Swimming, boats, drinking and the water's pull, reading its height.
 5. Measure the frame rate and loading time, before and after, and report the numbers.
+
+## What was built (v333)
+
+The code is src/world/RealWater.js. A test page for the water alone is in tools/watertest/ (a basin and a trench; run it under `npx vite`).
+
+The simulation:
+- 384 × 384 half-metre squares round you (192 m), stepped 90 times a second on the graphics card.
+- Two passes a step:
+  - the pipes: four flows out of each square, pushed by the difference in level, kept from step to step with a little drag, and never more out than the square holds;
+  - the water: moved by the pipes, its speed worked out too.
+- The area moves with you once you've gone 32 m from its middle: the water is shifted over, and the new strips are worked out.
+
+What each square knows, worked out a few thousand squares a frame on the main processor (4 ms a frame), nearest first, and again where it's dug or a chunk is rebuilt:
+- **Ground:** the land as dug. Under a tunnel, the tunnel's floor, so water at a tunnel's mouth runs in.
+- **Natural water:** its level, from the land's own lakes, ponds, rivers and sea. The water there is held towards it (2% a step), so rivers keep running and lakes stay full however much runs out into what you dig. Rivers in flood rise.
+- **Water table:** 3 m down normally; 10 m in the dry country; up to 12 m in the mountains; 1 m in wet country. Within 24 m of a lake, pond or river it stands near that water's level, falling 6 cm a metre. Below it, a hole seeps full slowly.
+- **Freezing:** how readily the water freezes there, for the lakes' ice in winter.
+
+What's left alone:
+- Water on dry ground soaks away at 2 mm a second.
+- At the area's edge, water runs off and is gone.
+- The sea isn't drawn from the simulation (its own sheet keeps its waves and surf), except where its bed's been dug.
+
+Drawing:
+- One surface, a vertex per square, drawn with the lakes' own water material (WaterLayer.simMaterial). The vertex shader takes the height and depth from the simulation.
+- Colour and see-through-ness by depth, exactly as the lakes; paler where it races.
+- The lakes' and rivers' sheets are left out inside the area (maskSheet). The sea's is kept.
+
+Gameplay:
+- The water round you (a 32 m square) is read back every few frames for at(), so swimming, drinking, the bucket and crops all go by the real water.
+- Pour and scoop add or take water at a spot.
+- Online, pours and scoops are sent as before.
+- No graphics card float support: `enabled` is false and the old flat sheets stay.
+
+Tests (browser, slow software graphics):
+- At the user's lake (seed ndtnu7): a trench dug from the lake filled to the lake's own level, 82.62 m, all along it as far as its floor was below that. Past that point it stayed dry.
+- At a river (seed abc123): the trench joined to the river filled. Parts cut off by a ridge filled slowly from the ground water.
+- Frame time on the software renderer: 633 ms with the real water, 467 ms without. That's roughly a third more on a computer with no graphics card; to be measured on a real one.
+
+Testing lesson: the test scripts drew only one frame in six, and the simulation's steps go through the same drawing call, so they were skipped too. Draws into a render target are now always let through.
+
+Not done yet:
+- The caves' own lakes and rivers are as they were.
+- Water doesn't flow under a tunnel's roof separately from over the hill above it: the simulation knows one ground height per square.

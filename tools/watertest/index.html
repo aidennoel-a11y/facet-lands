@@ -1,0 +1,24 @@
+<!doctype html><html><body><canvas id="c" width="64" height="64"></canvas>
+<script type="importmap">{ "imports": { "three": "/node_modules/three/build/three.module.js" } }</script>
+<script type="module">
+import * as THREE from 'three';
+import { RealWater, CELL } from '/src/world/RealWater.js';
+const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('c') });
+const scene = new THREE.Scene();
+const material = new THREE.MeshPhongMaterial({ vertexColors: true });
+// A lake (level 10, bed 8) for x < 0; land at 10.5 beyond; a trench dug from the lake out along z = 0, floor 9.
+const H = +(new URLSearchParams(location.search).get("h") ?? 0);
+const groundAt = (x, z) => H + (x < 0 ? 8 : Math.abs(z) < 0.6 && x < 12 ? 9 : 10.5);
+const real = new RealWater({ renderer, scene, material, groundAt, floorAt: (x, z, g) => g,
+  naturalAt: (x, z) => (x < 0 ? { level: H + 10, sea: false, bed: H + 8 } : null),
+  tableAt: (x, z, g) => g - 5, freezeAt: () => 0, ready: () => true });
+window.real = real;
+const eye = { x: 0, z: 0 };
+for (let n = 0; n < 400 && !real.settled; n++) real.update(0.016, eye);
+for (let n = 0; n < 5; n++) real.update(0.016, eye);
+real.simulate(5);
+real.update(0.016, eye);
+const out = [];
+for (const x of [-1, -0.25, 0.25, 1, 3, 6, 11, 13]) { const p = real.probe(x, 0); out.push(`${x}: d ${p.d.toFixed(3)} f ${p.f.map((v) => v.toFixed(3))}`); }
+window.result = out.join('\n');
+</script></body></html>

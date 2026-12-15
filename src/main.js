@@ -28,8 +28,7 @@ import { surgeAt } from './world/caves/lavaSurge.js';
 import { DIG_CELL, Digging } from './world/Digging.js';
 import { Tunnels } from './world/Tunnels.js';
 import { TunnelLayer } from './render/TunnelLayer.js';
-import { WaterSim } from './world/WaterSim.js';
-import { SimWaterLayer } from './render/SimWaterLayer.js';
+import { maskSheet, RealWater } from './world/RealWater.js';
 import { addDigMask, DigLayer } from './render/DigLayer.js';
 import { burnEggs, burnWeb, caveFocus, caveGlowLights, caveNightVision, caveTorch, createCaveLayer, eggsBurnt, eggsNear, pickEggs, pickWeb, roostFlocks, updateCaveLife, websNear } from './world/layers/CaveLayer.js';
 import { websBurnt } from './world/caves/CaveSystem.js';
@@ -223,16 +222,6 @@ const chunks = new ChunkManager(scene, generator, WORLD, terrainMaterial);
 const digging = new Digging(generator);
 chunks.digging = digging;
 const digLayer = new DigLayer(scene, digging, terrainMaterial, (x, z) => chunks.baseHeightAt(x, z), (key) => chunks.chunks.get(key), WORLD.chunkSize);
-// Water that runs (see WaterSim): out of a river, a lake or the sea into what you've dug, or poured from a bucket.
-const waterSim = new WaterSim(
-  (x, z) => chunks.groundHeightAt(x, z),
-  (x, z) => {
-    const w = waterAt(x, z, false, true);
-    return w && !w.frozen ? w.level : null;
-  },
-  (x, z) => digging.cell(Math.floor(x / DIG_CELL), Math.floor(z / DIG_CELL)) > 0,
-);
-digging.onDig = (x, z) => waterSim.dugAt(x, z);
 // (Tunnels: dug sideways, into a hillside or a pit's side. See Tunnels, TunnelLayer.)
 const tunnels = new Tunnels();
 digging.tunnels = tunnels;
@@ -241,14 +230,20 @@ const tunnelLayer = new TunnelLayer(scene, tunnels, {
   baseAt: (x, z) => chunks.baseHeightAt(x, z),
   soilAt: (x, z) => digging.soilAt(x, z),
 });
-tunnelLayer.onColumns = (cols) => digLayer.repaint(cols);
+tunnelLayer.onColumns = (cols) => {
+  digLayer.repaint(cols);
+  // (A tunnel dug: the water's ground there worked out again; see RealWater.)
+  for (const key of cols) {
+    const [ti, tk] = key.split(',').map(Number);
+    waterSim.dugAt((ti + 0.5) * 4, (tk + 0.5) * 4, 3);
+  }
+};
 digLayer.holeAt = (x, z) => tunnels.holeAt(x, z, chunks.groundHeightAt(x, z));
 digLayer.holeColumns = () => [...tunnels.columns.keys()];
 chunks.takeCaveRivers(); // (the cave builders' rivers handed on to the land's, and back)
 // (Each cave's materials made ready on the graphics card in the background as it's built: see ChunkManager.#warm.)
 chunks.precompile = (object) => renderer.compileAsync?.(object, camera, scene).catch(() => {});
 const water = createWaterLayer({ skyColor: dayNight.horizon, skyTop: dayNight.top });
-const simWater = new SimWaterLayer(scene, waterSim, water.simMaterial); // (the lakes' own water: see WaterLayer)
 const rocks = createRockLayer(WORLD);
 // The great boulders of the Black Hills and Bristlecone heights: real rock standing on the land (see GreatBoulderLayer).
 const greatBoulders = new GreatBoulderLayer(scene);
@@ -257,6 +252,56 @@ const grass = createGrassLayer(WORLD);
 const farGrass = createGrassLayer(WORLD, { far: true });
 chunks.addLayer(water);
 const rivers = createRiverLayer(dayNight.horizon, dayNight.top);
+// Real water round you (see RealWater): simulated, flowing, filling what's dug; drawn as the lakes' own water.
+const waterTables = new Map(); // (the water table and how readily water freezes, per 4 m: see tableAt)
+const tunnelFloor = (x, z, surface) => {
+  // (Under a tunnel there, open to the sky or not: its floor, so water that reaches its mouth runs in.)
+  if (!tunnels.near(x, z)) return surface;
+  let y = surface - 0.05;
+  while (y > surface - 8 && tunnels.field(x, y, z) > 0) y -= 0.25;
+  if (!(tunnels.field(x, y, z) < 0)) return surface;
+  while (y > surface - 10 && tunnels.field(x, y - 0.25, z) < 0) y -= 0.25;
+  return Math.min(surface, y);
+};
+const waterSim = new RealWater({
+  renderer,
+  scene,
+  material: water.simMaterial,
+  groundAt: (x, z) => chunks.groundHeightAt(x, z),
+  floorAt: tunnelFloor,
+  naturalAt: (x, z) => {
+    const w = waterAt(x, z, true, true);
+    if (!w || w.cave || w.lava || w.tar) return null;
+    const bed = chunks.baseHeightAt(x, z);
+    return { level: w.level, sea: !!w.lake && bed < WORLD.seaLevel - 0.02 && w.level <= WORLD.seaLevel + 0.5, bed };
+  },
+  tableAt: (x, z, surface) => {
+    const key = `${Math.floor(x / 4)},${Math.floor(z / 4)}`;
+    let t = waterTables.get(key);
+    if (!t) {
+      const w = generator.getBiomeWeights(x, z, {});
+      const dry = Math.min(1, (w.desert ?? 0) + (w.saltFlat ?? 0) + (w.badlands ?? 0) + (w.outback ?? 0) + 0.5 * (w.savanna ?? 0) + 0.4 * (w.cactusBloom ?? 0));
+      const wet = Math.min(1, (w.wetland ?? 0) + (w.mangrove ?? 0) + (w.rainforest ?? 0) + 0.6 * (w.jungle ?? 0));
+      // (How far down the ground water lies: near the top in wet country, deep in the dry and up the mountains.)
+      t = { down: 3 + 7 * dry + 9 * generator.getMountainness(x, z) - 2 * wet, freeze: generator.getSeasonality(x, z) * (1 - generator.getOceanness(x, z)), near: -Infinity };
+      // (By a lake, a pond or a river: the ground water stands near its level, falling away gently from it.)
+      const cx = (Math.floor(x / 4) + 0.5) * 4, cz = (Math.floor(z / 4) + 0.5) * 4;
+      for (const r of [5, 12, 24]) for (let a = 0; a < 8; a++) {
+        const w = waterAt(cx + Math.cos(a * 0.785) * r, cz + Math.sin(a * 0.785) * r, true, true);
+        if (w && !w.lava && !w.tar) t.near = Math.max(t.near, w.level - 0.06 * r - 0.15);
+      }
+      if (waterTables.size > 20000) waterTables.clear();
+      waterTables.set(key, t);
+    }
+    return Math.max(chunks.baseHeightAt(x, z) - Math.max(0.6, t.down), t.near);
+  },
+  freezeAt: (x, z) => generator.getSeasonality(x, z) * (1 - generator.getOceanness(x, z)),
+  ready: (x, z) => chunks.chunks.has(`${Math.floor(x / WORLD.chunkSize)},${Math.floor(z / WORLD.chunkSize)}`),
+});
+digging.onDig = (x, z) => waterSim.dugAt(x, z);
+// (The lakes' and rivers' sheets left out where the real water's drawn; the sea's kept, its waves and surf.)
+maskSheet(water.material, waterSim, true);
+maskSheet(rivers.material, waterSim);
 // Leaves drifting down from the trees round about (see FallingLeaves).
 const fallingLeaves = new FallingLeaves(scene);
 // The animals (deer, bison, rabbits, birds), and the bees, their nests and the fireflies.
@@ -1132,10 +1177,13 @@ function waterAt(x, z, ice = false, natural = false) {
     }
   }
   if (found?.frozen && !ice) return null;
-  // (Water that's run, or been poured, out over the land: see WaterSim. `natural`: without it, the land's own.)
-  if (!natural && waterSim.tiles.size) {
+  // (The real water round you, as it is now: see RealWater. `natural`: without it, the land's own.)
+  if (!natural && !sheltered) {
     const sw = waterSim.at(x, z);
-    if (sw && sw.depth > 0.03 && (!found || sw.level > found.level)) found = { level: sw.level, fx: sw.fx, fz: sw.fz, speed: Math.min(2, Math.hypot(sw.fx, sw.fz) * 3), sim: true };
+    if (sw && sw.depth > 0.03) {
+      if (found && !found.frozen) found = { ...found, level: sw.level };
+      else if (!found) found = { level: sw.level, fx: sw.fx, fz: sw.fz, speed: Math.min(2.4, Math.hypot(sw.fx, sw.fz)), sim: true };
+    }
   }
   return found;
 }
@@ -2346,8 +2394,8 @@ function setSeed(seed, saveKey = null, place = true, later = false) {
   digLayer.clear();
   tunnels.load([]);
   tunnelLayer.clear();
-  waterSim.load([]);
-  simWater.clear();
+  waterSim.reset();
+  waterTables.clear();
   minimap.invalidate();
   bigMap.reset(); // (the old world's map tiles are no good now)
   torches.loadWorld(seed);
@@ -3914,8 +3962,9 @@ function tick(now) {
   if (sheltered) game.items.packCave(camera.position.x, camera.position.y, camera.position.z, 70, scene.fog?.far ?? 400);
   digLayer.update(camera.position);
   tunnelLayer.update();
+  waterSim.flood.value = riverFlood.value * FLOOD_RISE;
   waterSim.update(dt, camera.position);
-  simWater.update(dt, camera.position);
+  watchChunksForWater();
   updateCaveLife(now / 1000, sheltered ? camera.position : null, (x, y, z) => generator.caves.clearLine(camera.position.x, camera.position.y, camera.position.z, x, y, z));
   // The spiders in the dark, round you when you're down in the caves.
   // The landmarks near you (found, the first time you come to one), and the old mines' timbers.
@@ -4421,4 +4470,20 @@ if (!TESTING) {
   window.addEventListener('beforeunload', () => saveWorld(menu.world));
   // (Every couple of minutes, quietly, too.)
   setInterval(() => menu.world && !menu.open && saveWorld(menu.world), 120000);
+}
+
+// (A chunk come, or built again, near you: the real water's ground there worked out afresh. See RealWater.)
+const waterChunks = new Map();
+function watchChunksForWater() {
+  if (!waterSim.enabled || !waterSim.origin) return;
+  const C = WORLD.chunkSize, p = camera.position;
+  const cx0 = Math.floor((p.x - 110) / C), cx1 = Math.floor((p.x + 110) / C), cz0 = Math.floor((p.z - 110) / C), cz1 = Math.floor((p.z + 110) / C);
+  for (let cx = cx0; cx <= cx1; cx++) for (let cz = cz0; cz <= cz1; cz++) {
+    const key = `${cx},${cz}`, g = chunks.chunks.get(key)?.mesh?.geometry ?? null;
+    if (waterChunks.get(key) === g) continue;
+    const had = waterChunks.has(key);
+    waterChunks.set(key, g);
+    if (g && had) waterSim.refresh(cx * C, cz * C, (cx + 1) * C, (cz + 1) * C);
+  }
+  if (waterChunks.size > 200) waterChunks.clear();
 }
