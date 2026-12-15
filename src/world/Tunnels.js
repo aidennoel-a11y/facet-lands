@@ -48,11 +48,11 @@ export class Tunnels {
   }
 
   /**
-   * Digs out a round load at (x, y, z), `r` across (m), from the points
-   * `allow(x, y, z)` says this tool can (earth for the shovel, stone for the
-   * pick). How much it took (m³, roughly).
+   * Digs out a round load at (x, y, z), `r` across (m), cut off where
+   * `limit(x, y, z)` is above nothing (how far into what this tool can't
+   * dig). How much it took from under the land (`under(x, y, z)`) (m³, roughly).
    */
-  carve(x, y, z, r, allow = () => true) {
+  carve(x, y, z, r, limit = null, under = null) {
     const pad = r + 0.6;
     const i0 = Math.floor((x - pad) / VOX), i1 = Math.ceil((x + pad) / VOX);
     const j0 = Math.floor((y - pad) / VOX), j1 = Math.ceil((y + pad) / VOX);
@@ -63,10 +63,13 @@ export class Tunnels {
       // (A little uneven: dug by hand.)
       const d = Math.hypot(px - x, (py - y) * 1.05, pz - z) - r * (0.92 + 0.16 * hash3(i, j, k));
       if (d >= SOLID) continue;
+      // (Cut off smoothly where this tool can't go (the shovel at the stone, the pick at the earth):
+      // the load's round shape met by the line between the two, not a ragged edge point by point.)
+      const v = limit ? Math.max(d, limit(px, py, pz)) : d;
       const was = this.point(i, j, k);
-      if (d >= was || !allow(px, py, pz)) continue;
-      this.#set(i, j, k, d);
-      if (was > 0 && d <= 0) took += VOX * VOX * VOX;
+      if (v >= was) continue;
+      this.#set(i, j, k, v);
+      if (was > 0 && v <= 0 && (!under || under(px, py, pz))) took += VOX * VOX * VOX;
     }
     if (took > 0) this.version++;
     return took;

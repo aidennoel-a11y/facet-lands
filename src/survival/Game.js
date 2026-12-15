@@ -2859,15 +2859,15 @@ export class Game {
     this.rootedUntil = this.time + 0.75;
     this.#later(0.32, () => {
       const stone = what === 'stone', dig = this.digging, gen = dig.generator;
-      // (Each point dug only by the right tool: earth by the shovel, stone by the pick. Not up in the open air.)
-      const allow = (x, y, z) => {
-        const surface = this.groundAt(x, z);
-        if (!(y < surface + 0.3)) return false;
-        const deep = gen.getHeight(x, z) - y, soil = dig.soilAt(x, z).soil;
-        return stone ? deep >= soil - 0.1 : deep < soil + 0.1;
+      // (Each tool only its own: earth by the shovel, stone by the pick; the load cut off smoothly where
+      // the one meets the other, how far past that line a point is.)
+      const limit = (x, y, z) => {
+        const past = gen.getHeight(x, z) - y - dig.soilAt(x, z).soil; // (into the stone: above nothing)
+        return stone ? -past : past;
       };
+      const under = (x, y, z) => y < this.groundAt(x, z);
       const c = { x: hit.x + direction.x * 0.3, y: hit.y + direction.y * 0.3, z: hit.z + direction.z * 0.3 };
-      const took = dig.tunnels.carve(c.x, c.y, c.z, stone ? 0.36 : 0.44, allow);
+      const took = dig.tunnels.carve(c.x, c.y, c.z, stone ? 0.43 : 0.53, limit, under); // (a fifth bigger than the first loads)
       if (took < 0.004) return this.hotbar?.flash(stone ? 'Earth here: dig it with a shovel' : 'Stone: break into it with a pickaxe');
       this.inventory.wear(i, 1);
       this.sound?.call(stone ? 'strike' : 'dig', 0, stone ? 0.6 : 0.55);
@@ -2925,7 +2925,7 @@ export class Game {
     this.rootedUntil = this.time + 0.75;
     this.#later(0.32, () => {
       const stone = what === 'stone';
-      const took = this.digging.dig(ground.x, ground.z, stone ? 0.22 : 0.28, stone ? 0.14 : 0.22, what);
+      const took = this.digging.dig(ground.x, ground.z, stone ? 0.26 : 0.34, stone ? 0.17 : 0.26, what); // (a fifth bigger and deeper than the first loads)
       if (!took) return this.hotbar?.flash(stone ? 'As deep as it goes: bedrock' : 'Down to the stone: the pickaxe from here');
       this.inventory.wear(i, 1);
       this.sound?.call(stone ? 'strike' : 'dig', 0, stone ? 0.6 : 0.55);

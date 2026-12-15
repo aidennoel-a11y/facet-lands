@@ -1686,6 +1686,9 @@ const seaBoat = {}; // (where the boat you're in was a frame ago: its speed, for
 const controls = new PlayerControls(camera, canvas, {
   groundAt,
   terrainAt: (x, z) => chunks.groundHeightAt(x, z),
+  // (Ground you've dug, or by it: its steep sides are no cliff. See PlayerControls.)
+  dugNear: (x, z) => digging.tiles.size > 0 && [[0, 0], [0.7, 0], [-0.7, 0], [0, 0.7], [0, -0.7]].some(([dx, dz]) => digging.depthAt(x + dx, z + dz) > 0.01),
+  dugDepth: (x, z) => digging.depthAt(x, z),
   seaLevel: WORLD.seaLevel,
   waterAt,
   // (Where the water's surface is just now, its waves and all: see waterSurface.)

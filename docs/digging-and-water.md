@@ -132,3 +132,25 @@ The user wanted all the water to look like the water in a dug hole: pixelated, i
   - Used by the sea and lakes (WaterLayer) and the rivers (RiverLayer, shade only).
 - The water let in or poured out (SimWaterLayer) is now drawn with the lakes' own material (WaterLayer.simMaterial: the same shader without the dug-ground mask), with the lakes' colours and see-through-ness by depth. It's one water wherever it lies.
 - Lake edges (not the sea's coast, which has its own swash) fade out softly where they meet the land (waterData: alpha × smoothstep(-0.15, 0.5, depth)), rather than ending in a hard line along the ground. The trench water fades out at its thin edge the same way.
+
+## v332: walking in holes, smoother tunnels, matching water, bigger loads
+
+Walking (PlayerControls, main.js):
+- The bug: the cliff test samples the ground 0.7 m round you, and a hole is smaller than that. So in and by a hole you were "on a cliff": sliding, jittering, and unable to climb out.
+- Ground you've dug (or near it) is now never a cliff or "too steep".
+- A hole's side is climbed a step (up to 0.55 m) at a time, unless the hole is deeper than 1.6 m.
+- Test: walked straight across a 1.5 m deep pit. Dropped in, climbed out the far side, no sliding.
+
+Tunnels:
+- The load is no longer kept or skipped point by point by material, which left jagged walls.
+- It's cut off smoothly where the tool's material ends. The shovel's load is met by the line where the stone starts, the pickaxe's by where the earth ends.
+
+Water:
+- Trench water is coloured and see-through exactly by the lakes' rules, with no colour flicker or foam of its own (white only where it races).
+- It's given the shader a lake's depth (at least 1.2 m), so the shallow trench isn't covered in shoreline lapping.
+- Its squares are the lakes' own (pixelWater).
+
+Loads 20% bigger:
+- Shovel: radius 0.34 m (was 0.28), 0.26 m deep (was 0.22).
+- Pickaxe down: radius 0.26 m (was 0.22), 0.17 m deep (was 0.14).
+- Tunnel loads: radius 0.53 m (shovel) and 0.43 m (pickaxe).

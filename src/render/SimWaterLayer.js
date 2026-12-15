@@ -100,13 +100,16 @@ export class SimWaterLayer {
         // (Its colour: deep and dark, or shallow and paler; streaked pale where it runs.)
         const speed = Math.min(1, Math.hypot(t.flow[c * 2], t.flow[c * 2 + 1]) * 6);
         const wx = (t.ti * N + i) * C, wz = (t.tk * N + k) * C;
-        const shimmer = 0.92 + 0.08 * Math.sin(wx * 2.3 + time * 1.7) * Math.sin(wz * 1.9 - time * 1.3);
-        tint.copy(SHALLOW).lerp(DEEP, Math.min(1, w / 6)).lerp(FOAM, speed * 0.45 * (0.6 + 0.4 * Math.sin(wx * 9 + wz * 7 - time * 8))).multiplyScalar(shimmer);
-        // (See-through as the lakes are, by how deep; fading out to nothing at its thin edge, as a lake's shore does.)
-        const alpha = (0.6 + 0.38 * Math.min(1, w / 8)) * Math.min(1, w / 0.2);
+        // (Exactly as the lakes' water is coloured and see-through by its depth (see waterData); only white
+        // where it's racing; fading out to nothing at its thin edge, as a lake's shore does. Its squares,
+        // shimmer and all, are the lakes' own: see pixelWater.)
+        const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+        tint.copy(SHALLOW).lerp(DEEP, sm(-1, 16, w)).lerp(FOAM, speed > 0.5 ? (speed - 0.5) * 0.6 : 0);
+        const alpha = (0.6 + 0.38 * sm(-0.5, 8, w)) * sm(-0.15, 0.5, w) * Math.min(1, w / 0.08);
         const quad = [x0, y00, z0, x0, y01, z1, x1, y11, z1, x0, y00, z0, x1, y11, z1, x1, y10, z0];
         for (let n = 0; n < 18; n++) P[v * 3 + n] = quad[n];
-        for (let n = 0; n < 6; n++) (Q[(v + n) * 4] = tint.r), (Q[(v + n) * 4 + 1] = tint.g), (Q[(v + n) * 4 + 2] = tint.b), (Q[(v + n) * 4 + 3] = alpha), (D[v + n] = w);
+        // (Its depth, to the shader, as a lake's away from its shore: no shore's lapping and foam all over a shallow trench.)
+        for (let n = 0; n < 6; n++) (Q[(v + n) * 4] = tint.r), (Q[(v + n) * 4 + 1] = tint.g), (Q[(v + n) * 4 + 2] = tint.b), (Q[(v + n) * 4 + 3] = alpha), (D[v + n] = Math.max(w, 1.2));
         v += 6;
       }
     }

@@ -721,6 +721,8 @@ export class PlayerControls {
   #cliffAt(x, z, floor) {
     const at = this.world.terrainAt;
     if (!at || this.underground) return null;
+    // (Not ground you've dug: a hole's sides are steep, but it's yours to stand in and climb out of. See dugNear.)
+    if (this.world.dugNear?.(x, z)) return null;
     const here = at(x, z);
     let g = at, d = 0.7;
     if (!(Math.abs(floor - here) < 0.3)) {
@@ -745,6 +747,7 @@ export class PlayerControls {
     const gx = Math.abs(at(p.x + d, p.z) - at(p.x - d, p.z)) / (2 * d), gz = Math.abs(at(p.x, p.z + d) - at(p.x, p.z - d)) / (2 * d);
     const feet = p.y - this.eyeHeight, here = at(p.x, p.z);
     if (!(Math.abs(feet - here) < 0.5)) return false; // (not on the land itself: on a rock, a floor, in a cave)
+    if (this.world.dugNear?.(p.x, p.z)) return false; // (in or by a hole you've dug)
     return Math.hypot(gx, gz) > this.maxClimb;
   }
 
@@ -773,6 +776,8 @@ export class PlayerControls {
       const len = Math.hypot(dx, dz) || 1, far = this.#ground(pos.x + (dx / len) * 0.5, feet, pos.z + (dz / len) * 0.5);
       steep = far.stand - here.stand > 0.5 * this.maxClimb * 1.5 && rise > 0.35;
     }
+    // (Up the side of a hole you've dug, not too deep a one: a step at a time, as you'd scramble out.)
+    if (steep && rise < 0.55 && this.world.dugNear?.(pos.x, pos.z) && !(this.world.dugDepth?.(pos.x, pos.z) > 1.6)) steep = false;
     if (this.grounded && !here.swim && steep) return false;
     // (Up what's steeper than walking takes: with climbing picks, see Game.)
     this.climbingSteep = rise > 0 && rise / Math.hypot(dx, dz) > 1.1;
