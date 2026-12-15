@@ -79,3 +79,17 @@ Testing lesson: the test scripts drew only one frame in six, and the simulation'
 Not done yet:
 - The caves' own lakes and rivers are as they were.
 - Water doesn't flow under a tunnel's roof separately from over the hill above it: the simulation knows one ground height per square.
+
+## v334 fixes
+
+User report: a visual glitch upstream, and rivers and creeks looked as if they'd stopped flowing.
+
+The glitch:
+- After the area moved with you, the new strip was drawn twice while it was being worked out: by the old sheets (still shown past the finished part) and by the simulation.
+- Now the simulation is never drawn outside the finished part (uSimRect), so it's one or the other.
+
+Still-looking rivers:
+- Every river square is held near the river's own level, and that level drops only millimetres a half metre. So the simulated current in a river is a crawl (about 0 m/s measured).
+- Each square now also keeps the river's own current (way and speed, from the rivers' data, the same the old river sheets used) in a texture.
+- The surface shows froth flecks and pale streaks carried along at that current plus the simulation's own flow (water rushing into a trench, a bucket spreading). This uses the usual flow-map trick: the pattern slides along in two overlapping turns that fade in and out, so it never stretches.
+- Stronger and whiter the faster it runs; nothing on still water.

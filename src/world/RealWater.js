@@ -177,7 +177,10 @@ export class RealWater {
     this.info = new Float32Array(SIZE * SIZE * 4);
     this.groundTex = new DataTexture(this.ground, SIZE, SIZE, RGBAFormat, FloatType);
     this.infoTex = new DataTexture(this.info, SIZE, SIZE, RGBAFormat, FloatType);
-    for (const t of [this.groundTex, this.infoTex]) (t.minFilter = t.magFilter = NearestFilter), (t.needsUpdate = true);
+    // (A river's own current there, x and z, m/s: for drawing it running. See the surface's shader.)
+    this.flowData = new Float32Array(SIZE * SIZE * 4);
+    this.flowTex = new DataTexture(this.flowData, SIZE, SIZE, RGBAFormat, FloatType);
+    for (const t of [this.groundTex, this.infoTex, this.flowTex]) (t.minFilter = t.magFilter = NearestFilter), (t.needsUpdate = true);
     this.water = [target(), target()];
     this.flux = [target(), target()];
     this.cur = 0;
@@ -255,7 +258,7 @@ export class RealWater {
     // The lakes' water, its surface where this says. (Its depth, and how it's coloured by it, from the
     // simulation: the lakes' own colours, see waterData.)
     const prev = m.onBeforeCompile;
-    const uniforms = { uSimWater: { value: null }, uSimGround: { value: this.groundTex }, uSimInfo: { value: this.infoTex }, uSimShallow: { value: new Color(0x39a9b2) }, uSimDeep: { value: new Color(0x1b4a8c) } };
+    const uniforms = { uSimWater: { value: null }, uSimGround: { value: this.groundTex }, uSimInfo: { value: this.infoTex }, uSimShallow: { value: new Color(0x39a9b2) }, uSimDeep: { value: new Color(0x1b4a8c) }, uSimRect: this.rect, uSimFlow: { value: this.flowTex } };
     this.meshUniforms = uniforms;
     m.onBeforeCompile = (shader, renderer) => {
       prev?.call(m, shader, renderer);
@@ -270,6 +273,9 @@ export class RealWater {
           uniform vec3 uSimShallow;
           uniform vec3 uSimDeep;
           varying float vSimHide;
+          varying vec2 vSimVel;
+          uniform vec4 uSimRect;
+          uniform sampler2D uSimFlow;
           attribute vec2 aSimUv;
           vec3 simPos;
           vec3 simRaw() { return position; }
@@ -284,7 +290,11 @@ export class RealWater {
             aDepth = sd;
             // (Not where it isn't worked out yet, nor where it's dry; nor the open sea itself, which has its own.)
             // (The sea: info.b its bed as it was, so dug ground under it, lower, is drawn from here.)
-            vSimHide = (si.a < 0.5 || sd < 0.004 || (si.g > 0.5 && si.g < 1.5 && sg > si.b - 0.03)) ? 1.0 : 0.0;`,
+            vSimHide = (si.a < 0.5 || sd < 0.004 || (si.g > 0.5 && si.g < 1.5 && sg > si.b - 0.03)) ? 1.0 : 0.0;
+            // (Only over what's been worked out all through: past it the sheets are drawn, never both.)
+            vec2 simW = (modelMatrix * vec4(rp, 1.0)).xz;
+            if (simW.x < uSimRect.x || simW.y < uSimRect.y || simW.x > uSimRect.z || simW.y > uSimRect.w) vSimHide = 1.0;
+            vSimVel = sw.gb + texture2D(uSimFlow, aSimUv).rg; // (its own way, and the river's current)`,
         )
         .replace(
           '#include <color_vertex>',
@@ -296,10 +306,37 @@ export class RealWater {
             vColor = vec4(c, (0.6 + 0.38 * smoothstep(-0.5, 8.0, sd)) * smoothstep(0.0, 0.3, sd));
           }`,
         );
-      shader.fragmentShader = shader.fragmentShader.replace('void main() {', 'varying float vSimHide;\nvoid main() {\nif (vSimHide > 0.5) discard;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('void main() {', 'varying float vSimHide;\nvarying vec2 vSimVel;\nvoid main() {\nif (vSimHide > 0.5) discard;')
+        .replace(
+          '// (In little squares, close to: see pixelWater.)',
+          /* glsl */ `{
+            // The current, shown: flecks of froth and bubbles and streaks of brighter water carried
+            // along with it, at its own speed and its own way (the pattern slid along the flow in two
+            // overlapping turns, each fading in and out, so it never stretches out of shape), faster
+            // and whiter where it races; nothing on still water.
+            float sp = length(vSimVel);
+            if (sp > 0.03) {
+              vec2 dir = vSimVel / sp, side = vec2(-dir.y, dir.x);
+              float rate = min(sp, 3.0);
+              vec2 at = floor(vWorld / 0.5) * 0.5 + 0.25; // (in the water's half-metre squares)
+              float t1 = fract(uTime * 0.35), t2 = fract(uTime * 0.35 + 0.5);
+              vec2 q1 = at - vSimVel * t1 * 2.86, q2 = at - vSimVel * t2 * 2.86;
+              // (Long along the flow, narrow across it.)
+              vec2 r1 = vec2(dot(q1, dir) * 0.45, dot(q1, side) * 1.6), r2 = vec2(dot(q2, dir) * 0.45, dot(q2, side) * 1.6) + 17.0;
+              float n = mix(waterNoise(r1), waterNoise(r2), abs(t1 - 0.5) * 2.0);
+              float strength = smoothstep(0.03, 0.6, sp);
+              float fleck = smoothstep(0.78 - 0.18 * min(1.0, sp / 2.0), 0.92, n) * strength;
+              float streak = smoothstep(0.45, 0.75, n) * strength * 0.25;
+              gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.93, 0.97, 0.98) * uWaterLit, fleck * 0.75 + streak * 0.35);
+              gl_FragColor.a = max(gl_FragColor.a, fleck * 0.8);
+            }
+          }
+          // (In little squares, close to: see pixelWater.)`,
+        );
     };
     const prevKey = m.customProgramCacheKey?.bind(m);
-    m.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|real-water-1`;
+    m.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|real-water-2`;
     this.mesh = new Mesh(g, m);
     this.mesh.name = 'real water';
     this.mesh.frustumCulled = false;
@@ -374,7 +411,8 @@ export class RealWater {
       this.#pass(this.shiftPass, pair[1 - this.cur]);
     }
     this.cur = 1 - this.cur;
-    const g0 = this.ground.slice(), i0 = this.info.slice(), f0 = this.freeze.array.slice();
+    const g0 = this.ground.slice(), i0 = this.info.slice(), f0 = this.freeze.array.slice(), fl0 = this.flowData.slice();
+    this.flowData.fill(0);
     this.ground.fill(0);
     this.info.fill(0);
     this.freeze.array.fill(0);
@@ -386,6 +424,8 @@ export class RealWater {
         if (si < 0 || si >= n) continue;
         const a = k * n + i, b = sk * n + si;
         this.ground[a * 4] = g0[b * 4];
+        this.flowData[a * 4] = fl0[b * 4];
+        this.flowData[a * 4 + 1] = fl0[b * 4 + 1];
         this.freeze.array[a] = f0[b];
         for (let c = 0; c < 4; c++) this.info[a * 4 + c] = i0[b * 4 + c];
       }
@@ -397,7 +437,7 @@ export class RealWater {
     if (di < 0) this.queue.push([0, 0, -di, n, 0]);
     if (dk > 0) this.queue.push([0, n - dk, n, n, 0]);
     if (dk < 0) this.queue.push([0, 0, n, -dk, 0]);
-    this.groundTex.needsUpdate = this.infoTex.needsUpdate = true;
+    this.groundTex.needsUpdate = this.infoTex.needsUpdate = this.flowTex.needsUpdate = true;
     this.freeze.needsUpdate = true;
     // (Moving over: drawn from here only over what the old and new areas share, till the rest is worked out.)
     const a = this.origin[0] + Math.max(0, -di) + 2, b = this.origin[1] + Math.max(0, -dk) + 2;
@@ -440,6 +480,8 @@ export class RealWater {
         this.info[c * 4 + 2] = nat ? (nat.sea ? nat.bed : nat.level) : this.tableAt(x, z, surface); // (the sea: its bed as it was)
         this.info[c * 4 + 3] = was > 0.5 ? 1 : 2; // (2: just come, its water as it is straight away)
         this.freeze.array[c] = nat ? this.freezeAt(x, z) : 0;
+        this.flowData[c * 4] = nat?.fx ?? 0;
+        this.flowData[c * 4 + 1] = nat?.fz ?? 0;
         changed = true;
       }
       if (r[4] >= total) this.queue.shift();
@@ -465,7 +507,7 @@ export class RealWater {
       this.retryWait = 0;
     }
     if (changed) {
-      this.groundTex.needsUpdate = this.infoTex.needsUpdate = true;
+      this.groundTex.needsUpdate = this.infoTex.needsUpdate = this.flowTex.needsUpdate = true;
       this.freeze.needsUpdate = true;
       this.freshUntil = 3; // (the "just come" marks cleared a few frames on)
     } else if (this.freshUntil > 0 && --this.freshUntil === 0) {
@@ -617,6 +659,7 @@ export class RealWater {
     this.rect.value.set(1e9, 1e9, -1e9, -1e9);
     this.info.fill(0);
     this.ground.fill(0);
+    this.flowData.fill(0);
     this.infoTex.needsUpdate = this.groundTex.needsUpdate = true;
     for (const rt of [...this.water, ...this.flux]) this.#clear(rt);
     if (this.mesh) this.mesh.visible = false;

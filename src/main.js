@@ -273,7 +273,8 @@ const waterSim = new RealWater({
     const w = waterAt(x, z, true, true);
     if (!w || w.cave || w.lava || w.tar) return null;
     const bed = chunks.baseHeightAt(x, z);
-    return { level: w.level, sea: !!w.lake && bed < WORLD.seaLevel - 0.02 && w.level <= WORLD.seaLevel + 0.5, bed };
+    const sp = w.speed ?? 0; // (a river's current: its way, and how fast)
+    return { level: w.level, sea: !!w.lake && bed < WORLD.seaLevel - 0.02 && w.level <= WORLD.seaLevel + 0.5, bed, fx: (w.fx ?? 0) * sp, fz: (w.fz ?? 0) * sp };
   },
   tableAt: (x, z, surface) => {
     const key = `${Math.floor(x / 4)},${Math.floor(z / 4)}`;
