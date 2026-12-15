@@ -170,7 +170,9 @@ export class RealWater {
     this.enabled = !!(this.renderer.capabilities.isWebGL2 && gl.getExtension('EXT_color_buffer_float'));
     this.origin = null; // [i0, k0]: the area's corner, in squares
     this.on = { value: 0 }; // (for the sheets: see maskSheet)
-    this.rect = { value: new Vector4(1e9, 1e9, -1e9, -1e9) }; // (where it's drawn from here: x0, z0, x1, z1)
+    this.rect = { value: new Vector4(1e9, 1e9, -1e9, -1e9) }; // (unused now: see area)
+    this.area = { value: new Vector4(1e9, 1e9, SPAN, 0) };
+    this.waterNow = { value: null }; // (the water as it is: for the sheets, see maskSheet) // (x0, z0, span, on: where it is, for the sheets: see maskSheet)
     this.flood = { value: 0 };
     if (!this.enabled) return;
     this.ground = new Float32Array(SIZE * SIZE * 4); // (r: the ground; four to a square, as the graphics card reads a float texture surely)
@@ -258,7 +260,7 @@ export class RealWater {
     // The lakes' water, its surface where this says. (Its depth, and how it's coloured by it, from the
     // simulation: the lakes' own colours, see waterData.)
     const prev = m.onBeforeCompile;
-    const uniforms = { uSimWater: { value: null }, uSimGround: { value: this.groundTex }, uSimInfo: { value: this.infoTex }, uSimShallow: { value: new Color(0x39a9b2) }, uSimDeep: { value: new Color(0x1b4a8c) }, uSimRect: this.rect, uSimFlow: { value: this.flowTex } };
+    const uniforms = { uSimWater: { value: null }, uSimGround: { value: this.groundTex }, uSimInfo: { value: this.infoTex }, uSimShallow: { value: new Color(0x39a9b2) }, uSimDeep: { value: new Color(0x1b4a8c) }, uSimFlow: { value: this.flowTex } };
     this.meshUniforms = uniforms;
     m.onBeforeCompile = (shader, renderer) => {
       prev?.call(m, shader, renderer);
@@ -273,8 +275,7 @@ export class RealWater {
           uniform vec3 uSimShallow;
           uniform vec3 uSimDeep;
           varying float vSimHide;
-          varying vec2 vSimVel;
-          uniform vec4 uSimRect;
+          varying vec2 vSimFlow;
           uniform sampler2D uSimFlow;
           attribute vec2 aSimUv;
           vec3 simPos;
@@ -291,10 +292,7 @@ export class RealWater {
             // (Not where it isn't worked out yet, nor where it's dry; nor the open sea itself, which has its own.)
             // (The sea: info.b its bed as it was, so dug ground under it, lower, is drawn from here.)
             vSimHide = (si.a < 0.5 || sd < 0.004 || (si.g > 0.5 && si.g < 1.5 && sg > si.b - 0.03)) ? 1.0 : 0.0;
-            // (Only over what's been worked out all through: past it the sheets are drawn, never both.)
-            vec2 simW = (modelMatrix * vec4(rp, 1.0)).xz;
-            if (simW.x < uSimRect.x || simW.y < uSimRect.y || simW.x > uSimRect.z || simW.y > uSimRect.w) vSimHide = 1.0;
-            vSimVel = sw.gb + texture2D(uSimFlow, aSimUv).rg; // (its own way, and the river's current)`,
+            vSimFlow = texture2D(uSimFlow, aSimUv).rg; // (a river's current)`,
         )
         .replace(
           '#include <color_vertex>',
@@ -307,36 +305,21 @@ export class RealWater {
           }`,
         );
       shader.fragmentShader = shader.fragmentShader
-        .replace('void main() {', 'varying float vSimHide;\nvarying vec2 vSimVel;\nvoid main() {\nif (vSimHide > 0.5) discard;')
-        .replace(
-          '// (In little squares, close to: see pixelWater.)',
-          /* glsl */ `{
-            // The current, shown: flecks of froth and bubbles and streaks of brighter water carried
-            // along with it, at its own speed and its own way (the pattern slid along the flow in two
-            // overlapping turns, each fading in and out, so it never stretches out of shape), faster
-            // and whiter where it races; nothing on still water.
-            float sp = length(vSimVel);
-            if (sp > 0.03) {
-              vec2 dir = vSimVel / sp, side = vec2(-dir.y, dir.x);
-              float rate = min(sp, 3.0);
-              vec2 at = floor(vWorld / 0.5) * 0.5 + 0.25; // (in the water's half-metre squares)
-              float t1 = fract(uTime * 0.35), t2 = fract(uTime * 0.35 + 0.5);
-              vec2 q1 = at - vSimVel * t1 * 2.86, q2 = at - vSimVel * t2 * 2.86;
-              // (Long along the flow, narrow across it.)
-              vec2 r1 = vec2(dot(q1, dir) * 0.45, dot(q1, side) * 1.6), r2 = vec2(dot(q2, dir) * 0.45, dot(q2, side) * 1.6) + 17.0;
-              float n = mix(waterNoise(r1), waterNoise(r2), abs(t1 - 0.5) * 2.0);
-              float strength = smoothstep(0.03, 0.6, sp);
-              float fleck = smoothstep(0.78 - 0.18 * min(1.0, sp / 2.0), 0.92, n) * strength;
-              float streak = smoothstep(0.45, 0.75, n) * strength * 0.25;
-              gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.93, 0.97, 0.98) * uWaterLit, fleck * 0.75 + streak * 0.35);
-              gl_FragColor.a = max(gl_FragColor.a, fleck * 0.8);
-            }
+        .replace('void main() {', 'varying float vSimHide;\nvoid main() {\nif (vSimHide > 0.5) discard;')
+        // (The water's squares carried downstream with a river's current, as it runs: see pixelWater. Its way
+        // and speed taken in steps, so a stretch of river moves as one, not each square drifting apart.)
+        .replace(/floor\(vWorld \/ 0\.50\)/g, 'floor((vWorld - simDrift()) / 0.50)')
+        .replace('void main() {', `varying vec2 vSimFlow;
+          vec2 simDrift() {
+            float sp = length(vSimFlow);
+            if (sp < 0.08) return vec2(0.0);
+            float a = floor(atan(vSimFlow.y, vSimFlow.x) / 0.3927 + 0.5) * 0.3927, s = floor(sp / 0.25 + 0.5) * 0.25;
+            return vec2(cos(a), sin(a)) * s * uTime;
           }
-          // (In little squares, close to: see pixelWater.)`,
-        );
+          void main() {`);
     };
     const prevKey = m.customProgramCacheKey?.bind(m);
-    m.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|real-water-2`;
+    m.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|real-water-3`;
     this.mesh = new Mesh(g, m);
     this.mesh.name = 'real water';
     this.mesh.frustumCulled = false;
@@ -359,7 +342,7 @@ export class RealWater {
     if (!this.origin) {
       this.origin = [ci, ck];
       this.queue = [[0, 0, SIZE, SIZE, 0]];
-      this.on.value = 0;
+      this.on.value = 1; // (square by square, as each's worked out: see maskSheet)
     } else if (Math.abs(ci - this.origin[0]) > 64 || Math.abs(ck - this.origin[1]) > 64) this.#shift(ci - this.origin[0], ck - this.origin[1]);
     this.#work(eye);
     if (this.paused) return;
@@ -371,9 +354,10 @@ export class RealWater {
       this.#step();
       steps++;
     }
-    this.meshUniforms.uSimWater.value = this.water[this.cur].texture;
+    this.meshUniforms.uSimWater.value = this.waterNow.value = this.water[this.cur].texture;
     this.mesh.position.set(this.origin[0] * CELL, 0, this.origin[1] * CELL);
     this.mesh.visible = this.on.value > 0;
+    this.area.value.set(this.origin[0] * CELL, this.origin[1] * CELL, SPAN, this.on.value);
     this.#readBack(eye);
   }
 
@@ -463,10 +447,9 @@ export class RealWater {
         const [x, z] = this.#world(i, k);
         const c = k * n + i;
         if (!this.ready(x, z)) {
-          // (Its land not come yet: later.)
-          this.info[c * 4 + 3] = 0;
-          this.later ??= [];
-          this.later.push(c);
+          // (Its land not come yet: later. One worked out already is kept as it is meanwhile, its land
+          // being built again.)
+          if (this.info[c * 4 + 3] < 0.5) (this.later ??= []).push(c);
           continue;
         }
         const surface = this.groundAt(x, z);
@@ -675,18 +658,32 @@ export function maskSheet(material, real, keepSea = false) {
   const prev = material.onBeforeCompile;
   material.onBeforeCompile = (shader, renderer) => {
     prev?.call(material, shader, renderer);
-    shader.uniforms.uRealRect = real.rect;
-    shader.uniforms.uRealOn = real.on;
+    shader.uniforms.uRealArea = real.area;
+    shader.uniforms.uRealInfo = { value: real.infoTex ?? null };
+    shader.uniforms.uRealWater = real.waterNow;
+    shader.uniforms.uRealGround = { value: real.groundTex ?? null };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vRealXZ;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRealXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec4 uRealRect;\nuniform float uRealOn;\nvarying vec2 vRealXZ;')
+      .replace('#include <common>', '#include <common>\nuniform vec4 uRealArea;\nuniform sampler2D uRealInfo;\nuniform sampler2D uRealWater;\nuniform sampler2D uRealGround;\nvarying vec2 vRealXZ;')
       .replace(
         'void main() {',
-        `void main() {\nif (uRealOn > 0.5 && vRealXZ.x > uRealRect.x && vRealXZ.y > uRealRect.y && vRealXZ.x < uRealRect.z && vRealXZ.y < uRealRect.w${keepSea ? ' && vSea < 0.5' : ''}) discard;`,
+        `void main() {
+        if (uRealArea.w > 0.5) {
+          // (Left out square by square, only where the real water has water and is drawn instead: anywhere
+          // it doesn't know of this water, the sheet's kept.)
+          vec2 ruv = (vRealXZ - uRealArea.xy) / uRealArea.z;
+          if (ruv.x > 0.0 && ruv.y > 0.0 && ruv.x < 1.0 && ruv.y < 1.0) {
+            // (Exactly where the real water's drawn (see its own hiding): worked out, with water, and not
+            // the open sea's undug bed, which keeps its own sheet.)
+            vec4 ri = texture2D(uRealInfo, ruv);
+            bool seaKept = ri.g > 0.5 && ri.g < 1.5 && texture2D(uRealGround, ruv).r > ri.b - 0.03;
+            if (ri.a > 0.5 && texture2D(uRealWater, ruv).r > 0.004 && !seaKept) discard;
+          }
+        }`,
       );
   };
   const prevKey = material.customProgramCacheKey?.bind(material);
-  material.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|real-mask`;
+  material.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|real-mask-4`;
 }

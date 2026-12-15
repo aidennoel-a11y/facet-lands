@@ -93,3 +93,20 @@ Still-looking rivers:
 - Each square now also keeps the river's own current (way and speed, from the rivers' data, the same the old river sheets used) in a texture.
 - The surface shows froth flecks and pale streaks carried along at that current plus the simulation's own flow (water rushing into a trench, a bucket spreading). This uses the usual flow-map trick: the pattern slides along in two overlapping turns that fade in and out, so it never stretches.
 - Stronger and whiter the faster it runs; nothing on still water.
+
+## v335 fixes
+
+User report: water disappearing up close by lakes, rivers looking weird; "just have the pixels move downstream".
+
+Water vanishing:
+- **The cause:** the sheets were left out over a whole rectangle, but the real water hid itself on its own rules. A lake at the sea's level (seed 4h9wim, x 609, z 1726) counted as "the sea" to the real water, so it stayed hidden. To the lakes' sheet it wasn't the sea, so the sheet was left out too. Nothing was drawn.
+- **The fix:** the sheets are now left out square by square, by the same rule the real water draws by (worked out, has water, and not the open sea's undug bed). Wherever the real water doesn't know of some water, the sheet stays.
+- "The sea" is now only where the land's oceanness is over 0.5.
+- A square already worked out is kept while its land is being built again (detail-level changes).
+- Tested at that lake: real water at all 169 points read round the camera, drawn, no gaps.
+
+Rivers:
+- The flecks and streaks are gone.
+- The water's half-metre squares (their shading and facets) slide downstream with the river's own current. Its way is taken in 16 steps and its speed in steps of 0.25 m/s, so a stretch of river moves as one.
+
+Not water: the user's first screenshot (x 1232, z 211) was a dry hollow with no water in the world's data at all.
