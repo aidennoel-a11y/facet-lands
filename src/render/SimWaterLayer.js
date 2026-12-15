@@ -10,15 +10,17 @@ import { WATER_CELL as DIG_CELL, WATER_TILE as DIG_TILE } from '../world/WaterSi
  * rewritten as the water moves.
  */
 const N = DIG_TILE, C = DIG_CELL;
-const DEEP = new Color(0x2c5c72), SHALLOW = new Color(0x5a8a92), FOAM = new Color(0xd8e8ea);
+// (The lakes' own colours, and their water itself (see WaterLayer): one water, wherever it lies.)
+const DEEP = new Color(0x1b4a8c), SHALLOW = new Color(0x39a9b2), FOAM = new Color(0xd8e8ea);
 const tint = new Color();
 
 export class SimWaterLayer {
-  constructor(scene, sim) {
+  /** @param material the lakes' water (WaterLayer's simMaterial), or a plain one */
+  constructor(scene, sim, material = null) {
     this.scene = scene;
     this.sim = sim;
     this.meshes = new Map(); // tile key -> mesh
-    this.material = new MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.8, depthWrite: false });
+    this.material = material ?? new MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.8, depthWrite: false });
     this.drawn = -1;
     this.clock = 0;
   }
@@ -37,9 +39,19 @@ export class SimWaterLayer {
       if (!mesh) {
         const g = new BufferGeometry();
         const pos = new BufferAttribute(new Float32Array(N * N * 18), 3).setUsage(DynamicDrawUsage);
-        const col = new BufferAttribute(new Float32Array(N * N * 18), 3).setUsage(DynamicDrawUsage);
+        const col = new BufferAttribute(new Float32Array(N * N * 24), 4).setUsage(DynamicDrawUsage);
+        const depth = new BufferAttribute(new Float32Array(N * N * 6), 1).setUsage(DynamicDrawUsage);
         g.setAttribute('position', pos);
         g.setAttribute('color', col);
+        g.setAttribute('aDepth', depth);
+        // (What the lakes' water wants besides: a lake's, barely a lap on it, never the sea's surf. See WaterLayer.)
+        const V = N * N * 6, one = (v) => new BufferAttribute(new Float32Array(V).fill(v), 1);
+        g.setAttribute('waveScale', one(0.04));
+        g.setAttribute('foam', one(0));
+        g.setAttribute('aFreeze', one(0));
+        g.setAttribute('aCoast', one(0));
+        g.setAttribute('aShore', new BufferAttribute(new Float32Array(V * 3), 3));
+        for (const a of ['aEdgeAB', 'aEdgeW', 'aEdgeD']) g.setAttribute(a, new BufferAttribute(new Float32Array(V * 4), 4));
         g.setAttribute('normal', new BufferAttribute(new Float32Array(N * N * 18), 3));
         mesh = new Mesh(g, this.material);
         mesh.name = 'running water';
@@ -70,7 +82,7 @@ export class SimWaterLayer {
   }
 
   #fill(t, mesh) {
-    const pos = mesh.geometry.attributes.position, col = mesh.geometry.attributes.color, P = pos.array, Q = col.array;
+    const pos = mesh.geometry.attributes.position, col = mesh.geometry.attributes.color, dep = mesh.geometry.attributes.aDepth, P = pos.array, Q = col.array, D = dep.array;
     let v = 0;
     const time = this.clock;
     for (let k = 0; k < N; k++) {
@@ -89,17 +101,20 @@ export class SimWaterLayer {
         const speed = Math.min(1, Math.hypot(t.flow[c * 2], t.flow[c * 2 + 1]) * 6);
         const wx = (t.ti * N + i) * C, wz = (t.tk * N + k) * C;
         const shimmer = 0.92 + 0.08 * Math.sin(wx * 2.3 + time * 1.7) * Math.sin(wz * 1.9 - time * 1.3);
-        tint.copy(SHALLOW).lerp(DEEP, Math.min(1, w / 0.4)).lerp(FOAM, speed * 0.55 * (0.6 + 0.4 * Math.sin(wx * 9 + wz * 7 - time * 8))).multiplyScalar(shimmer);
+        tint.copy(SHALLOW).lerp(DEEP, Math.min(1, w / 6)).lerp(FOAM, speed * 0.45 * (0.6 + 0.4 * Math.sin(wx * 9 + wz * 7 - time * 8))).multiplyScalar(shimmer);
+        // (See-through as the lakes are, by how deep; fading out to nothing at its thin edge, as a lake's shore does.)
+        const alpha = (0.6 + 0.38 * Math.min(1, w / 8)) * Math.min(1, w / 0.2);
         const quad = [x0, y00, z0, x0, y01, z1, x1, y11, z1, x0, y00, z0, x1, y11, z1, x1, y10, z0];
         for (let n = 0; n < 18; n++) P[v * 3 + n] = quad[n];
-        for (let n = 0; n < 6; n++) (Q[(v + n) * 3] = tint.r), (Q[(v + n) * 3 + 1] = tint.g), (Q[(v + n) * 3 + 2] = tint.b);
+        for (let n = 0; n < 6; n++) (Q[(v + n) * 4] = tint.r), (Q[(v + n) * 4 + 1] = tint.g), (Q[(v + n) * 4 + 2] = tint.b), (Q[(v + n) * 4 + 3] = alpha), (D[v + n] = w);
         v += 6;
       }
     }
     mesh.geometry.setDrawRange(0, v);
     pos.addUpdateRange(0, v * 3);
-    col.addUpdateRange(0, v * 3);
-    pos.needsUpdate = col.needsUpdate = true;
+    col.addUpdateRange(0, v * 4);
+    dep.addUpdateRange(0, v);
+    pos.needsUpdate = col.needsUpdate = dep.needsUpdate = true;
   }
 
   clear() {

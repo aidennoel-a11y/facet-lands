@@ -121,3 +121,14 @@ Water (WaterSim, WaterLayer, RiverLayer):
 - The lake/sea sheet and the river ribbon are left out over dug squares (addDigWaterMask).
 - A dug square is never a river or lake "supply" square, even when it's dug below the water's level. The water flows in from the real river or lake squares beside it and fills the hole, drawn by SimWaterLayer.
 - Browser test at a riverbank: the trench filled from the river end, 0.76 m deep after 25 s.
+
+## v331: one water, pixelated
+
+The user wanted all the water to look like the water in a dug hole: pixelated, in small squares. They also wanted it to behave like the sea's shoreline water, not like a flat sheet lying under the ground.
+
+- src/render/pixelWater.js: close to the camera (fading out between 35 and 110 m), the water's surface is broken into half-metre squares.
+  - Each square has its own shade and its own slow shimmer.
+  - The lakes' and sea's ripples are sampled once per square, so each square catches the light as one flat facet.
+  - Used by the sea and lakes (WaterLayer) and the rivers (RiverLayer, shade only).
+- The water let in or poured out (SimWaterLayer) is now drawn with the lakes' own material (WaterLayer.simMaterial: the same shader without the dug-ground mask), with the lakes' colours and see-through-ness by depth. It's one water wherever it lies.
+- Lake edges (not the sea's coast, which has its own swash) fade out softly where they meet the land (waterData: alpha × smoothstep(-0.15, 0.5, depth)), rather than ending in a hard line along the ground. The trench water fades out at its thin edge the same way.

@@ -3,6 +3,7 @@ import { createTiler } from '../tileMerge.js';
 import { BufferAttribute, BufferGeometry, Color, DoubleSide, Group, Mesh, MeshPhongMaterial } from 'three';
 import { waterData } from '../waterData.js';
 import { addDigWaterMask } from '../../render/DigLayer.js';
+import { pixelShade, pixelSnap } from '../../render/pixelWater.js';
 import { windDirection, windStrength } from '../../render/wind.js';
 import { seasonUniforms } from '../../render/Seasons.js';
 import { SPARKLE_HEAD, sparkleUniforms } from '../../render/waterSparkle.js';
@@ -311,8 +312,10 @@ export function createWaterLayer({ resolution = 16, waveHeight = 0.45, skyColor 
           // distance, where they'd only shimmer).
           float fine = (1.0 - smoothstep(50.0, 240.0, length(vViewPosition))) * (0.35 + 0.65 * uWind) * (1.0 - vIce) * (1.0 - 0.6 * vShut);
           float e = 0.35;
-          float h0 = ripples(vWorld);
-          vec2 g = vec2(ripples(vWorld + vec2(e, 0.0)) - h0, ripples(vWorld + vec2(0.0, e)) - h0) / e;
+          // (Close to, each half-metre square tipped as one facet: see pixelWater.)
+          vec2 rw = ${pixelSnap('vWorld')};
+          float h0 = ripples(rw);
+          vec2 g = vec2(ripples(rw + vec2(e, 0.0)) - h0, ripples(rw + vec2(0.0, e)) - h0) / e;
           vec3 nw = normalize(vWaveN + vec3(-g.x, 0.0, -g.y) * 0.9 * fine);
           normal = normalize((viewMatrix * vec4(nw, 0.0)).xyz);
         }`,
@@ -398,6 +401,8 @@ export function createWaterLayer({ resolution = 16, waveHeight = 0.45, skyColor 
           gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(mirrored, through, win) + uSky * 0.35 * ring, below);
           #endif
           gl_FragColor.a = mix(gl_FragColor.a, 0.92, below);
+          // (In little squares, close to: see pixelWater.)
+          ${pixelShade('vWorld')}
           // Winter: lakes freeze over.
           if (vIce > 0.001) gl_FragColor.rgb = mix(gl_FragColor.rgb, iceColour(vWorld, uWaterLit), vIce); // (see ICE_GLSL)
           gl_FragColor.a = mix(gl_FragColor.a, 0.95, vIce);
@@ -405,7 +410,11 @@ export function createWaterLayer({ resolution = 16, waveHeight = 0.45, skyColor 
         #include <fog_fragment>`,
       );
   };
-  material.customProgramCacheKey = () => 'water-v4';
+  material.customProgramCacheKey = () => 'water-v5';
+  // (The same water for what you let run, or pour out (see SimWaterLayer): not left out over what's dug, it fills it.)
+  const simMaterial = new MeshPhongMaterial({ vertexColors: true, transparent: true, shininess: 140, specular: 0x9ab0c4, side: DoubleSide });
+  simMaterial.onBeforeCompile = material.onBeforeCompile;
+  simMaterial.customProgramCacheKey = () => 'water-v5-sim';
   addDigWaterMask(material); // (not over ground you've dug: the water let in fills it there. See DigLayer.)
 
   // Far off (see TILE_LOD), the water of several chunks drawn as one (see tileMerge).
@@ -416,6 +425,7 @@ export function createWaterLayer({ resolution = 16, waveHeight = 0.45, skyColor 
   return {
     name: 'water',
     material,
+    simMaterial,
     get tileGroup() {
       return tiler?.group ?? null;
     },

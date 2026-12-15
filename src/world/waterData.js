@@ -255,7 +255,9 @@ export function waterData(generator, config, cx, cz, heights, resolution = 16) {
     // (Fading out softly where a river's water stands above it, instead of
     // ending in an edge: see `open` above.)
     const fade = smoothstep(-0.25, 0.15, open[a] * s + open[b] * t);
-    colors.push(color.r, color.g, color.b, (0.6 + 0.38 * smoothstep(-0.5, 8, depth)) * fade);
+    // (A lake's edge fading out softly where it meets the land, as the sea's shore does: not a hard line along the ground.)
+    const edge = coast ? 1 : smoothstep(-0.15, 0.5, depth);
+    colors.push(color.r, color.g, color.b, (0.6 + 0.38 * smoothstep(-0.5, 8, depth)) * fade * edge);
     depths.push(Math.max(coast ? -80 : -2, Math.min(40, depth))); // (on the coast, the true height of the land above: see WaterLayer)
     waves.push(0.1 + 0.9 * smoothstep(1, 16, depth) + 2.4 * (swell[a] * s + swell[b] * t));
     foams.push(t < 0.5 ? surf[a] : surf[b]); // (packed: not to be blended, see above)

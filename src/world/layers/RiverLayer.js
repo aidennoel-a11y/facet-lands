@@ -1,5 +1,6 @@
 import { TORCH_GLINT, waterLit } from '../../render/torchGlint.js';
 import { addDigWaterMask } from '../../render/DigLayer.js';
+import { pixelShade } from '../../render/pixelWater.js';
 import { boundsOf, throwReach } from '../../render/cullBounds.js';
 import {
   BoxGeometry,
@@ -193,11 +194,13 @@ export function createRiverLayer(skyColor, skyTop = new Color(0x7fb4e6)) {
           gl_FragColor.rgb += rainRings(vRiverWorld, uTime) * 0.2 * calm;
           { float sr = splashRings(vRiverWorld); gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.93, 0.97, 1.0) * uWaterLit, sr); gl_FragColor.a = max(gl_FragColor.a, sr); } // (splashes' rings: see Traces)
           gl_FragColor.a *= vMouth; // (giving way to the lake or sea it runs into)
+          // (In little squares, close to, as the lakes are: see pixelWater.)
+          ${pixelShade('vRiverWorld')}
         }
         #include <fog_fragment>`,
       );
   };
-  material.customProgramCacheKey = () => 'river-v5';
+  material.customProgramCacheKey = () => 'river-v6';
   addDigWaterMask(material); // (not over ground you've dug: the water let in fills it there. See DigLayer.)
   seasonalWater(material); // ponds freeze in winter
 

@@ -244,11 +244,11 @@ const tunnelLayer = new TunnelLayer(scene, tunnels, {
 tunnelLayer.onColumns = (cols) => digLayer.repaint(cols);
 digLayer.holeAt = (x, z) => tunnels.holeAt(x, z, chunks.groundHeightAt(x, z));
 digLayer.holeColumns = () => [...tunnels.columns.keys()];
-const simWater = new SimWaterLayer(scene, waterSim);
 chunks.takeCaveRivers(); // (the cave builders' rivers handed on to the land's, and back)
 // (Each cave's materials made ready on the graphics card in the background as it's built: see ChunkManager.#warm.)
 chunks.precompile = (object) => renderer.compileAsync?.(object, camera, scene).catch(() => {});
 const water = createWaterLayer({ skyColor: dayNight.horizon, skyTop: dayNight.top });
+const simWater = new SimWaterLayer(scene, waterSim, water.simMaterial); // (the lakes' own water: see WaterLayer)
 const rocks = createRockLayer(WORLD);
 // The great boulders of the Black Hills and Bristlecone heights: real rock standing on the land (see GreatBoulderLayer).
 const greatBoulders = new GreatBoulderLayer(scene);
@@ -904,7 +904,7 @@ trees.keepOut = (x0, z0, x1, z1) => [
 ];
 chunks.addLayer(createSnowLayer(WORLD, rocks)); // (after the rocks: it caps their boulders)
 // The clouds' shadows slide over the land, the trees, grass, rocks and water (see cloudShadow).
-for (const m of [terrainMaterial, trees.material, trees.leafMaterial, grass.material, farGrass.material, rocks.material, farTrees.material, farTrees.cardMaterial, logs.material, water.material, rivers.material]) if (m) addCloudShadow(m);
+for (const m of [terrainMaterial, trees.material, trees.leafMaterial, grass.material, farGrass.material, rocks.material, farTrees.material, farTrees.cardMaterial, logs.material, water.material, water.simMaterial, rivers.material]) if (m) addCloudShadow(m);
 
 /**
  * What you'd stand on at (x, z) from feet height `feetY`: the terrain, or a
