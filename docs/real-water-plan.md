@@ -129,3 +129,10 @@ Also in this version:
 - Heather in patches some 20 to 40 m across, scattered, and thick in them.
 - Four new alpine flowers among the rest: moss campion, Indian paintbrush, edelweiss, globeflower (FlowerLayer.alpineClump).
 - Monsoon forest only within some 400 m of a real jungle and never on the mountains. It had come up in wet country near a temperate rainforest, in the mountains.
+
+## v337 fixes
+- The land's own water never spills over undug land (it only runs into what's dug): no more ponds leaking down over the grass.
+- Sheets are only left out where they lie at the real water's own height: waterfall curtains hanging past a pond's edge stay whole (they were cut off in saw-teeth).
+- A cascade's natural steps (natural levels differing > 0.2 m, two squares round) are left to the land's own falls.
+- Dry edge points of the real water sit level with the water next to them, under the bank, so the edge never rides up a slope.
+- The beach strip just above the sea (oceanness > 0.5, under sea level + 2.5 m) is the sea's: its own surf sheet drawn there, not a real-water film.

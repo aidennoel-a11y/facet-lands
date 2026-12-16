@@ -59,17 +59,24 @@ const READ = 64; // (squares a side read back round you)
 const REAL_GLSL = /* glsl */ `
 // (Shared by the real water's surface and the sheets: see maskSheet.) Where the water's surface falls
 // steeply from a square to the next (a waterfall, a cascade's lip): there the land's own falls are drawn.
-float realSteep(sampler2D w, sampler2D g, vec2 uv) {
+float realSteep(sampler2D w, sampler2D g, sampler2D inf, vec2 uv) {
   float px = 1.0 / ${SIZE.toFixed(1)};
   float d = texture2D(w, uv).r;
-  if (d < 0.004) return 0.0;
-  float lvl = texture2D(g, uv).r + d, mx = 0.0;
-  for (int n = 0; n < 4; n++) {
-    vec2 q = uv + (n == 0 ? vec2(px, 0.0) : n == 1 ? vec2(-px, 0.0) : n == 2 ? vec2(0.0, px) : vec2(0.0, -px));
+  float nat = texture2D(inf, uv).r;
+  if (d < 0.004 && nat < -9000.0) return 0.0;
+  float lvl = texture2D(g, uv).r + d, mx = 0.0, nmx = 0.0;
+  for (int n = 0; n < 8; n++) {
+    float s = n < 4 ? 1.0 : 2.0;
+    int m = n < 4 ? n : n - 4;
+    vec2 q = uv + s * (m == 0 ? vec2(px, 0.0) : m == 1 ? vec2(-px, 0.0) : m == 2 ? vec2(0.0, px) : vec2(0.0, -px));
     float nd = texture2D(w, q).r;
-    if (nd > 0.004) mx = max(mx, abs(texture2D(g, q).r + nd - lvl));
+    if (n < 4 && nd > 0.004 && d > 0.004) mx = max(mx, abs(texture2D(g, q).r + nd - lvl));
+    // (The land's own water stepping down (a cascade's lip, a waterfall): the land's own falls are drawn
+    // there, a little way round it too.)
+    float nn = texture2D(inf, q).r;
+    if (nat > -9000.0 && nn > -9000.0) nmx = max(nmx, abs(nn - nat));
   }
-  return step(0.45, mx);
+  return max(step(0.45, mx), step(0.2, nmx));
 }
 // (How far in from the area's edge, faded over its last 12 m: the real water giving way to the sheets
 // gradually there, not along a line.)
@@ -92,15 +99,22 @@ uniform sampler2D uInfo;
 uniform float uDt;
 uniform vec2 uPx;
 varying vec2 vUv;
+bool fromNatural;
 float level(vec2 p) {
   if (p.x < 0.0 || p.y < 0.0 || p.x > 1.0 || p.y > 1.0) return 1e9;
-  if (texture2D(uInfo, p).a < 0.5) return 1e9; // (not worked out yet: no water goes there)
-  return texture2D(uGround, p).r + texture2D(uWater, p).r;
+  vec4 i = texture2D(uInfo, p);
+  if (i.a < 0.5) return 1e9; // (not worked out yet: no water goes there)
+  float g = texture2D(uGround, p).r;
+  // (The land's own water never spills out over land that isn't dug: it only runs into what's dug.)
+  if (fromNatural && i.r < -9000.0 && (i.g < 0.5 ? i.b < -9000.0 : g > i.b - 0.03)) return 1e9;
+  return g + texture2D(uWater, p).r;
 }
 void main() {
   vec4 f = texture2D(uFlux, vUv);
   float d = texture2D(uWater, vUv).r;
-  if (texture2D(uInfo, vUv).a < 0.5) { gl_FragColor = vec4(0.0); return; }
+  vec4 me = texture2D(uInfo, vUv);
+  if (me.a < 0.5) { gl_FragColor = vec4(0.0); return; }
+  fromNatural = me.r > -9000.0;
   float h = texture2D(uGround, vUv).r + d;
   vec4 nb = vec4(level(vUv + vec2(uPx.x, 0.0)), level(vUv - vec2(uPx.x, 0.0)), level(vUv + vec2(0.0, uPx.y)), level(vUv - vec2(0.0, uPx.y)));
   // (Pushed by the drop to each neighbour; a little drag, so it settles.)
@@ -314,13 +328,24 @@ export class RealWater {
             float sg = texture2D(uSimGround, aSimUv).r;
             float sd = sw.r;
             vec3 rp = simRaw();
-            simPos = vec3(rp.x, sd > 0.004 ? sg + sd : sg - 0.25, rp.z);
+            float wl = -1e9;
+            {
+              float px = 1.0 / ${SIZE.toFixed(1)};
+              for (int n = 0; n < 4; n++) {
+                vec2 q = aSimUv + (n == 0 ? vec2(px, 0.0) : n == 1 ? vec2(-px, 0.0) : n == 2 ? vec2(0.0, px) : vec2(0.0, -px));
+                float nd = texture2D(uSimWater, q).r;
+                if (nd > 0.004) wl = max(wl, texture2D(uSimGround, q).r + nd);
+              }
+            }
+            // (Dry, by water: level with it, under the bank, so the water's edge is where it meets the land,
+            // never riding up the slope.)
+            simPos = vec3(rp.x, sd > 0.004 ? sg + sd : min(sg - 0.25, wl > -1e8 ? wl - 0.02 : sg - 0.25), rp.z);
             aDepth = sd;
             // (Not where it isn't worked out yet, nor where it's dry; nor the open sea itself, which has its own.)
             // (The sea: info.b its bed as it was, so dug ground under it, lower, is drawn from here.)
             // (Dry: left in, sunk under the ground, its see-through-ness fading it out to the water's edge
             // smoothly. A waterfall's steep face: the land's own falls drawn there instead.)
-            vSimHide = (si.a < 0.5 || (si.g > 0.5 && si.g < 1.5 && sg > si.b - 0.03) || realSteep(uSimWater, uSimGround, aSimUv) > 0.5) ? 1.0 : 0.0;
+            vSimHide = (si.a < 0.5 || (si.g > 0.5 && si.g < 1.5 && sg > si.b - 0.03) || realSteep(uSimWater, uSimGround, uSimInfo, aSimUv) > 0.5) ? 1.0 : 0.0;
             vSimDry = sd < 0.004 ? 1.0 : 0.0;
             vSimEdge = realEdge(aSimUv);
             vSimFlow = texture2D(uSimFlow, aSimUv).rg; // (a river's current)`,
@@ -350,7 +375,7 @@ export class RealWater {
           void main() {`);
     };
     const prevKey = m.customProgramCacheKey?.bind(m);
-    m.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|real-water-4`;
+    m.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|real-water-5`;
     this.mesh = new Mesh(g, m);
     this.mesh.name = 'real water';
     this.mesh.frustumCulled = false;
@@ -694,29 +719,33 @@ export function maskSheet(material, real, keepSea = false) {
     shader.uniforms.uRealWater = real.waterNow;
     shader.uniforms.uRealGround = { value: real.groundTex ?? null };
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vRealXZ;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRealXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
+      .replace('#include <common>', '#include <common>\nvarying vec3 vRealXZ;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRealXZ = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec4 uRealArea;\nuniform sampler2D uRealInfo;\nuniform sampler2D uRealWater;\nuniform sampler2D uRealGround;\nvarying vec2 vRealXZ;\n' + REAL_GLSL)
+      .replace('#include <common>', '#include <common>\nuniform vec4 uRealArea;\nuniform sampler2D uRealInfo;\nuniform sampler2D uRealWater;\nuniform sampler2D uRealGround;\nvarying vec3 vRealXZ;\n' + REAL_GLSL)
       .replace(
         'void main() {',
         `void main() {
         if (uRealArea.w > 0.5) {
           // (Left out square by square, only where the real water has water and is drawn instead: anywhere
           // it doesn't know of this water, the sheet's kept.)
-          vec2 ruv = (vRealXZ - uRealArea.xy) / uRealArea.z;
+          vec2 ruv = (vRealXZ.xz - uRealArea.xy) / uRealArea.z;
           if (ruv.x > 0.0 && ruv.y > 0.0 && ruv.x < 1.0 && ruv.y < 1.0) {
             // (Exactly where the real water's drawn in full (see its own hiding): worked out; its water, or the
             // land's own water's square, even dry; not the open sea's undug bed, which keeps its own sheet; not a
             // waterfall's steep face; and in from the area's edge, where the two fade one into the other.)
             vec4 ri = texture2D(uRealInfo, ruv);
             float rd = texture2D(uRealWater, ruv).r;
-            bool seaKept = ri.g > 0.5 && ri.g < 1.5 && texture2D(uRealGround, ruv).r > ri.b - 0.03;
-            if (ri.a > 0.5 && !seaKept && (rd > 0.004 || ri.r > -9000.0) && realEdge(ruv) > 0.999 && realSteep(uRealWater, uRealGround, ruv) < 0.5) discard;
+            float rg = texture2D(uRealGround, ruv).r;
+            bool seaKept = ri.g > 0.5 && ri.g < 1.5 && rg > ri.b - 0.03;
+            // (Only the sheet lying at the real water's own height: a waterfall's curtain hanging down past
+            // it, or a cascade's lower pool, kept whole.)
+            float rs = rd > 0.004 ? rg + rd : ri.r;
+            if (ri.a > 0.5 && !seaKept && (rd > 0.004 || ri.r > -9000.0) && abs(vRealXZ.y - rs) < 0.4 && realEdge(ruv) > 0.999 && realSteep(uRealWater, uRealGround, uRealInfo, ruv) < 0.5) discard;
           }
         }`,
       );
   };
   const prevKey = material.customProgramCacheKey?.bind(material);
-  material.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|real-mask-5`;
+  material.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|real-mask-6`;
 }

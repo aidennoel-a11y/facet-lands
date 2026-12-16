@@ -271,8 +271,11 @@ const waterSim = new RealWater({
   floorAt: tunnelFloor,
   naturalAt: (x, z) => {
     const w = waterAt(x, z, true, true);
-    if (!w || w.cave || w.lava || w.tar) return null;
     const bed = chunks.baseHeightAt(x, z);
+    // (The beach just above the sea, where its surf runs up: the sea's, its own sheet drawn there, not the
+    // real water's thin film; dug, the real water's.)
+    if ((!w || (w.lake && w.level <= WORLD.seaLevel + 0.5)) && bed < WORLD.seaLevel + 2.5 && generator.getOceanness(x, z) > 0.5 && !(w && bed < WORLD.seaLevel - 0.02)) return { level: -1e4, sea: true, bed, fx: 0, fz: 0 };
+    if (!w || w.cave || w.lava || w.tar) return null;
     const sp = w.speed ?? 0; // (a river's current: its way, and how fast)
     return { level: w.level, sea: !!w.lake && bed < WORLD.seaLevel - 0.02 && w.level <= WORLD.seaLevel + 0.5 && generator.getOceanness(x, z) > 0.5, bed, fx: (w.fx ?? 0) * sp, fz: (w.fz ?? 0) * sp }; // (sea: the open sea only; a lake at the sea's level is the real water's)
   },
