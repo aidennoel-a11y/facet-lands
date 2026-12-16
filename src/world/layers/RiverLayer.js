@@ -1,6 +1,6 @@
 import { TORCH_GLINT, waterLit } from '../../render/torchGlint.js';
 import { addDigWaterMask } from '../../render/DigLayer.js';
-import { pixelShade, TRI_GLSL } from '../../render/pixelWater.js';
+import { pixelShade, pixelNear, TRI_GLSL } from '../../render/pixelWater.js';
 import { boundsOf, throwReach } from '../../render/cullBounds.js';
 import {
   BoxGeometry,
@@ -125,6 +125,25 @@ export function createRiverLayer(skyColor, skyTop = new Color(0x7fb4e6)) {
         }
         ${SPARKLE_HEAD}
         ${TRI_GLSL}
+        // (How a value carried on the surface changes over the ground, per metre east and south.)
+        vec2 worldGrad(float f) {
+          vec2 wx = dFdx(vRiverWorld), wy = dFdy(vRiverWorld);
+          float det = wx.x * wy.y - wx.y * wy.x;
+          if (abs(det) < 1e-9) return vec2(0.0);
+          float ax = dFdx(f), ay = dFdy(f);
+          return vec2(ax * wy.y - ay * wx.y, wx.x * ay - wy.x * ax) / det;
+        }
+        // Its little triangles carried downstream with the current, as the real water's are: the way
+        // downstream from how the distance along the river changes over the ground, in steps of way and
+        // speed, so a stretch moves as one.
+        vec2 rdrift;
+        vec2 riverDrift() {
+          if (vFlow.z < 0.01 || vFlow.w > 0.5) return vec2(0.0);
+          vec2 g = worldGrad(vFlow.x);
+          if (length(g) < 0.2) return vec2(0.0);
+          float a = floor(atan(g.y, g.x) / 0.3927 + 0.5) * 0.3927, sp = floor((0.6 + 2.0 * vFlow.z) / 0.25 + 0.5) * 0.25;
+          return vec2(cos(a), sin(a)) * sp * uTime * (1.0 + uFlood);
+        }
         ${RIPPLE_GLSL}`,
       )
       .replace(
@@ -140,6 +159,14 @@ export function createRiverLayer(skyColor, skyTop = new Color(0x7fb4e6)) {
           float still = 1.0 - step(0.01, vFlow.z);
           vec2 fp = mix(vFlow.xy, vec2(vRiverWorld.x * 0.5, vRiverWorld.y * 0.19), still);
           float run = uTime * mix(0.8 + 2.2 * vFlow.z, 0.1, still);
+          // (Close to, sampled at the middle of its little triangle (riding the current), so each
+          // triangle's a flat facet of its own, as the lakes' are; its slope's way still the river's.)
+          rdrift = riverDrift();
+          vec2 fpSmooth = fp;
+          {
+            vec2 off = (triCentre(vRiverWorld - rdrift) + rdrift - vRiverWorld) * ${pixelNear};
+            fp += vec2(dot(worldGrad(fpSmooth.x), off), dot(worldGrad(fpSmooth.y), off));
+          }
           // (Its slope taken along and across the flow, then carried onto
           // the screen by the chain rule: smooth, where the screen
           // derivatives of the noise itself would sparkle pixel by pixel.)
@@ -147,7 +174,7 @@ export function createRiverLayer(skyColor, skyTop = new Color(0x7fb4e6)) {
           float h = riverSurface(fp, run);
           vec2 hs = vec2(riverSurface(fp + vec2(e, 0.0), run) - h, riverSurface(fp + vec2(0.0, e * 0.25), run) - h) / vec2(e, e * 0.25);
           float bump = (0.12 - 0.05 * still + 0.18 * min(1.0, vFlow.z) + 0.5 * vFlow.w) * (1.0 - smoothstep(30.0, 140.0, length(vViewPosition))) * vStreaks;
-          vec2 dh = (hs.x * vec2(dFdx(fp.x), dFdy(fp.x)) + hs.y * vec2(dFdx(fp.y), dFdy(fp.y))) * bump;
+          vec2 dh = (hs.x * vec2(dFdx(fpSmooth.x), dFdy(fpSmooth.x)) + hs.y * vec2(dFdx(fpSmooth.y), dFdy(fpSmooth.y))) * bump;
           vec3 r1 = cross(py, geo), r2 = cross(geo, px);
           float det = dot(px, r1);
           vec3 grad = sign(det) * (dh.x * r1 + dh.y * r2);
@@ -184,7 +211,7 @@ export function createRiverLayer(skyColor, skyTop = new Color(0x7fb4e6)) {
           // slow, smooth river shows which way it's going, and how fast.)
           float drift = uTime * (0.6 + 2.0 * vFlow.z) * (1.0 + uFlood);
           float flecks = step(0.01, vFlow.z) * (1.0 - vFlow.w) * smoothstep(0.74, 0.88, waterNoise(vec2(vFlow.x * 1.4 - drift * 1.4, vFlow.y * 9.0 + 11.0))) * (0.3 + 0.25 * min(1.0, vFlow.z));
-          white = max(white, flecks * vStreaks);
+          white = max(white, flecks * vStreaks * 0.0); // (the moving triangles show the current now)
           gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.93, 0.97, 0.98) * uWaterLit, white * 0.85);
           gl_FragColor.a = mix(gl_FragColor.a, 1.0, white * 0.7);
           // Sun glitter on the smooth stretches (not under a cloud's shadow), and rings in the rain.
@@ -196,12 +223,12 @@ export function createRiverLayer(skyColor, skyTop = new Color(0x7fb4e6)) {
           { float sr = splashRings(vRiverWorld); gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.93, 0.97, 1.0) * uWaterLit, sr); gl_FragColor.a = max(gl_FragColor.a, sr); } // (splashes' rings: see Traces)
           gl_FragColor.a *= vMouth; // (giving way to the lake or sea it runs into)
           // (In little squares, close to, as the lakes are: see pixelWater.)
-          ${pixelShade('vRiverWorld')}
+          ${pixelShade('(vRiverWorld - rdrift)')}
         }
         #include <fog_fragment>`,
       );
   };
-  material.customProgramCacheKey = () => 'river-v7';
+  material.customProgramCacheKey = () => 'river-v8';
   addDigWaterMask(material); // (not over ground you've dug: the water let in fills it there. See DigLayer.)
   seasonalWater(material); // ponds freeze in winter
 

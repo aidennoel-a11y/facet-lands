@@ -28,7 +28,7 @@ import { surgeAt } from './world/caves/lavaSurge.js';
 import { DIG_CELL, Digging } from './world/Digging.js';
 import { Tunnels } from './world/Tunnels.js';
 import { TunnelLayer } from './render/TunnelLayer.js';
-import { maskSheet, RealWater } from './world/RealWater.js';
+import { RealWater } from './world/RealWater.js';
 import { addDigMask, DigLayer } from './render/DigLayer.js';
 import { burnEggs, burnWeb, caveFocus, caveGlowLights, caveNightVision, caveTorch, createCaveLayer, eggsBurnt, eggsNear, pickEggs, pickWeb, roostFlocks, updateCaveLife, websNear } from './world/layers/CaveLayer.js';
 import { websBurnt } from './world/caves/CaveSystem.js';
@@ -307,8 +307,7 @@ const waterSim = new RealWater({
 });
 digging.onDig = (x, z) => waterSim.dugAt(x, z);
 // (The lakes' and rivers' sheets left out where the real water's drawn; the sea's kept, its waves and surf.)
-maskSheet(water.material, waterSim, true);
-maskSheet(rivers.material, waterSim);
+waterSim.enabled = false; // (switched off: see the note at the Game below)
 // Leaves drifting down from the trees round about (see FallingLeaves).
 const fallingLeaves = new FallingLeaves(scene);
 // The animals (deer, bison, rabbits, birds), and the bees, their nests and the fireflies.
@@ -2030,8 +2029,10 @@ torches.loadWorld(WORLD.seed);
 const geese = new Geese(scene); // (skeins of geese passing over, spring and autumn)
 
 const game = new Game({
-  digging,
-  waterSim,
+  // (No digging, and no simulated water: the water's all the land's own, drawn in its little triangles.
+  // See docs/real-water-plan.md.)
+  digging: null,
+  waterSim: null,
   scene, camera, controls, chunks, trees, rocks, logs, mushrooms, fish, traces, torches, wildlife, sound, config: WORLD,
   solidHit: (origin, direction, reach) => solidHit(origin, direction, reach),
   readTracks: (x, z, r) => readTracks(x, z, r),

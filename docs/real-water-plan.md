@@ -141,3 +141,6 @@ Also in this version:
 - The land's own water (lakes, ponds, rivers, falls, the sea), where it isn't dug, is always drawn by its own sheets, exactly as before the real water. The real water still works it out underneath (so it runs into anything dug) but isn't drawn there.
 - The real water is drawn only where the ground's dug, or where water's been poured on land; only there are the sheets left out.
 - So steep creeks, cascade steps, pool levels and waterfall lips are the land's own again, with nothing cutting through them.
+
+## v339: switched off, with digging
+At the player's word: no digging (shovel down, tunnels) and no simulated water. The code's kept (RealWater, Digging, Tunnels, DigLayer, TunnelLayer) but the game's given none (`digging: null, waterSim: null`, the sim's `enabled` false, the sheets unmasked); the shovel's no longer made. What stays is the look: every water drawn in its little triangles, and the rivers' triangles riding the current downstream (RiverLayer: riverDrift), each triangle its own flat facet.

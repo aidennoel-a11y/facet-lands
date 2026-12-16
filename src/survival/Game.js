@@ -1726,7 +1726,7 @@ export class Game {
       if (plotAt?.type === 'plot') return this.hotbar?.flash(this.#structureText(plotAt));
       return this.#dig(i);
     }
-    if (s.id === 'shovel') return this.#shovel(i, origin, direction);
+    if (s.id === 'shovel') return this.digging ? this.#shovel(i, origin, direction) : this.hotbar?.flash('No digging any more: the shovel can be dropped');
     if (s.id === 'pail') return this.#bucket(s, origin, direction);
     if (AXES[s.id]) return this.#axe(i, origin, direction, AXES[s.id] * (1 + 0.06 * this.skillLevel('woodcutting')) * (s.honed > 0 ? 1.33 : 1));
     if (PICKS[s.id]) return this.#mine(i, origin, direction, PICKS[s.id] * (1 + 0.06 * this.skillLevel('mining')));
@@ -2957,7 +2957,7 @@ export class Game {
         // The ground itself: where it's stone (bare rock, or dug down to the stone), the pick bites into it.
         const ground = this.digging && !face?.cave ? this.#groundAlong(origin, direction, REACH + 0.3) : null;
         if (ground && this.digging.materialAt(ground.x, ground.z) === 'stone') return this.#digGround(i, ground, 'stone');
-        if (ground || face) this.hotbar?.flash('Earth here: dig it with a shovel. The pick is for stone: bare rock, a boulder, a vein of ore');
+        if (ground || face) this.hotbar?.flash(this.digging ? 'Earth here: dig it with a shovel. The pick is for stone: bare rock, a boulder, a vein of ore' : 'The pick is for stone: bare rock, a boulder, a vein of ore');
         return this.sound?.call('whoosh', 0, 0.2);
       }
       this.inventory.wear(i, 1);

@@ -5906,7 +5906,7 @@ export class TerrainGenerator {
     // water, never the earth and turf of the slopes round about.
     if (upness < 0.88 && ground > 20) {
       const lk = this.rivers.at(x, z, 18);
-      if (lk && lk.cliffs && height < lk.level + 20) {
+      if (lk && (lk.cliffs || lk.alpine || (lk.pond && ground > 40)) && height < lk.level + 20) { // (and any lake up in the hills: its steep sides bare stone, not earth)
         const c = LAKE_CLIFF[Math.floor(hash2(Math.floor(x / 2.5), Math.floor(height / 1.5), this.seed ^ 0x1a6e) * LAKE_CLIFF.length)];
         out.lerp(c, 0.9 * (1 - smoothstep(0.7, 0.88, upness)) * (1 - smoothstep(lk.level + 14, lk.level + 20, height)));
       }

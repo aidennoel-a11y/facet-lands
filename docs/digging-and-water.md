@@ -154,3 +154,5 @@ Loads 20% bigger:
 - Shovel: radius 0.34 m (was 0.28), 0.26 m deep (was 0.22).
 - Pickaxe down: radius 0.26 m (was 0.22), 0.17 m deep (was 0.14).
 - Tunnel loads: radius 0.53 m (shovel) and 0.43 m (pickaxe).
+
+**v339: digging taken out of the game** (the shovel no longer made; tunnels and digs off). See real-water-plan.md.
