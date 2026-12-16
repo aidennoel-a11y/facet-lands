@@ -345,7 +345,7 @@ export class RealWater {
             // (The sea: info.b its bed as it was, so dug ground under it, lower, is drawn from here.)
             // (Dry: left in, sunk under the ground, its see-through-ness fading it out to the water's edge
             // smoothly. A waterfall's steep face: the land's own falls drawn there instead.)
-            vSimHide = (si.a < 0.5 || (si.g > 0.5 && si.g < 1.5 && sg > si.b - 0.03) || realSteep(uSimWater, uSimGround, uSimInfo, aSimUv) > 0.5) ? 1.0 : 0.0;
+            vSimHide = (si.a < 0.5 || ((si.r > -9000.0 || si.g > 0.5) && sg > si.b - 0.03)) ? 1.0 : 0.0;
             vSimDry = sd < 0.004 ? 1.0 : 0.0;
             vSimEdge = realEdge(aSimUv);
             vSimFlow = texture2D(uSimFlow, aSimUv).rg; // (a river's current)`,
@@ -375,7 +375,7 @@ export class RealWater {
           void main() {`);
     };
     const prevKey = m.customProgramCacheKey?.bind(m);
-    m.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|real-water-5`;
+    m.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|real-water-6`;
     this.mesh = new Mesh(g, m);
     this.mesh.name = 'real water';
     this.mesh.frustumCulled = false;
@@ -516,7 +516,7 @@ export class RealWater {
         this.ground[c * 4] = ground;
         this.info[c * 4] = nat ? nat.level : NONE;
         this.info[c * 4 + 1] = nat ? (nat.sea ? 1 : 2) : 0;
-        this.info[c * 4 + 2] = nat ? (nat.sea ? nat.bed : nat.level) : this.tableAt(x, z, surface); // (the sea: its bed as it was)
+        this.info[c * 4 + 2] = nat ? nat.bed : this.tableAt(x, z, surface); // (the land's own water: its bed as it was, so what's dug under it shows)
         this.info[c * 4 + 3] = was > 0.5 ? 1 : 2; // (2: just come, its water as it is straight away)
         this.freeze.array[c] = nat ? this.freezeAt(x, z) : 0;
         this.flowData[c * 4] = nat?.fx ?? 0;
@@ -740,12 +740,14 @@ export function maskSheet(material, real, keepSea = false) {
             bool seaKept = ri.g > 0.5 && ri.g < 1.5 && rg > ri.b - 0.03;
             // (Only the sheet lying at the real water's own height: a waterfall's curtain hanging down past
             // it, or a cascade's lower pool, kept whole.)
-            float rs = rd > 0.004 ? rg + rd : ri.r;
-            if (ri.a > 0.5 && !seaKept && (rd > 0.004 || ri.r > -9000.0) && abs(vRealXZ.y - rs) < 0.4 && realEdge(ruv) > 0.999 && realSteep(uRealWater, uRealGround, uRealInfo, ruv) < 0.5) discard;
+            // (The land's own water, undug, is always the sheet's: only where it's dug, or water's been poured
+            // on land, is the real water drawn, and only there is the sheet left out.)
+            bool undugOwn = (ri.r > -9000.0 || ri.g > 0.5) && rg > ri.b - 0.03;
+            if (ri.a > 0.5 && !seaKept && !undugOwn && rd > 0.004 && abs(vRealXZ.y - (rg + rd)) < 0.4 && realEdge(ruv) > 0.999) discard;
           }
         }`,
       );
   };
   const prevKey = material.customProgramCacheKey?.bind(material);
-  material.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|real-mask-6`;
+  material.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|real-mask-7`;
 }

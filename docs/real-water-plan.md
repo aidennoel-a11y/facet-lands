@@ -136,3 +136,8 @@ Also in this version:
 - A cascade's natural steps (natural levels differing > 0.2 m, two squares round) are left to the land's own falls.
 - Dry edge points of the real water sit level with the water next to them, under the bank, so the edge never rides up a slope.
 - The beach strip just above the sea (oceanness > 0.5, under sea level + 2.5 m) is the sea's: its own surf sheet drawn there, not a real-water film.
+
+## v338: one drawer for each water
+- The land's own water (lakes, ponds, rivers, falls, the sea), where it isn't dug, is always drawn by its own sheets, exactly as before the real water. The real water still works it out underneath (so it runs into anything dug) but isn't drawn there.
+- The real water is drawn only where the ground's dug, or where water's been poured on land; only there are the sheets left out.
+- So steep creeks, cascade steps, pool levels and waterfall lips are the land's own again, with nothing cutting through them.
