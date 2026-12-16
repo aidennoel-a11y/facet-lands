@@ -110,3 +110,22 @@ Rivers:
 - The water's half-metre squares (their shading and facets) slide downstream with the river's own current. Its way is taken in 16 steps and its speed in steps of 0.25 m/s, so a stretch of river moves as one.
 
 Not water: the user's first screenshot (x 1232, z 211) was a dry hollow with no water in the world's data at all.
+
+## v336
+
+User reports: square edges on lakes; asked for triangles to fit the game; broken Cascades waterfalls; a line where the real water ends; a broken creek; a ditch filling up by a creek; glare looking upstream.
+
+- **Triangles:** the water's facets are now little triangles (0.6 m squares cut corner to corner, which way by a hash, as the land's), for the sea, lakes, rivers and the real water alike (pixelWater.TRI_GLSL). The river's triangles slide downstream with its current.
+- **Lake edges:**
+  - The real water no longer cuts out square by square where it's dry: dry squares are sunk under the ground and faded out by depth.
+  - The sheets are left out wherever the real water is the land's own water's square, even where it's dry.
+- **The land's own water is held at its own level exactly:** lakes, ponds, rivers, creeks down a slope. A steep creek drained faster than it was topped up and showed its bed. Water still runs out of it into what's dug.
+- **Waterfalls:** where the water's surface drops more than 0.45 m from one square to the next, the real water isn't drawn and the land's own falls are.
+- **The area's edge:** over the last 12 m the real water fades out over the sheets, no line.
+- **Ground water** seeps only into ground that's been dug. The land's own hollows by a creek stay dry.
+- Tested at the user's spots (seed kfp2r1): lake edge, Cascades falls, creek. 0 errors.
+
+Also in this version:
+- Heather in patches some 20 to 40 m across, scattered, and thick in them.
+- Four new alpine flowers among the rest: moss campion, Indian paintbrush, edelweiss, globeflower (FlowerLayer.alpineClump).
+- Monsoon forest only within some 400 m of a real jungle and never on the mountains. It had come up in wet country near a temperate rainforest, in the mountains.
