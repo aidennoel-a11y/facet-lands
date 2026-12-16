@@ -56,6 +56,28 @@ const NONE = -1e4;
 const STEP = 1 / 90;
 const READ = 64; // (squares a side read back round you)
 
+const REAL_GLSL = /* glsl */ `
+// (Shared by the real water's surface and the sheets: see maskSheet.) Where the water's surface falls
+// steeply from a square to the next (a waterfall, a cascade's lip): there the land's own falls are drawn.
+float realSteep(sampler2D w, sampler2D g, vec2 uv) {
+  float px = 1.0 / ${SIZE.toFixed(1)};
+  float d = texture2D(w, uv).r;
+  if (d < 0.004) return 0.0;
+  float lvl = texture2D(g, uv).r + d, mx = 0.0;
+  for (int n = 0; n < 4; n++) {
+    vec2 q = uv + (n == 0 ? vec2(px, 0.0) : n == 1 ? vec2(-px, 0.0) : n == 2 ? vec2(0.0, px) : vec2(0.0, -px));
+    float nd = texture2D(w, q).r;
+    if (nd > 0.004) mx = max(mx, abs(texture2D(g, q).r + nd - lvl));
+  }
+  return step(0.45, mx);
+}
+// (How far in from the area's edge, faded over its last 12 m: the real water giving way to the sheets
+// gradually there, not along a line.)
+float realEdge(vec2 uv) {
+  return smoothstep(0.0, 12.0, min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y)) * ${SPAN.toFixed(1)});
+}
+`;
+
 const FULLSCREEN_VERT = /* glsl */ `
 varying vec2 vUv;
 void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
@@ -118,8 +140,10 @@ void main() {
   // The natural water: held towards its level (a river's in flood, higher).
   float target = info.r + (info.g > 1.5 ? uFlood : 0.0);
   float want = info.r > -9000.0 ? max(0.0, target - ground) : -1.0;
-  if (info.a > 1.5 && want >= 0.0) d = want; // (just come: as it is, straight away)
-  else if (want >= 0.0) d += (want - d) * 0.02;
+  // (The land's own water (a lake, a pond, a river, a creek's run down a slope, the sea): held at its own level
+  // exactly, as it is; water runs out of it into what's dug, and it stays as it is. Only water let in or
+  // poured, on ground that isn't the land's own water, is moved by the pipes alone.)
+  if (want >= 0.0) d = want;
   else {
     // The ground water: seeping into a hole dug down below it, slowly; or water on dry ground, soaking away.
     float table = info.b - ground;
@@ -278,6 +302,9 @@ export class RealWater {
           varying vec2 vSimFlow;
           uniform sampler2D uSimFlow;
           attribute vec2 aSimUv;
+          varying float vSimEdge;
+          varying float vSimDry;
+          ${REAL_GLSL}
           vec3 simPos;
           vec3 simRaw() { return position; }
           #define position simPos
@@ -291,7 +318,11 @@ export class RealWater {
             aDepth = sd;
             // (Not where it isn't worked out yet, nor where it's dry; nor the open sea itself, which has its own.)
             // (The sea: info.b its bed as it was, so dug ground under it, lower, is drawn from here.)
-            vSimHide = (si.a < 0.5 || sd < 0.004 || (si.g > 0.5 && si.g < 1.5 && sg > si.b - 0.03)) ? 1.0 : 0.0;
+            // (Dry: left in, sunk under the ground, its see-through-ness fading it out to the water's edge
+            // smoothly. A waterfall's steep face: the land's own falls drawn there instead.)
+            vSimHide = (si.a < 0.5 || (si.g > 0.5 && si.g < 1.5 && sg > si.b - 0.03) || realSteep(uSimWater, uSimGround, aSimUv) > 0.5) ? 1.0 : 0.0;
+            vSimDry = sd < 0.004 ? 1.0 : 0.0;
+            vSimEdge = realEdge(aSimUv);
             vSimFlow = texture2D(uSimFlow, aSimUv).rg; // (a river's current)`,
         )
         .replace(
@@ -301,14 +332,14 @@ export class RealWater {
             float speed = length(sw.gb);
             vec3 c = mix(uSimShallow, uSimDeep, smoothstep(-1.0, 16.0, sd));
             c = mix(c, vec3(0.85, 0.9, 0.92), smoothstep(1.2, 3.5, speed) * 0.5);
-            vColor = vec4(c, (0.6 + 0.38 * smoothstep(-0.5, 8.0, sd)) * smoothstep(0.0, 0.3, sd));
+            vColor = vec4(c, (0.6 + 0.38 * smoothstep(-0.5, 8.0, sd)) * smoothstep(0.0, 0.3, sd) * vSimEdge);
           }`,
         );
       shader.fragmentShader = shader.fragmentShader
-        .replace('void main() {', 'varying float vSimHide;\nvoid main() {\nif (vSimHide > 0.5) discard;')
+        .replace('void main() {', 'varying float vSimHide;\nvarying float vSimDry;\nvoid main() {\nif (vSimHide > 0.5 || vSimDry > 0.999) discard;')
         // (The water's squares carried downstream with a river's current, as it runs: see pixelWater. Its way
         // and speed taken in steps, so a stretch of river moves as one, not each square drifting apart.)
-        .replace(/floor\(vWorld \/ 0\.50\)/g, 'floor((vWorld - simDrift()) / 0.50)')
+        .replace(/triCentre\(vWorld\)/g, 'triCentre(vWorld - simDrift())')
         .replace('void main() {', `varying vec2 vSimFlow;
           vec2 simDrift() {
             float sp = length(vSimFlow);
@@ -319,7 +350,7 @@ export class RealWater {
           void main() {`);
     };
     const prevKey = m.customProgramCacheKey?.bind(m);
-    m.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|real-water-3`;
+    m.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|real-water-4`;
     this.mesh = new Mesh(g, m);
     this.mesh.name = 'real water';
     this.mesh.frustumCulled = false;
@@ -666,7 +697,7 @@ export function maskSheet(material, real, keepSea = false) {
       .replace('#include <common>', '#include <common>\nvarying vec2 vRealXZ;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRealXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec4 uRealArea;\nuniform sampler2D uRealInfo;\nuniform sampler2D uRealWater;\nuniform sampler2D uRealGround;\nvarying vec2 vRealXZ;')
+      .replace('#include <common>', '#include <common>\nuniform vec4 uRealArea;\nuniform sampler2D uRealInfo;\nuniform sampler2D uRealWater;\nuniform sampler2D uRealGround;\nvarying vec2 vRealXZ;\n' + REAL_GLSL)
       .replace(
         'void main() {',
         `void main() {
@@ -675,15 +706,17 @@ export function maskSheet(material, real, keepSea = false) {
           // it doesn't know of this water, the sheet's kept.)
           vec2 ruv = (vRealXZ - uRealArea.xy) / uRealArea.z;
           if (ruv.x > 0.0 && ruv.y > 0.0 && ruv.x < 1.0 && ruv.y < 1.0) {
-            // (Exactly where the real water's drawn (see its own hiding): worked out, with water, and not
-            // the open sea's undug bed, which keeps its own sheet.)
+            // (Exactly where the real water's drawn in full (see its own hiding): worked out; its water, or the
+            // land's own water's square, even dry; not the open sea's undug bed, which keeps its own sheet; not a
+            // waterfall's steep face; and in from the area's edge, where the two fade one into the other.)
             vec4 ri = texture2D(uRealInfo, ruv);
+            float rd = texture2D(uRealWater, ruv).r;
             bool seaKept = ri.g > 0.5 && ri.g < 1.5 && texture2D(uRealGround, ruv).r > ri.b - 0.03;
-            if (ri.a > 0.5 && texture2D(uRealWater, ruv).r > 0.004 && !seaKept) discard;
+            if (ri.a > 0.5 && !seaKept && (rd > 0.004 || ri.r > -9000.0) && realEdge(ruv) > 0.999 && realSteep(uRealWater, uRealGround, ruv) < 0.5) discard;
           }
         }`,
       );
   };
   const prevKey = material.customProgramCacheKey?.bind(material);
-  material.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|real-mask-4`;
+  material.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|real-mask-5`;
 }

@@ -1,6 +1,6 @@
 import { TORCH_GLINT, waterLit } from '../../render/torchGlint.js';
 import { addDigWaterMask } from '../../render/DigLayer.js';
-import { pixelShade } from '../../render/pixelWater.js';
+import { pixelShade, TRI_GLSL } from '../../render/pixelWater.js';
 import { boundsOf, throwReach } from '../../render/cullBounds.js';
 import {
   BoxGeometry,
@@ -124,6 +124,7 @@ export function createRiverLayer(skyColor, skyTop = new Color(0x7fb4e6)) {
                + waterNoise(vec2(q.x * 2.1 - run * 2.3, q.y * 2.8 - 7.0)) * 0.18;
         }
         ${SPARKLE_HEAD}
+        ${TRI_GLSL}
         ${RIPPLE_GLSL}`,
       )
       .replace(
@@ -200,7 +201,7 @@ export function createRiverLayer(skyColor, skyTop = new Color(0x7fb4e6)) {
         #include <fog_fragment>`,
       );
   };
-  material.customProgramCacheKey = () => 'river-v6';
+  material.customProgramCacheKey = () => 'river-v7';
   addDigWaterMask(material); // (not over ground you've dug: the water let in fills it there. See DigLayer.)
   seasonalWater(material); // ponds freeze in winter
 

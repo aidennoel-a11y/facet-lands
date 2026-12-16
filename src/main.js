@@ -294,7 +294,10 @@ const waterSim = new RealWater({
       if (waterTables.size > 20000) waterTables.clear();
       waterTables.set(key, t);
     }
-    return Math.max(chunks.baseHeightAt(x, z) - Math.max(0.6, t.down), t.near);
+    // (Ground water only seeps into ground that's been dug: the land's own hollows are as they are, dry.)
+    const base = chunks.baseHeightAt(x, z);
+    if (!(surface < base - 0.05)) return -1e4;
+    return Math.max(base - Math.max(0.6, t.down), t.near);
   },
   freezeAt: (x, z) => generator.getSeasonality(x, z) * (1 - generator.getOceanness(x, z)),
   ready: (x, z) => chunks.chunks.has(`${Math.floor(x / WORLD.chunkSize)},${Math.floor(z / WORLD.chunkSize)}`),

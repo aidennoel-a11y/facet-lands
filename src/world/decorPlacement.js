@@ -44,7 +44,8 @@ export function placeFlowers(generator, config, cx, cz, groundHeightAt, colours 
         sun = meadow > 0.05 ? generator.sunflowerAt?.(px, pz) ?? 0 : 0; // (one of the sunflower meadows?)
         high = Math.max(generator.getHighFlowers?.(px, pz) ?? 0, alp);
         stream = (meadow > 0.05 || high > 0) && !!generator.rivers?.at(px, pz, 8);
-        heath = high > 0 ? Math.max(0, Math.min(1, (generator.meadowNoise.noise2D(px * 0.006 + 71, pz * 0.006 - 33) + 0.1) * 2.5)) : 0;
+        // (Heather in patches some 20 to 40 m across, scattered: only the noise's peaks.)
+        heath = high > 0 ? Math.max(0, Math.min(1, (generator.meadowNoise.noise2D(px * 0.018 + 71, pz * 0.018 - 33) - 0.38) * 3.5)) : 0;
       }
       const isMeadow = keep <= 0.7 * meadow, isHigh = !isMeadow && keep < 0.75 * high;
       if (!isMeadow && !isHigh) continue;
@@ -66,11 +67,15 @@ export function placeFlowers(generator, config, cx, cz, groundHeightAt, colours 
         if (stream && generator.rivers.at(x0 + lx, z0 + lz, 2.5)) continue; // (never in a stream, nor right on its bank)
         if (generator.landmarks?.underWater(x0 + lx, z0 + lz, y)) continue; // (nor in a tarn)
         // (Heather on the flatter ground, from 110 m up, in its patches; the alpine flowers on the rest.)
-        const heather = y > 70 && surface.normalY > 0.93 && hash2(gi, gj, seed + 6) < heath * 0.5;
+        // (Heather thick in its patches.)
+        const heather = y > 70 && surface.normalY > 0.93 && hash2(gi, gj, seed + 6) < heath * 0.7;
         if (!heather && keep > (alp > 0.3 ? 0.75 : 0.3) * high) continue; // (the alpine flowers thinner than a meadow's)
         const tone = generator.meadowNoise.noise2D((x0 + lx) * 0.05, (z0 + lz) * 0.05) * 0.5 + 0.5;
-        const pick = heather ? 7 + Math.floor(hash2(gi, gj, seed + 7) * 3) : ALPINE[Math.floor((tone * 2 + hash2(gi, gj, seed + 3) * 1.4) % ALPINE.length)];
-        list.push(lx, y, lz, heather ? 0.8 + 0.6 * hash2(gi, gj, seed + 4) : 0.4 + 0.25 * hash2(gi, gj, seed + 4), hash2(gi, gj, seed + 5), pick, surface.normalX ?? 0, surface.normalZ ?? 0);
+        // (The rest: the stemmed alpine flowers, or, in drifts of their own by the tone, one of the low clumps:
+        // moss campion, paintbrush, edelweiss, globeflower. See FlowerLayer.alpineClump.)
+        const clump = !heather && hash2(gi, gj, seed + 8) < 0.45;
+        const pick = heather ? 7 + Math.floor(hash2(gi, gj, seed + 7) * 3) : clump ? 11 + (Math.floor(tone * 4 + hash2(gi, gj, seed + 9) * 1.3) % 4) : ALPINE[Math.floor((tone * 2 + hash2(gi, gj, seed + 3) * 1.4) % ALPINE.length)];
+        list.push(lx, y, lz, heather ? 0.8 + 0.6 * hash2(gi, gj, seed + 4) : clump ? 0.85 + 0.5 * hash2(gi, gj, seed + 4) : 0.4 + 0.25 * hash2(gi, gj, seed + 4), hash2(gi, gj, seed + 5), pick, surface.normalX ?? 0, surface.normalZ ?? 0);
         continue;
       }
       if (stream && generator.rivers.at(x0 + lx, z0 + lz, 1.5)) continue; // (not in a stream, nor right on its bank)

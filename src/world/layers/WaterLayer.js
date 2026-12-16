@@ -3,7 +3,7 @@ import { createTiler } from '../tileMerge.js';
 import { BufferAttribute, BufferGeometry, Color, DoubleSide, Group, Mesh, MeshPhongMaterial } from 'three';
 import { waterData } from '../waterData.js';
 import { addDigWaterMask } from '../../render/DigLayer.js';
-import { pixelShade, pixelSnap } from '../../render/pixelWater.js';
+import { pixelShade, pixelSnap, TRI_GLSL } from '../../render/pixelWater.js';
 import { windDirection, windStrength } from '../../render/wind.js';
 import { seasonUniforms } from '../../render/Seasons.js';
 import { SPARKLE_HEAD, sparkleUniforms } from '../../render/waterSparkle.js';
@@ -302,6 +302,7 @@ export function createWaterLayer({ resolution = 16, waveHeight = 0.45, skyColor 
           return waterNoise(p * 0.32 - d * 0.5) * 0.55 + waterNoise(p * 0.9 + vec2(-d.y, d.x) * 0.7) * 0.3 + waterNoise(p * 2.3 - d * 1.6) * 0.15;
         }
         ${SPARKLE_HEAD}
+        ${TRI_GLSL}
         ${RIPPLE_GLSL}`,
       )
       .replace(
@@ -410,7 +411,7 @@ export function createWaterLayer({ resolution = 16, waveHeight = 0.45, skyColor 
         #include <fog_fragment>`,
       );
   };
-  material.customProgramCacheKey = () => 'water-v5';
+  material.customProgramCacheKey = () => 'water-v6';
   // (The same water for what you let run, or pour out (see SimWaterLayer): not left out over what's dug, it fills it.)
   const simMaterial = new MeshPhongMaterial({ vertexColors: true, transparent: true, shininess: 140, specular: 0x9ab0c4, side: DoubleSide });
   simMaterial.onBeforeCompile = material.onBeforeCompile;

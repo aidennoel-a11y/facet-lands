@@ -671,7 +671,18 @@ export class TerrainGenerator {
       // jungle itself: so the two always meet, with nothing between.)
       const free = Math.min(1, own + out.savanna) * (1 - kj - km - kc - kb);
       const jungleShare = Math.min(free, out.jungle * (1 - kj - km - kc - kb));
-      const kmz = free - jungleShare > 0 ? this.#monsoonRing(x, z, jb, a) * (free - jungleShare) : 0;
+      let kmz = free - jungleShare > 0 ? this.#monsoonRing(x, z, jb, a) * (free - jungleShare) : 0;
+      if (kmz > 0) {
+        // (Only round a real jungle, one within some 400 m: never just in wet country that's only a little like
+        // a jungle's (a temperate rainforest's edge); and never up on the mountains.)
+        const jungleNear = this.#gridMemo('mzJungleNear', x, z, 128, (px, pz) => {
+          let m = 0;
+          for (const d of [0, 200, 400]) for (let k = 0; k < (d ? 10 : 1) && m < 1; k++) m = Math.max(m, this.#jungleAt128(px + Math.cos((k / 10) * Math.PI * 2) * d, pz + Math.sin((k / 10) * Math.PI * 2) * d));
+          return m;
+        });
+        const mtn = this.#gridMemo('mzMtn', x, z, 64, (px, pz) => this.getMountainness(px, pz));
+        kmz *= smoothstep(0.25, 0.6, jungleNear) * (1 - smoothstep(0.3, 0.55, mtn));
+      }
       // (Never on the jungle's own ground: only the rest of the green country.)
       const oakRoom = rest - kmz - jungleShare;
       const ko = oakRoom > 0 ? this.#oakLand(x, z) * oakRoom : 0;
