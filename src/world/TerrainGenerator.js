@@ -688,7 +688,8 @@ export class TerrainGenerator {
           return m;
         });
         const mtn = this.#gridMemo('mzMtn', x, z, 64, (px, pz) => this.getMountainness(px, pz));
-        kmz *= smoothstep(0.25, 0.6, jungleNear) * (1 - smoothstep(0.3, 0.55, mtn));
+        // (Up into hill country beside it too, as it wraps all round the jungle: off only the high mountains.)
+        kmz *= smoothstep(0.25, 0.6, jungleNear) * (1 - smoothstep(0.7, 0.9, mtn));
       }
       // (Never on the jungle's own ground: only the rest of the green country.)
       const oakRoom = rest - kmz - jungleShare;
@@ -2416,7 +2417,14 @@ export class TerrainGenerator {
       const heart = smoothstep(0.35, 0.8, hz);
       // (A plateau, broad and flat-topped, gently rolling: the canyons are cut down into it, see
       // #bhCarve.)
-      blackHills = hz * (36 + domes * 26) + heart * domes * this.#tors(x, z) + heart * this.#needles(x, z, domes);
+      // (A tableland: its edge an escarpment, the land stepping up sharply where the hills begin;
+      // and up on it, here and there, a second table standing higher again, stepped up on a broken
+      // rock face.)
+      const edge = smoothstep(0.28, 0.42, hz);
+      const n = this.hillsNoise.fbm(x * 0.0011 + 211, z * 0.0011 - 97, 2) + 0.08 * this.ruggedNoise.noise2D(x * 0.02, z * 0.02);
+      const table = 23 * smoothstep(0.18, 0.24, n) * smoothstep(0.5, 0.75, hz);
+      const face = (smoothstep(0.12, 0.2, n) - smoothstep(0.22, 0.3, n)) * smoothstep(0.5, 0.75, hz) + (smoothstep(0.24, 0.34, hz) - smoothstep(0.38, 0.5, hz));
+      blackHills = edge * (36 + domes * 22) + table + face * (1.4 * this.ruggedNoise.noise2D(x * 0.3, z * 0.3) + 0.7 * this.ruggedNoise.noise2D(x * 0.8 + 9, z * 0.8)) + heart * domes * this.#tors(x, z) + heart * this.#needles(x, z, domes);
     }
 
     // The Smoky Mountains: enormous rolling swells, like a dune sea's
@@ -5078,31 +5086,31 @@ export class TerrainGenerator {
   // limestone cliffs as the canyons' walls (columns, cracks, ledges), an apron of fallen rock
   // round its foot, pines on its top.
 
-  /** The butte of the 1.5 km cell (i, j), if it has one (remembered). */
+  /** The butte of the 1.1 km cell (i, j), if it has one (remembered). */
   #bhButteCell(i, j) {
     const cache = (this._bhButtes ??= new Map()), key = cellKey(i, j);
     let b = cache.get(key);
     if (b !== undefined) return b;
     b = null;
-    const s = this.seed ^ 0x3b77, C = 1500, h = (k) => hash2(i, j, s + k);
-    if (h(0) < 0.85) {
-      let x = 0, z = 0, R = 50 + 140 * h(3), fits = false;
+    const s = this.seed ^ 0x3b77, C = 1100, h = (k) => hash2(i, j, s + k);
+    if (h(0) < 0.9) {
+      let x = 0, z = 0, R = 110 + 190 * h(3), fits = false;
       // (The first of a few spots in the cell where it fits in the hills, a smaller butte if it must.)
       for (let k = 0; k < 8 && !fits; k++) {
         x = (i + 0.15 + 0.7 * hash2(i, j, s + 1 + k * 31)) * C;
         z = (j + 0.15 + 0.7 * hash2(i, j, s + 2 + k * 31)) * C;
-        if (k === 4) R = Math.max(50, R * 0.6);
+        if (k === 4) R = Math.max(100, R * 0.7);
         fits = this.#bhShare(x, z) > 0.5 && [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([u, v]) => this.#bhShare(x + u * R * 1.15, z + v * R * 1.15) > 0.3);
       }
       if (fits) {
         // (Clear of the canyons, its apron and all.)
         let clear = true;
         for (let k = 0; k < 9 && clear; k++) {
-          const a = (k / 8) * Math.PI * 2, r = k === 8 ? 0 : R + 90;
+          const a = (k / 8) * Math.PI * 2, r = k === 8 ? 0 : R * 0.6;
           const c = this.#bhCanyonZones(x + Math.cos(a) * r, z + Math.sin(a) * r);
           clear = !c || c.zone === 3;
         }
-        if (clear) b = { id: (i * 92821) ^ (j * 68917) ^ 0x5bd1, x, z, R, H: 30 + 35 * h(4), w: [h(5) * 6.28, h(6) * 6.28, h(7) * 6.28], base: undefined };
+        if (clear) b = { id: (i * 92821) ^ (j * 68917) ^ 0x5bd1, x, z, R, H: 24 + 22 * h(4), w: [h(5) * 6.28, h(6) * 6.28, h(7) * 6.28], base: undefined };
       }
     }
     if (cache.size > 4000) cache.clear();
@@ -5134,7 +5142,7 @@ export class TerrainGenerator {
 
   // Each butte near (x, z), with its cross-section there: fn(section, b).
   #bhButtes(x, z, fn) {
-    const C = 1500, ci = Math.floor(x / C), cj = Math.floor(z / C);
+    const C = 1100, ci = Math.floor(x / C), cj = Math.floor(z / C);
     for (let j = cj - 1; j <= cj + 1; j++) for (let i = ci - 1; i <= ci + 1; i++) {
       const b = this.#bhButteCell(i, j);
       if (!b) continue;
@@ -5160,7 +5168,7 @@ export class TerrainGenerator {
   /** The Black Hills' buttes whose middles are in the box: [{ x, z, R, H }]. */
   bhButtesIn(minX, minZ, maxX, maxZ) {
     const out = [];
-    for (let j = Math.floor(minZ / 1500); j <= Math.floor(maxZ / 1500); j++) for (let i = Math.floor(minX / 1500); i <= Math.floor(maxX / 1500); i++) {
+    for (let j = Math.floor(minZ / 1100); j <= Math.floor(maxZ / 1100); j++) for (let i = Math.floor(minX / 1100); i <= Math.floor(maxX / 1100); i++) {
       const b = this.#bhButteCell(i, j);
       if (b && b.x >= minX && b.x < maxX && b.z >= minZ && b.z < maxZ) out.push({ x: b.x, z: b.z, R: b.R, H: b.H });
     }
@@ -5517,6 +5525,20 @@ export class TerrainGenerator {
    *  - a bald dome: a smooth whaleback of bare granite, faintly banded
    *    where sheets of rock have peeled away.
    */
+  // (Whether the needle of cell (i, j), at (px, pz), stands clear of the canyons and buttes: remembered.)
+  #needleClear(i, j, px, pz) {
+    if (this._noCanyon || this._probing || this._riverWork) return true; // (the land before the canyons: as it was)
+    const cache = (this._needleClear ??= new Map()), key = cellKey(i, j);
+    let ok = cache.get(key);
+    if (ok === undefined) {
+      const c = this.#bhCanyonZones(px, pz);
+      ok = (!c || (c.zone === 3 && c.rimIn > 70)) && this.#bhButteRaise(px, pz) === -Infinity;
+      if (cache.size > 20000) cache.clear();
+      cache.set(key, ok);
+    }
+    return ok;
+  }
+
   #needles(x, z, domes) {
     const C = 70;
     const ci = Math.floor(x / C), cj = Math.floor(z / C);
@@ -5530,6 +5552,8 @@ export class TerrainGenerator {
         const pz = (j + 0.25 + 0.5 * hash2(i, j, s + 2)) * C;
         const dx = x - px, dz = z - pz;
         if (dx * dx + dz * dz > 45 * 45) continue;
+        // (None in or by a canyon, nor on a butte: well back from their edges.)
+        if (!this.#needleClear(i, j, px, pz)) continue;
         const kind = hash2(i, j, s + 5);
         const size = hash2(i, j, s + 4);
         // Ragged outlines: the rock is jointed and weathered, never a clean cylinder.
@@ -5605,7 +5629,7 @@ export class TerrainGenerator {
         best = Math.max(best, h);
       }
     }
-    return best;
+    return best * 0.45; // (no taller than the pines round them, or a little: never towers)
   }
 
   /**
@@ -6325,7 +6349,7 @@ export class TerrainGenerator {
     if (w.blackHills > 0.3 && !this._far) {
       const cy = this.bhCanyon(x, z), k = smoothstep(0.3, 0.6, w.blackHills);
       const face = 1 - smoothstep(0.55, 0.7, upness);
-      if ((cy.cliff || cy.talus || cy.rim > 0) && face > 0) {
+      if (face > 0) {
         tmpColor.copy(CANYON_LIME[Math.floor(hash2(Math.floor(height / 2.2), 7, this.seed ^ 0x1b3) * CANYON_LIME.length)]);
         const sk = hash2(Math.floor(cy.a / 1.6), cy.side, this.seed ^ 0x2c1);
         if (sk < 0.16) tmpColor.lerp(STREAK_GREY, 0.6);

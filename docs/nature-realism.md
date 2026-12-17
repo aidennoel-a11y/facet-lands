@@ -143,3 +143,15 @@ overhang; would need rock pieces of their own).
 - Buttes: flat-topped heights 100 to 380 m across and 30 to 65 m tall standing
   up out of the plateau, lobed outlines, the canyons' broken limestone cliffs
   round them, fallen rock at their feet, pines along their rims (`#bhButteCell`).
+
+## Built (v345, Dec 2026)
+
+- The Black Hills a tableland: their edge an escarpment (the land stepping up
+  sharply where the hills begin), and up on them here and there a second table
+  some 23 m higher on a broken rock face; every steep Black Hills face banded
+  limestone. Buttes bigger (220 to 600 m across), lower (24 to 46 m), more of
+  them. The granite needles under half as tall, and none in or by a canyon or
+  on a butte (one had stood 50 m over a canyon's rim).
+- The monsoon forest's band now wraps all the way round a jungle, up into the
+  hill country beside it too (it had been kept off anything a little hilly,
+  leaving those sides of a jungle bare of it); still never up a real mountain.

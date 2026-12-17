@@ -7,7 +7,7 @@ const DB = 'facet-lands-map';
 const STORE = 'tiles';
 const CAP = 3000; // tiles kept in all (about 20 KB each), the oldest let go past that
 // (Bumped whenever the map's pictures change, so old ones aren't shown.)
-export const MAP_LOOK = 'v344';
+export const MAP_LOOK = 'v345';
 
 export class MapCache {
   constructor() {
