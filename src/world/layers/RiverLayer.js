@@ -1,9 +1,8 @@
 import { TORCH_GLINT, waterLit } from '../../render/torchGlint.js';
-import { addDigWaterMask } from '../../render/DigLayer.js';
 import { pixelShade, pixelNear, TRI_GLSL } from '../../render/pixelWater.js';
 import { boundsOf, throwReach } from '../../render/cullBounds.js';
 import {
-  BoxGeometry,
+  Float32BufferAttribute,
   BufferAttribute,
   BufferGeometry,
   Group,
@@ -75,7 +74,8 @@ export function createRiverLayer(skyColor, skyTop = new Color(0x7fb4e6)) {
         varying float vMouth;
         varying vec4 vFlow;
         varying float vStreaks;
-        varying vec2 vRiverWorld;`,
+        varying vec2 vRiverWorld;
+        varying float vRiverY;`,
       )
       .replace(
         '#include <begin_vertex>',
@@ -84,6 +84,7 @@ export function createRiverLayer(skyColor, skyTop = new Color(0x7fb4e6)) {
         vStreaks = streaks;
         vMouth = aMouth;
         vRiverWorld = (modelMatrix * vec4(transformed, 1.0)).xz;
+        vRiverY = (modelMatrix * vec4(transformed, 1.0)).y;
         // (In flood: up the banks, all but where it's become the lake or the sea.)
         transformed.y += uFlood * ${FLOOD_RISE.toFixed(2)} * aMouth;
         // The current: little humps of water running downstream (quicker
@@ -108,6 +109,7 @@ export function createRiverLayer(skyColor, skyTop = new Color(0x7fb4e6)) {
         varying float vStreaks;
         varying float vMouth;
         varying vec2 vRiverWorld;
+        varying float vRiverY;
         float waterHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float waterNoise(vec2 p) {
           vec2 i = floor(p), f = fract(p);
@@ -125,14 +127,20 @@ export function createRiverLayer(skyColor, skyTop = new Color(0x7fb4e6)) {
         }
         ${SPARKLE_HEAD}
         ${TRI_GLSL}
-        // (How a value carried on the surface changes over the ground, per metre east and south.)
-        vec2 worldGrad(float f) {
-          vec2 wx = dFdx(vRiverWorld), wy = dFdy(vRiverWorld);
+        // (How a value carried on the surface changes per metre of a 2D frame laid on it: P.)
+        vec2 gradIn(vec2 P, float f) {
+          vec2 wx = dFdx(P), wy = dFdy(P);
           float det = wx.x * wy.y - wx.y * wy.x;
           if (abs(det) < 1e-9) return vec2(0.0);
           float ax = dFdx(f), ay = dFdy(f);
           return vec2(ax * wy.y - ay * wx.y, wx.x * ay - wy.x * ax) / det;
         }
+        // (Per metre east and south, over the ground.)
+        vec2 worldGrad(float f) { return gradIn(vRiverWorld, f); }
+        // The frame the little triangles are laid out in: the ground's (east, south), riding the
+        // current; or, on a fall's steep face, the face's own (across it, and up it), falling.
+        vec2 triP;
+        float triSteep;
         // Its little triangles carried downstream with the current, as the real water's are: the way
         // downstream from how the distance along the river changes over the ground, in steps of way and
         // speed, so a stretch moves as one.
@@ -163,9 +171,18 @@ export function createRiverLayer(skyColor, skyTop = new Color(0x7fb4e6)) {
           // triangle's a flat facet of its own, as the lakes' are; its slope's way still the river's.)
           rdrift = riverDrift();
           vec2 fpSmooth = fp;
+          vec3 nW = (vec4(geo, 0.0) * viewMatrix).xyz;
+          triSteep = 1.0 - smoothstep(0.45, 0.55, abs(nW.y));
+          if (abs(nW.y) < 0.55) {
+            // (A fall's face: across it (the way snapped to an eighth, so a face keeps one frame), and up
+            // it; its triangles tumbling down it as fast as the water falls.)
+            float a = floor(atan(nW.z, nW.x) / 0.7854 + 0.5) * 0.7854;
+            vec2 across = vec2(-sin(a), cos(a));
+            triP = vec2(dot(vRiverWorld, across), vRiverY + uTime * (3.0 + 2.0 * vFlow.z));
+          } else triP = vRiverWorld - rdrift;
           {
-            vec2 off = (triCentre(vRiverWorld - rdrift) + rdrift - vRiverWorld) * ${pixelNear};
-            fp += vec2(dot(worldGrad(fpSmooth.x), off), dot(worldGrad(fpSmooth.y), off));
+            vec2 off = (triCentre(triP) - triP) * ${pixelNear};
+            fp += vec2(dot(gradIn(triP, fpSmooth.x), off), dot(gradIn(triP, fpSmooth.y), off));
           }
           // (Its slope taken along and across the flow, then carried onto
           // the screen by the chain rule: smooth, where the screen
@@ -223,37 +240,56 @@ export function createRiverLayer(skyColor, skyTop = new Color(0x7fb4e6)) {
           { float sr = splashRings(vRiverWorld); gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.93, 0.97, 1.0) * uWaterLit, sr); gl_FragColor.a = max(gl_FragColor.a, sr); } // (splashes' rings: see Traces)
           gl_FragColor.a *= vMouth; // (giving way to the lake or sea it runs into)
           // (In little squares, close to, as the lakes are: see pixelWater.)
-          ${pixelShade('(vRiverWorld - rdrift)')}
+          ${pixelShade('triP')}
+          // (On a fall's face, white as it is, each triangle stands out more: brighter and darker in turn.)
+          if (triSteep > 0.0) {
+            float tph = fract(sin(dot(triCentre(triP) * 3.0, vec2(41.3, 289.1))) * 43758.5453);
+            gl_FragColor.rgb *= mix(1.0, 0.82 + 0.3 * tph, triSteep * ${pixelNear});
+          }
         }
         #include <fog_fragment>`,
       );
   };
-  material.customProgramCacheKey = () => 'river-v8';
-  addDigWaterMask(material); // (not over ground you've dug: the water let in fills it there. See DigLayer.)
+  material.customProgramCacheKey = () => 'river-v10';
   seasonalWater(material); // ponds freeze in winter
 
-  // Waterfall spray: little cubes, each flying on its own arc (start, velocity,
-  // how long it lives, when it starts) and shrinking away as it lands.
-  const cube = new BoxGeometry(1, 1, 1);
-  const sprayMaterial = new MeshLambertMaterial({ color: 0xeef7fa, emissive: 0x4a6068 });
+  // Waterfall spray: little flat triangles of water, each flying on its own arc (start, velocity,
+  // how long it lives, when it starts), tumbling over and over, and shrinking away as it lands.
+  const cube = new BufferGeometry();
+  cube.setAttribute('position', new Float32BufferAttribute([0, 0.76, 0, -0.66, -0.38, 0, 0.66, -0.38, 0], 3));
+  cube.setAttribute('normal', new Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1], 3));
+  const sprayMaterial = new MeshLambertMaterial({ color: 0xeef7fa, emissive: 0x4a6068, side: DoubleSide });
   sprayMaterial.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = uniforms.uTime;
     shader.uniforms.uWinter = seasonUniforms.uWinter;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uWinter;\nattribute vec3 aStart;\nattribute vec3 aVelocity;\nattribute vec3 aLife;\nattribute float aIce;')
+      .replace('#include <common>', `#include <common>
+uniform float uTime;
+uniform float uWinter;
+attribute vec3 aStart;
+attribute vec3 aVelocity;
+attribute vec3 aLife;
+attribute float aIce;
+// (A drop's tumble: turned about two ways at once, by its own phase and its age.)
+mat3 sprayTumble() {
+  float age = fract(uTime / aLife.x + aLife.y) * aLife.x;
+  float s1 = aLife.y * 40.0 + age * 5.0, s2 = aLife.y * 23.0 + age * 7.0;
+  mat3 a = mat3(cos(s1), 0.0, sin(s1), 0.0, 1.0, 0.0, -sin(s1), 0.0, cos(s1));
+  mat3 b = mat3(1.0, 0.0, 0.0, 0.0, cos(s2), sin(s2), 0.0, -sin(s2), cos(s2));
+  return a * b;
+}`)
+      .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = sprayTumble() * normal;')
       .replace(
         '#include <begin_vertex>',
         /* glsl */ `// aLife: x = lifetime (s), y = phase (0..1), z = size.
         float age = fract(uTime / aLife.x + aLife.y) * aLife.x;
         float k = age / aLife.x;
-        float spin = aLife.y * 40.0 + age * 3.0;
-        vec3 p = position;
-        p.xz = mat2(cos(spin), sin(spin), -sin(spin), cos(spin)) * p.xz;
+        vec3 p = sprayTumble() * position * 1.35;
         float frozen = 1.0 - aIce * smoothstep(0.35, 0.8, uWinter); // (none off a frozen fall)
         vec3 transformed = p * aLife.z * (1.0 - k * k) * frozen + aStart + aVelocity * age + vec3(0.0, -4.9 * age * age, 0.0);`,
       );
   };
-  sprayMaterial.customProgramCacheKey = () => 'spray-ice';
+  sprayMaterial.customProgramCacheKey = () => 'spray-tri';
 
   // Waterfall mist: soft, pale puffs billowing up from the foot of a fall,
   // swelling and thinning away, always facing you.

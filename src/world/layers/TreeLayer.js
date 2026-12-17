@@ -186,6 +186,21 @@ export function createTreeLayer({ rocks = null } = {}) {
      * (as placed), x, y, z (its foot, world), radius, height, bush,
      * distance }, or null.
      */
+    /** The kinds of tree and bush standing within r of (x, z): for the map's notes on the country. */
+    kindsNear(x, z, r) {
+      const size = layer.chunkSize, out = new Set();
+      if (!size) return out;
+      for (const group of groups.values()) {
+        const { placed, cx, cz } = group.userData;
+        if (!placed || Math.abs((cx + 0.5) * size - x) > r + size || Math.abs((cz + 0.5) * size - z) > r + size) continue;
+        for (const [type, list] of Object.entries(placed)) {
+          if (out.has(type)) continue;
+          for (const t of list) if (!t.removed && Math.hypot(cx * size + t.x - x, cz * size + t.z - z) < r) { out.add(type); break; }
+        }
+      }
+      return out;
+    },
+
     pick(origin, dir, reach) {
       const size = layer.chunkSize;
       if (!size) return null;

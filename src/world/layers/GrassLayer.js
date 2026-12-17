@@ -1,4 +1,3 @@
-import { digMask, digOrigin } from '../../render/DigLayer.js';
 import { BufferAttribute, BufferGeometry, DoubleSide, InstancedBufferAttribute, InstancedMesh, MeshLambertMaterial, Vector4 } from 'three';
 import { mulberry32 } from '../../noise/random.js';
 import { addWind } from '../../render/wind.js';
@@ -226,10 +225,8 @@ export function createGrassLayer(config, { far = false } = {}) {
     shader.uniforms.uBurnOrigin = cloudShadowUniforms.uBurnOrigin;
     shader.uniforms.uBurnSize = cloudShadowUniforms.uBurnSize;
     Object.assign(shader.uniforms, cutUniforms);
-    shader.uniforms.uDigMask = { value: digMask };
-    shader.uniforms.uDigOrigin = digOrigin;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\nuniform sampler2D uDigMask;\nuniform vec3 uDigOrigin;\nuniform vec4 uClearings[${GRASS_CLEARINGS}];\nuniform vec4 uPushers[${GRASS_PUSHERS}];\nuniform sampler2D uBurnMap;\nuniform vec2 uBurnOrigin;\nuniform float uBurnSize;\nuniform sampler2D uCutMap;\nuniform vec2 uCutOrigin;\nuniform float uCutSize;\nvarying float vBurnt;`)
+      .replace('#include <common>', `#include <common>\nuniform vec4 uClearings[${GRASS_CLEARINGS}];\nuniform vec4 uPushers[${GRASS_PUSHERS}];\nuniform sampler2D uBurnMap;\nuniform vec2 uBurnOrigin;\nuniform float uBurnSize;\nuniform sampler2D uCutMap;\nuniform vec2 uCutOrigin;\nuniform float uCutSize;\nvarying float vBurnt;`)
       .replace(
         '#include <project_vertex>',
         /* glsl */ `{
@@ -270,14 +267,6 @@ export function createGrassLayer(config, { far = false } = {}) {
           float cut = (cuv.x > 0.0 && cuv.y > 0.0 && cuv.x < 1.0 && cuv.y < 1.0) ? texture2D(uCutMap, cuv).r : 0.0;
           // (Cut: gone, down to the ground, coming back as it grows again.)
           keep *= 1.0 - cut;
-          // (Over ground you've dug, or right at its edge: gone, dug up with the earth. See DigLayer.)
-          float dug = 0.0;
-          for (int q = 0; q < 5; q++) {
-            vec2 o = q == 0 ? vec2(0.0) : vec2(q == 1 ? 0.3 : q == 2 ? -0.3 : 0.0, q == 3 ? 0.3 : q == 4 ? -0.3 : 0.0);
-            vec2 duv = (tuft + o - uDigOrigin.xy) / uDigOrigin.z;
-            if (duv.x > 0.0 && duv.y > 0.0 && duv.x < 1.0 && duv.y < 1.0) dug = max(dug, texture2D(uDigMask, duv).r);
-          }
-          keep *= 1.0 - step(0.5, dug);
           transformed *= keep;
         }
         #include <project_vertex>`,

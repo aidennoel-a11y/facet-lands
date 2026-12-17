@@ -9,7 +9,8 @@ import { Felling } from './Felling.js';
 import { GroundItems } from './GroundItems.js';
 import { Hud } from './Hud.js';
 import { Inventory } from './Inventory.js';
-import { BLADES, BLUEPRINT_MATS, GRINDS, ITEMS, RECIPES, RELICS, TIERS, stackOf, weightOf, tierOf, usesText } from './items.js';
+import { BiomeNotes } from '../ui/biomeNotes.js';
+import { BLADES, BLUEPRINT_MATS, GRINDS, ITEMS, RECIPES, RELICS, TIERS, TRANSPLANT_OF, TRANSPLANTS, stackOf, weightOf, tierOf, usesText } from './items.js';
 import { bobberModel, bowModel, ladderLean, pailModel } from './models.js';
 import { Structures } from './Structures.js';
 import { Survival } from './Survival.js';
@@ -211,6 +212,8 @@ export class Game {
     this.flying = []; // spears and arrows in flight: { kind, mesh, pos, vel, stack, life }
     this.ghosts = []; // (online: the others' in flight, only to be seen: see ghostShot)
     this.harvested = new Map(); // tree key -> time picked (the fruit comes again after a while)
+    this.seedlings = new Set(); // (the wild trees a young one's been dug from, with the shovel: one from each. See #shovel)
+    this.biomeNotes = new BiomeNotes(); // (what you've seen in each kind of country, for the map: see biomeNotes)
     this.time = 0;
     this.ruinChests = new Set(); // (the ruins' chests set out already: see ruinChest)
     this.crownTaken = false; // (the last king's crown, off his head: see ruinChest)
@@ -316,6 +319,7 @@ export class Game {
     this.rocks?.removed.clear();
     this.mushrooms?.taken.clear();
     this.harvested.clear();
+    this.seedlings.clear();
     this.pickedAt?.clear();
     for (const v of seasonUniforms.uPicked.value) v.set(1e9, 1e9);
     this.#getOff();
@@ -327,6 +331,8 @@ export class Game {
     }
     for (const k of saved?.taken ?? []) this.items.taken.add(k);
     for (const k of saved?.felled ?? []) this.trees.removed.add(k);
+    for (const k of saved?.seedlings ?? []) this.seedlings.add(k);
+    this.biomeNotes.load(saved?.biomeNotes);
     for (const k of saved?.broken ?? []) this.rocks?.removed.add(k);
     this.treeFinds.load(saved?.finds);
     this.worldDays = saved?.worldDays ?? 0;
@@ -339,9 +345,6 @@ export class Game {
       this.shrooms.cut.clear();
       for (const k of saved?.shrooms ?? []) this.shrooms.cut.add(k);
     }
-    this.digging?.load(saved?.digs ?? []);
-    this.digging?.tunnels?.load(saved?.tunnels ?? []);
-    this.waterSim?.load(saved?.water ?? []);
     if (this.eggs) {
       this.eggs.burnt.clear();
       for (const k of saved?.eggs ?? []) this.eggs.burnt.add(k);
@@ -399,7 +402,7 @@ export class Game {
   save() {
     if (this.seed === null || !this.saveKey) return; // (a testing world is never saved)
     const data = {
-      structures: this.structures.toJSON(), taken: [...this.items.taken], felled: [...this.trees.removed], broken: [...(this.rocks?.removed ?? [])], finds: this.treeFinds.toJSON(), worldDays: +(this.worldDays ?? 0).toFixed(3), stormPaths: this.stormPaths ?? [], stumps: this.felling.stumpsJSON(),
+      structures: this.structures.toJSON(), taken: [...this.items.taken], felled: [...this.trees.removed], seedlings: [...this.seedlings], biomeNotes: this.biomeNotes.toJSON(), broken: [...(this.rocks?.removed ?? [])], finds: this.treeFinds.toJSON(), worldDays: +(this.worldDays ?? 0).toFixed(3), stormPaths: this.stormPaths ?? [], stumps: this.felling.stumpsJSON(),
       mushrooms: [...(this.mushrooms?.taken ?? [])],
       tame: this.wildlife.tameJSON(),
       bosses: this.wildlife.bossJSON(),
@@ -409,9 +412,6 @@ export class Game {
       cut: this.cutJSON?.() ?? null,
       shrooms: this.shrooms ? [...this.shrooms.cut] : [],
       eggs: this.eggs ? [...this.eggs.burnt] : [],
-      digs: this.digging?.toJSON() ?? [],
-      tunnels: this.digging?.tunnels?.toJSON() ?? [],
-      water: this.waterSim?.toJSON() ?? [],
       webs: this.eggs ? [...this.eggs.websBurnt] : [],
       ruins: { crown: this.crownTaken, chests: [...this.ruinChests], seen: [...this.ruinsSeen], waypoint: this.waypoint },
       explored: [...this.explored],
@@ -809,6 +809,7 @@ export class Game {
     if (need) return `Building the ${ITEMS[s.type]?.name.toLowerCase()} (stage ${need.index + 1} of ${need.of}: ${need.name}): bring ${this.#wantsText(need.wants)}`;
     const done = s.jobs?.some((j) => j.done);
     if (done) return `Take what's ready`;
+    if (TRANSPLANTS[s.type]) return (s.growth ?? 0) < 1 ? `${ITEMS[s.type].name}: ${Math.round((s.growth ?? 0) * 100)}% grown (Shift+Q: dig it up)` : `Your ${ITEMS[s.type].name.slice(6)}, grown (Shift+Q: dig it up)`;
     switch (s.type) {
       case 'chest': return s.ruinKey === 'keep:heart' ? 'The heart of the Royal Keep: open it' : 'Open the chest';
       case 'mural': return s.read ? `A mural of ${s.read}` : 'An old mural of a great beast: look closer';
@@ -894,6 +895,7 @@ export class Game {
       case 'dock': return 'Your dock: walk out on it over the water';
       case 'lanternPost': return 'A lantern post: lit from dusk to dawn (Shift+Q: take it down)';
       case 'flowerBed': return 'A flower bed: bees about it make more honey in your bee boxes near by';
+      case 'wildflowers': return 'Wildflowers: bees about them make more honey in your bee boxes near by (Shift+Q: dig them up)';
       case 'campfire':
       case 'fireplace':
       case 'chimneyWall':
@@ -1279,6 +1281,7 @@ export class Game {
       this.sound?.call('pickup', 0, 0.5), this.#reach();
       return this.hotbar?.flash(done.map((st) => ITEMS[st.id].name).join(', '));
     }
+    if (TRANSPLANTS[s.type] || s.type === 'wildflowers') return this.hotbar?.flash(this.#structureText(s));
     switch (s.type) {
       case 'keepAltar':
         return this.#offer(s);
@@ -1726,7 +1729,7 @@ export class Game {
       if (plotAt?.type === 'plot') return this.hotbar?.flash(this.#structureText(plotAt));
       return this.#dig(i);
     }
-    if (s.id === 'shovel') return this.digging ? this.#shovel(i, origin, direction) : this.hotbar?.flash('No digging any more: the shovel can be dropped');
+    if (s.id === 'shovel') return this.#shovel(i, origin, direction);
     if (s.id === 'pail') return this.#bucket(s, origin, direction);
     if (AXES[s.id]) return this.#axe(i, origin, direction, AXES[s.id] * (1 + 0.06 * this.skillLevel('woodcutting')) * (s.honed > 0 ? 1.33 : 1));
     if (PICKS[s.id]) return this.#mine(i, origin, direction, PICKS[s.id] * (1 + 0.06 * this.skillLevel('mining')));
@@ -2363,7 +2366,7 @@ export class Game {
         continue;
       }
       // (A flower bed of yours near by: more for them to work.)
-      const beds = this.structures.list.some((f) => f.type === 'flowerBed' && this.structures.isBuilt(f) && Math.hypot(f.x - s.x, f.z - s.z) < 15) ? 1.6 : 1;
+      const beds = this.structures.list.some((f) => ((f.type === 'flowerBed' && this.structures.isBuilt(f)) || f.type === 'wildflowers') && Math.hypot(f.x - s.x, f.z - s.z) < 15) ? 1.6 : 1;
       if (flowering > 0) {
         d.honey = Math.min(8, d.honey + (step / 720) * flowering * d.forage * beds);
         d.wax = Math.min(4, d.wax + (step / 2400) * flowering * d.forage);
@@ -2806,85 +2809,46 @@ export class Game {
     return null;
   }
 
-  // The shovel: a load of earth (or sand) dug out where you look, if it's
-  // in reach, the length and breadth of the blade, a hand's breadth or so
-  // deep. You stand to it a moment as you dig. (Down to the stone: past
-  // that, the pickaxe.)
+  // The shovel: a wild plant dug up, roots and all, to plant again at home. A young tree from the foot
+  // of the one you point at (one from each), a whole bush, or a clump of the wildflowers where you look.
   #shovel(i, origin, direction) {
-    if (!this.digging) return;
-    // (Into a hillside, a pit's side or a tunnel: a tunnel, dug on in. Down at the ground: dug down.)
-    const side = this.#tunnelHit(origin, direction, REACH);
-    if (side?.sideways) return this.#tunnel(i, side, direction, 'soil');
-    const ground = this.#groundAlong(origin, direction, REACH);
-    if (!ground) return this.hotbar?.flash('Point at the ground in front of you to dig');
-    if (this.digging.materialAt(ground.x, ground.z) === 'stone') return this.hotbar?.flash('Stone: break into it with a pickaxe');
-    this.#digGround(i, ground, 'soil');
-  }
-
-  // Where the look first meets the ground, tunnels and all (the land's surface, or a tunnel's wall,
-  // roof or floor): { x, y, z, distance, sideways }, sideways if it's one to tunnel into (a tunnel's
-  // own wall, a steep bank or hillside, or the ground looked at across rather than down at).
-  #tunnelHit(origin, direction, reach) {
-    const tunnels = this.digging?.tunnels;
-    if (!tunnels) return null;
-    const solid = (x, y, z) => {
-      const g = this.groundAt(x, z);
-      return Number.isFinite(g) && y <= g && tunnels.field(x, y, z) > 0;
-    };
-    let prev = 0.2;
-    for (let t = 0.2; t <= reach; t += 0.04) {
-      if (!solid(origin.x + direction.x * t, origin.y + direction.y * t, origin.z + direction.z * t)) {
-        prev = t;
-        continue;
-      }
-      let lo = prev, hi = t;
-      for (let k = 0; k < 5; k++) {
-        const m = (lo + hi) / 2;
-        if (solid(origin.x + direction.x * m, origin.y + direction.y * m, origin.z + direction.z * m)) hi = m;
-        else lo = m;
-      }
-      const x = origin.x + direction.x * hi, y = origin.y + direction.y * hi, z = origin.z + direction.z * hi;
-      const g = this.groundAt(x, z);
-      const inside = g - y > 0.25 || tunnels.field(x, y + 0.3, z) < 0 || tunnels.field(x, y - 0.3, z) < 0;
-      const slope = Math.max(Math.abs(this.groundAt(x + 0.3, z) - this.groundAt(x - 0.3, z)), Math.abs(this.groundAt(x, z + 0.3) - this.groundAt(x, z - 0.3))) / 0.6;
-      return { x, y, z, distance: hi, inside, sideways: inside || slope > 1 || direction.y > -0.4 };
+    const flash = (t) => this.hotbar?.flash(t);
+    const tree = this.trees.pick(origin, direction, REACH);
+    let id = null, at = null, what = null;
+    if (tree) {
+      id = TRANSPLANT_OF[tree.type] ?? null;
+      if (!id) return flash(tree.type === 'termiteMound' ? 'A termite mound: nothing to dig up' : 'Too old and deep-rooted to dig up');
+      if (!tree.bush && this.seedlings.has(tree.key)) return flash('No more young ones at its foot: try another');
+      at = { x: tree.x, y: tree.y, z: tree.z };
+      what = tree.bush ? 'Dug up whole, roots and all' : 'A young one dug from its foot, roots and all';
+    } else {
+      const ground = this.#groundAlong(origin, direction, REACH);
+      if (!ground) return flash('Point at a tree, a bush or wildflowers to dig them up');
+      const g = this.generator();
+      const flowers = Math.max(g.getMeadow?.(ground.x, ground.z) ?? 0, g.getHighFlowers?.(ground.x, ground.z) ?? 0, g.alpineMeadowAt?.(ground.x, ground.z) ?? 0);
+      if (flowers < 0.15) return flash('No wildflowers here: dig them up in a meadow. Or point at a tree or a bush');
+      if ((this.winter ?? 0) > 0.6) return flash('The flowers are dead back for the winter: dig them up in spring');
+      id = 'wildflowers';
+      at = ground;
+      what = 'A clump of wildflowers dug up';
     }
-    return null;
-  }
-
-  // A load dug out sideways (the shovel's of earth, the pick's of stone), on into a tunnel: see Tunnels.
-  #tunnel(i, hit, direction, what) {
+    if (this.inventory.room(id) < 1) return flash('Your hands are full');
     this.#animate('dig', 0.75);
     this.cooldown = 0.75;
     this.rootedUntil = this.time + 0.75;
     this.#later(0.32, () => {
-      const stone = what === 'stone', dig = this.digging, gen = dig.generator;
-      // (Each tool only its own: earth by the shovel, stone by the pick; the load cut off smoothly where
-      // the one meets the other, how far past that line a point is.)
-      const limit = (x, y, z) => {
-        const past = gen.getHeight(x, z) - y - dig.soilAt(x, z).soil; // (into the stone: above nothing)
-        return stone ? -past : past;
-      };
-      const under = (x, y, z) => y < this.groundAt(x, z);
-      const c = { x: hit.x + direction.x * 0.3, y: hit.y + direction.y * 0.3, z: hit.z + direction.z * 0.3 };
-      const took = dig.tunnels.carve(c.x, c.y, c.z, stone ? 0.43 : 0.53, limit, under); // (a fifth bigger than the first loads)
-      if (took < 0.004) return this.hotbar?.flash(stone ? 'Earth here: dig it with a shovel' : 'Stone: break into it with a pickaxe');
+      if (tree?.bush) this.trees.remove(tree);
+      else if (tree) this.seedlings.add(tree.key);
       this.inventory.wear(i, 1);
-      this.sound?.call(stone ? 'strike' : 'dig', 0, stone ? 0.6 : 0.55);
-      if (stone) {
-        this.sound?.call('pebbles', 0, 0.35);
-        this.wildlife.noise?.(c.x, c.z, 0.9);
-        // (Broken stone: a rock in hand now and then.)
-        this.tunnelRock = (this.tunnelRock ?? 0) + took;
-        if (this.tunnelRock > 0.35) (this.tunnelRock = 0), this.#give('rock', 1, { x: c.x, y: c.y + 0.3, z: c.z });
-      }
+      this.sound?.call('dig', 0, 0.55);
+      this.#give(id, 1, at);
       this.dirty = true;
+      flash(`${what}: ${ITEMS[id].name}. Plant it where you like`);
     });
   }
 
-  // The bucket: dipped in water (a river, a lake, the sea, or water you've
-  // let run), it's full; full, it's emptied out where you look, and the water
-  // runs from there (watering what's growing where it goes). See WaterSim.
+  // The bucket: dipped in water (a river, a lake, the sea), it's full; full, it's emptied out
+  // where you look: thrown on a fire, it puts it out; on a plot, it waters it.
   #bucket(s, origin, direction) {
     const BUCKET = 0.08; // (m³: a big wooden bucket's worth)
     // (Where the look first meets water or the ground.)
@@ -2900,39 +2864,32 @@ export class Game {
     this.cooldown = 0.5;
     if (!s.full) {
       if (!wet) return this.hotbar?.flash('Dip it in water to fill it: a river, a lake, a pool');
-      // (Water you've let run: some of it taken up; a river, a lake or the sea: as much as it holds.)
-      if (wet.sim && this.waterSim.scoop(hit.x, hit.z, BUCKET) < BUCKET * 0.3) return this.hotbar?.flash('Too shallow to fill it here');
-      if (wet.sim) this.onWater?.('scoop', hit.x, hit.z, BUCKET);
       s.full = true;
       this.sound?.call('splash', 0, 0.4);
       this.dirty = true;
       return this.hotbar?.flash('A bucket of water: click to pour it out');
     }
-    if (wet && !wet.sim) return this.hotbar?.flash('Pour it out on the ground');
+    if (wet) return this.hotbar?.flash('Pour it out on the ground');
     s.full = false;
-    this.waterSim?.pour(hit.x, hit.z, BUCKET);
-    this.onWater?.('pour', hit.x, hit.z, BUCKET); // (online: the others' water too)
+    // (Thrown on a fire: a campfire, a fireplace or a furnace put out, or the wildfire there.)
+    const fire = this.structures.list.find((f) => f.lit && Math.hypot(f.x - hit.x, f.z - hit.z) < 1.6);
+    if (fire && this.structures.quench(fire)) {
+      this.sound?.call('splash', 0, 0.6);
+      this.onDouse?.(hit.x, hit.z, fire);
+      this.dirty = true;
+      return this.hotbar?.flash('The fire hisses out');
+    }
+    const n = this.wildfires?.douse(hit.x, hit.z, 3) ?? 0;
+    if (n) {
+      this.sound?.call('splash', 0, 0.7);
+      this.onDouse?.(hit.x, hit.z, null);
+      this.dirty = true;
+      return this.hotbar?.flash(n > 1 ? 'The flames hiss out: that patch is soaked, and won\'t catch again soon' : 'The flames hiss out');
+    }
     this.sound?.call('pour', 0, 0.6);
     // (Poured over a plot: watered, there and then.)
     for (const p of this.structures.list) if (p.type === 'plot' && Math.hypot(p.x - hit.x, p.z - hit.z) < 1.6) this.structures.water(p);
     this.dirty = true;
-  }
-
-  // One load dug (the shovel's of earth, the pick's of stone): the stroke, and you held still for it.
-  #digGround(i, ground, what) {
-    this.#animate('dig', 0.75);
-    this.cooldown = 0.75;
-    this.rootedUntil = this.time + 0.75;
-    this.#later(0.32, () => {
-      const stone = what === 'stone';
-      const took = this.digging.dig(ground.x, ground.z, stone ? 0.26 : 0.34, stone ? 0.17 : 0.26, what); // (a fifth bigger and deeper than the first loads)
-      if (!took) return this.hotbar?.flash(stone ? 'As deep as it goes: bedrock' : 'Down to the stone: the pickaxe from here');
-      this.inventory.wear(i, 1);
-      this.sound?.call(stone ? 'strike' : 'dig', 0, stone ? 0.6 : 0.55);
-      if (stone) this.sound?.call('pebbles', 0, 0.35);
-      if (stone) this.wildlife.noise?.(ground.x, ground.z, 0.9);
-      this.dirty = true;
-    });
   }
 
   #mine(i, origin, direction, power) {
@@ -2944,20 +2901,15 @@ export class Game {
       const boulder = this.#boulderAlong(origin, direction, REACH + 0.3);
       const face = this.solidHit(origin, direction, REACH + 0.3);
       const faceD = face ? face.point.distanceTo(origin) : Infinity;
-      let where = null, target = null, stone = null, side = null;
+      let where = null, target = null, stone = null;
       if (vein?.item.node && vein.distance <= Math.min(faceD, boulder?.distance ?? Infinity) + 0.4) {
         target = vein;
         where = new Vector3(vein.item.x, vein.item.y + 0.2, vein.item.z);
       } else if (boulder && boulder.distance <= faceD + 0.3) (where = boulder.point), (stone = boulder);
-      else if (!face?.cave && (side = this.#tunnelHit(origin, direction, REACH + 0.3)) && (side.inside || (side.sideways && this.digging.materialAt(side.x, side.z, this.digging.generator.getHeight(side.x, side.z) - side.y) === 'stone')) && side.distance <= faceD + 0.3) {
-        // (Into the stone of a tunnel, a pit's side or a hillside: dug on in. See #tunnel.)
-        return this.#tunnel(i, side, direction, 'stone');
-      } else if (face && (face.cave || face.normal.y < 0.6 || this.#mesaTop(face.point))) where = face.point; // (a mesa's top is bare caprock: you can break it, flat as it is)
+      else if (face && (face.cave || face.normal.y < 0.6 || this.#mesaTop(face.point))) where = face.point; // (a mesa's top is bare caprock: you can break it, flat as it is)
       if (!where) {
-        // The ground itself: where it's stone (bare rock, or dug down to the stone), the pick bites into it.
-        const ground = this.digging && !face?.cave ? this.#groundAlong(origin, direction, REACH + 0.3) : null;
-        if (ground && this.digging.materialAt(ground.x, ground.z) === 'stone') return this.#digGround(i, ground, 'stone');
-        if (ground || face) this.hotbar?.flash(this.digging ? 'Earth here: dig it with a shovel. The pick is for stone: bare rock, a boulder, a vein of ore' : 'The pick is for stone: bare rock, a boulder, a vein of ore');
+        const ground = !face?.cave ? this.#groundAlong(origin, direction, REACH + 0.3) : null;
+        if (ground || face) this.hotbar?.flash('The pick is for stone: bare rock, a boulder, a vein of ore');
         return this.sound?.call('whoosh', 0, 0.2);
       }
       this.inventory.wear(i, 1);
@@ -4731,6 +4683,7 @@ export class Game {
       }
       if (!prompt && held) {
         if (AXES[held.id] && (this.felling.pickFallen(origin, direction, REACH) || this.trees.pick(origin, direction, REACH) || this.shrooms?.pick(origin, direction, REACH))) prompt = '<kbd>Click</kbd> Chop';
+        else if (held.id === 'shovel' && TRANSPLANT_OF[this.trees.pick(origin, direction, REACH)?.type]) prompt = '<kbd>Click</kbd> Dig it up';
         if (PICKS[held.id] && this.#boulderAlong(origin, direction, REACH)) prompt = '<kbd>Click</kbd> Break rock';
         if (TORCHES.has(held.id) && this.eggs?.pick(origin, direction, REACH)) prompt = '<kbd>Click</kbd> Burn the egg sacs';
         else if (TORCHES.has(held.id) && this.eggs?.pickWeb(origin, direction, REACH)) prompt = '<kbd>Click</kbd> Burn the web';

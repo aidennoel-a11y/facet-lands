@@ -13,7 +13,8 @@ import { waterData } from './waterData.js';
 import { riverData, riverGrid } from './riverData.js';
 import { reedData } from './reedData.js';
 import { minimapPixels } from '../ui/minimapPixels.js';
-import { mapTile } from '../ui/mapLabels.js';
+import { MAP_INDEX, mapTile } from '../ui/mapLabels.js';
+import { trueMapPixels } from '../ui/trueMap.js';
 
 let world = null; // { seed, generator }
 const rocks = new Map(); // "cx,cz" -> rock candidates (recently used last)
@@ -105,7 +106,13 @@ self.onmessage = (event) => {
     // A tile of the big map.
     const { x0, z0, n, s } = event.data;
     const result = mapTile(g, x0, z0, n, s);
-    self.postMessage({ id, result }, [result.labels.buffer, result.shade.buffer]);
+    // (And, for the map in the land's own colours, those: see trueMap.)
+    if (event.data.colours) {
+      const wet = new Uint8Array(n * n);
+      for (let k = 0; k < wet.length; k++) wet[k] = result.labels[k] === MAP_INDEX.Ocean ? 2 : [MAP_INDEX.Lake, MAP_INDEX.River, MAP_INDEX.Creek].includes(result.labels[k]) ? 1 : 0;
+      result.rgb = trueMapPixels(g, config, x0, z0, n, s, wet);
+    }
+    self.postMessage({ id, result }, [result.labels.buffer, result.shade.buffer, ...(result.rgb ? [result.rgb.buffer] : [])]);
     return;
   }
   if (event.data.kind === 'minimap') {

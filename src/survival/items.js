@@ -189,7 +189,7 @@ export const ITEMS = {
   skis: { name: 'Skis', tool: true, durability: 400, weight: 3, group: 'Tools' }, // (held: on deep snow, after the winter's second snowfall, you slide)
   climbingPicks: { name: 'Climbing picks', tool: true, durability: 300, weight: 1.6, group: 'Tools' }, // (carried: rock too steep to walk, scrambled up)
   pail: { name: 'Bucket', tool: true, durability: 150, weight: 1, group: 'Tools' }, // (for water, milk and the like: Q on a tame nanny goat with it for milk)
-  shovel: { name: 'Shovel', tool: true, durability: 160, weight: 1.6, group: 'Tools' }, // (digs the earth, a load at a time: see Digging)
+  shovel: { name: 'Shovel', tool: true, durability: 160, weight: 1.6, group: 'Tools' }, // (digs up young trees, bushes and wildflowers, roots and all, to plant at home: see Game #shovel)
   fishingRod: { name: 'Fishing rod', tool: true, durability: 60, weight: 0.8, group: 'Tools' },
   waterskin: { name: 'Waterskin', tool: true, weight: 0.4, holds: 5, group: 'Tools' }, // (water: 0..5 drinks; clean or not)
   pot: { name: 'Iron pot', tool: true, durability: 60, weight: 2, group: 'Tools' },
@@ -362,6 +362,31 @@ for (const [kind, name] of Object.entries(SPAWNABLE)) {
 const BOSS_SPAWNABLE = { scar: 'Old Scar', greymane: 'Greymane', ghost: 'The Pale Ghost', oldBull: 'The Old Bull', thunderhead: 'Thunderhead', oldJaw: 'Old Jaw', kingmane: 'Kingmane', shadow: 'The Striped Shadow', rattler: 'The Old Rattler', ironhide: 'Ironhide', caveBear: 'The Cave Bear' };
 for (const [id, name] of Object.entries(BOSS_SPAWNABLE)) ITEMS[`spawn_boss_${id}`] = { name: `${name} spawner`, tool: true, spawns: id, boss: id, weight: 0, group: 'Spawners' };
 
+// Wild plants dug up with the shovel, roots and all, to plant at home (see Game #shovel): one item
+// for each kind of tree or bush, set down as a planting of its own that grows to that kind (see
+// Structures KINDS). Oaks, apple trees and berry bushes give the saplings and cuttings there were already.
+const TRANSPLANT_NAMES = {
+  cherryBlossom: 'cherry blossom', cherryRound: 'cherry', cypress: 'cypress', swampWillow: 'swamp willow', pine: 'pine', spruce: 'spruce', krummholz: 'mountain pine',
+  broadleaf: 'broadleaf tree', birch: 'birch', poplar: 'poplar', maple: 'maple', bush: 'wild bush', acacia: 'acacia', cactus: 'saguaro', smallCactus: 'small cactus',
+  dryBush: 'dry scrub', larch: 'larch', silverBirch: 'silver birch', aspen: 'aspen', baobab: 'baobab', joshuaTree: 'Joshua tree', ocotillo: 'ocotillo', treeFern: 'tree fern',
+  weepingWillow: 'weeping willow', mangrove: 'mangrove', jungleCanopy: 'jungle tree', junglePalm: 'palm', bamboo: 'bamboo', redwood: 'redwood', sitkaSpruce: 'Sitka spruce',
+  cedar: 'cedar', hemlock: 'hemlock', alder: 'alder', monsoonTree: 'monsoon tree', monsoonSal: 'sal tree', monsoonFig: 'fig tree', monsoonFlame: 'flame tree', monsoonMango: 'mango tree',
+  spinifex: 'spinifex', ghostGum: 'ghost gum', jacaranda: 'jacaranda', bristlecone: 'bristlecone pine', pricklyPear: 'prickly pear', bloomCactus: 'flowering cactus',
+  limberPine: 'limber pine', juniper: 'juniper', burOak: 'bur oak', elm: 'elm', cottonwood: 'cottonwood', redCedar: 'red cedar', sumac: 'sumac', dogwood: 'dogwood',
+};
+/** The wild kind a dug-up plant grows into, by item id: { young_birch: 'birch', ... }. */
+export const TRANSPLANTS = {};
+/** The item a wild tree or bush gives dug up, by its kind (null: too old, too big or not a plant to move). */
+export const TRANSPLANT_OF = { oak: 'sapling', appleTree: 'appleSapling', raspberryBush: 'berryCutting', blueberryBush: 'berryCutting', youngSitka: 'young_sitkaSpruce', sitkaMossy: 'young_sitkaSpruce', cedarMossy: 'young_cedar', hemlockMossy: 'young_hemlock' };
+for (const [kind, name] of Object.entries(TRANSPLANT_NAMES)) {
+  const id = `young_${kind}`;
+  ITEMS[id] = { name: `Young ${name}`, place: id, weight: 0.9, group: 'Farming' };
+  TRANSPLANTS[id] = kind;
+  TRANSPLANT_OF[kind] = id;
+}
+// (A clump of wildflowers dug from a meadow, planted where you like: bees about it make more honey, as by a flower bed.)
+ITEMS.wildflowers = { name: 'Wildflowers', place: 'wildflowers', weight: 0.4, group: 'Farming' };
+
 // Tools that can be put to the grindstone (their edges ground back), and how many times.
 export const GRINDS = 3;
 export const BLADES = new Set(['axe', 'spear', 'obsidianSpear', 'steelAxe', 'steelSpear', 'pickaxe', 'steelPickaxe', 'forgedAxe', 'forgedPickaxe', 'forgedSpear', 'shears', 'hoe']);
@@ -374,6 +399,7 @@ export const weightOf = (s) => (s ? (ITEMS[s.id]?.weight ?? 0.5) * s.count : 0);
 
 export const RECIPES = [
   { id: 'axe', needs: { stick: 2, rock: 2 }, note: 'Chops trees; a weapon at a pinch' },
+  { id: 'shovel', needs: { stick: 1, log: 1, vine: 1 }, note: 'A wooden spade: dig up a young tree from the foot of a wild one, a whole bush, or wildflowers in a meadow, roots and all, and plant them at home' },
   { id: 'pickaxe', needs: { stick: 2, rock: 3 }, note: 'Breaks rock: boulders (which break up and are gone) and rock faces give stone and flint; ore veins give their ore' },
   { id: 'spear', needs: { log: 1, rock: 1, vine: 1 }, note: 'Click to stab, right-click to throw' },
   { id: 'flintSteel', needs: { flint: 1, rock: 1 }, note: 'Flint struck on a hard rock: lights campfires and furnaces' },
@@ -617,7 +643,7 @@ export const BLUEPRINT_MATS = {};
  * in RECIPES is in one of them.
  */
 export const TIERS = [
-  { id: 'stone', name: 'Stone', tag: 'From the start', ids: ['glider', 'skis', 'axe', 'pickaxe', 'spear', 'obsidianSpear', 'sickle', 'torch', 'coalTorch', 'caveLamp', 'crystal', 'silkRope', 'bow', 'arrow', 'strawHat', 'fishingRod', 'bandage', 'campfire', 'flintSteel', 'hoe', 'rope', 'stake', 'flag', 'snare', 'fineFlintSteel', 'leanTo', 'strawBed'] },
+  { id: 'stone', name: 'Stone', tag: 'From the start', ids: ['glider', 'skis', 'axe', 'pickaxe', 'shovel', 'spear', 'obsidianSpear', 'sickle', 'torch', 'coalTorch', 'caveLamp', 'crystal', 'silkRope', 'bow', 'arrow', 'strawHat', 'fishingRod', 'bandage', 'campfire', 'flintSteel', 'hoe', 'rope', 'stake', 'flag', 'snare', 'fineFlintSteel', 'leanTo', 'strawBed'] },
   { id: 'camp', name: 'Camp', tag: 'Set down a campfire', unlock: 'campfire', ids: ['workbench', 'carpenterBench', 'gatehouse', 'fireplace', 'lanternPost', 'flowerBed', 'stall', 'hitchPost', 'trough', 'hayRack', 'dock', 'ditch', 'barnWall', 'barnWindow', 'barnDoor', 'barnRoof', 'redDye', 'whiteDye', 'blackDye', 'greenDye', 'yellowDye', 'glowDye', 'glowTonic', 'appleSapling', 'berryCutting', 'sapling', 'waterskin', 'waterFilter', 'logBridge', 'ropeBridge', 'chair', 'table', 'shelf', 'trophyRack', 'coop', 'sign', 'ladder', 'beeBox', 'candle', 'pail', 'cheese', 'boots', 'furBoots', 'gloves', 'furHat', 'longbow', 'fireArrow', 'quiver', 'backpack', 'saddlebags', 'repairBench', 'saltedMeat', 'saltedFish', 'dryingRack', 'tanningRack', 'coat', 'armour', 'leatherCap', 'camoCloak', 'furCloak', 'chest', 'bed', 'furnace', 'fence', 'fenceGate', 'wall', 'gate', 'roof', 'raft', 'grindstone', 'dough', 'stoneFloor', 'stoneWall', 'stoneStairs', 'stoneFence', 'chimney', 'chimneyWall', 'slateRoof', 'cellar', 'fishTrap', 'smokingRack', 'woodWindow', 'stoneWindow', 'logWall', 'logFloor', 'logStairs', 'logRoof', 'flatRoof', 'step', 'bedroll', 'logWindow', 'logDoor', 'stoneDoor', 'treePlatform', 'treeDeck', 'stiltFloor', 'rug', 'banner', 'gable', 'hatchFloor', 'seedPumpkin', 'greenhouse'] },
   { id: 'bronze', name: 'Bronze', tag: 'Smelt copper ore in a furnace, then tin with two copper bars: bronze', unlock: 'bronzeBar', ids: ['bellows', 'bronzeAxe', 'bronzePickaxe', 'bronzeSpear', 'bronzeSword', 'bronzeArmour', 'bronzeHelmet', 'armourStand', 'weaponRack', 'painting'] },
   { id: 'iron', name: 'Iron', tag: 'Smelt iron ore into a bar in a furnace fitted with bronze bellows, with charcoal (sticks charred in the furnace)', unlock: 'ironBar', ids: ['saltpetre', 'blackPowder', 'powderCharge', 'steelAxe', 'steelPickaxe', 'steelSpear', 'harpoon', 'pot', 'shears', 'saddle', 'anvil', 'masterBench', 'lantern', 'canoe', 'sailboat', 'climbingPicks', 'waterMill', 'windmill', 'fineDough'] },
@@ -973,3 +999,7 @@ ICONS.painting = `<path d="M5 7h22v18H5z" fill="#5a3a22"/><path d="M8 10h16v12H8
 ICONS.gable = `<path d="M3 26L29 26L29 10z" fill="#9a7048"/><path d="M8 26v-3M14 26v-6M20 26v-9M26 26v-12" stroke="#6a4c30"/>`;
 ICONS.hatchFloor = ICONS.woodFloor + '<path d="M12 15l6-3 6 3-6 3z" fill="#5a3c24"/>';
 ICONS.greenhouse = `<path d="M4 14l12-8 12 8v14H4z" fill="#bfe4ee" opacity="0.6"/><path d="M4 14l12-8 12 8M4 14v14h24V14M10 10v18M16 6v22M22 10v18" stroke="#6a4c30" stroke-width="1.4" fill="none"/>`;
+
+// (The young trees and bushes dug up: the sapling's own look. The wildflowers: a clump of heads.)
+for (const id of Object.keys(TRANSPLANTS)) ICONS[id] ??= ICONS.sapling;
+ICONS.wildflowers = `<path d="M10 29V16M16 29V12M22 29V17" stroke="#4f7a32" stroke-width="1.6"/><circle cx="10" cy="14" r="3.4" fill="#8a5cc9"/><circle cx="16" cy="10" r="3.4" fill="#f2d23c"/><circle cx="22" cy="15" r="3.4" fill="#d8322e"/><ellipse cx="16" cy="28" rx="10" ry="2.5" fill="#5a4030"/>`;

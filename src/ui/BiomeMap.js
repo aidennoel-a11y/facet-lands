@@ -2,7 +2,7 @@ import { paintFog } from './mapFog.js';
 import { MAP_LABELS } from './mapLabels.js';
 
 const TILE = 64; // samples per tile edge
-const SCALES = [4, 8, 16, 32, 64, 128]; // metres per sample (per map pixel)
+const SCALES = [2, 4, 8, 16, 32, 64, 128]; // metres per sample (per map pixel)
 const MAX_PENDING = 14; // map tiles being worked out at once (spread over the land's workers)
 const RGB = MAP_LABELS.map(([, c]) => [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)]);
 
@@ -21,6 +21,11 @@ const STYLE = `
 .biome-map .legend i { width: 14px; height: 14px; border-radius: 3px; flex: none; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3); }
 .biome-map .shows { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; }
 .biome-map .shows label { display: flex; align-items: center; gap: 5px; cursor: pointer; }
+.biome-map .modes { display: flex; gap: 4px; }
+.biome-map .modes button { all: unset; padding: 4px 9px; border-radius: 6px; cursor: pointer; background: rgba(255, 255, 255, 0.08); font-size: 12px; }
+.biome-map .modes button.on { background: rgba(255, 255, 255, 0.28); font-weight: 600; }
+.biome-map .notes { font-size: 12px; line-height: 1.45; opacity: 0.9; max-width: 260px; }
+.biome-map .notes b { opacity: 0.75; font-weight: 600; }
 .biome-map .close { all: unset; position: absolute; top: 14px; right: 18px; font-size: 22px; cursor: pointer; opacity: 0.8; }
 @media (max-width: 760px) { .biome-map { flex-direction: column; } .biome-map .side { max-height: 32vh; } }
 `;
@@ -37,7 +42,8 @@ const STYLE = `
  * @param teleport  (x, z) => take you there
  */
 export class BiomeMap {
-  constructor({ task, where, teleport, ruins, fog, keep, more, landmarks, wrecks, others, flags, territories }) {
+  constructor({ task, where, teleport, ruins, fog, keep, more, landmarks, wrecks, others, flags, territories, notes }) {
+    this.notes = notes; // ((label) => HTML: what's been seen in that kind of country, see biomeNotes)
     this.territories = territories; // (() => the great beasts' grounds marked: { x, z, r, name })
     this.flags = flags; // (() => the flags planted: { x, z, name, colour })
     this.others = others; // (() => the other players online: { x, z, heading, name, colour })
@@ -64,16 +70,37 @@ export class BiomeMap {
     this.root = document.createElement('div');
     this.root.className = 'biome-map';
     this.root.innerHTML = `<button class="close" aria-label="Close map">✕</button><canvas></canvas><div class="side"><div class="title">Map</div>
-      <div class="hint">Drag to look around · scroll to zoom · click to fly there · <b>B</b> closes</div><div class="where"></div><div class="shows"></div><div class="legend"></div></div>`;
+      <div class="hint">Drag to look around · scroll to zoom · click to fly there · <b>B</b> closes</div><div class="modes"><button data-mode="true">Real colours</button><button data-mode="dev">Developer</button></div><div class="where"></div><div class="notes"></div><div class="shows"></div><div class="legend"></div></div>`;
     document.body.append(this.root);
     this.canvas = this.root.querySelector('canvas');
     this.ctx = this.canvas.getContext('2d');
     this.whereEl = this.root.querySelector('.where');
+    this.notesEl = this.root.querySelector('.notes');
     // What's marked on it, each to show or hide (remembered): see draw.
     this.show = { ruins: true, keep: true, wrecks: true, landmarks: true };
     try {
       Object.assign(this.show, JSON.parse(localStorage.getItem('facet-lands:mapShow') ?? '{}'));
     } catch {}
+    // Two maps: the land in its own colours, as seen from high above, trees and all (see trueMap);
+    // or the developer's, each kind of country its own flat colour. (Remembered.)
+    this.mode = 'true';
+    try {
+      this.mode = localStorage.getItem('facet-lands:mapMode') === 'dev' ? 'dev' : 'true';
+    } catch {}
+    const modes = this.root.querySelectorAll('.modes button');
+    const showMode = () => modes.forEach((b) => b.classList.toggle('on', b.dataset.mode === this.mode));
+    showMode();
+    modes.forEach((b) =>
+      b.addEventListener('click', () => {
+        if (this.mode === b.dataset.mode) return;
+        this.mode = b.dataset.mode;
+        try {
+          localStorage.setItem('facet-lands:mapMode', this.mode);
+        } catch {}
+        showMode();
+        this.reset();
+      }),
+    );
     const shows = this.root.querySelector('.shows');
     for (const [key, name] of [['ruins', 'Ruins'], ['keep', 'Royal Keep'], ['landmarks', 'Landmarks'], ['wrecks', 'Wrecks']]) {
       const l = document.createElement('label');
@@ -174,7 +201,13 @@ export class BiomeMap {
     c.addEventListener('pointermove', (e) => {
       const [px, py] = pixel(e);
       const w = this.#toWorld(px, py);
-      this.whereEl.textContent = `${this.#labelAt(px, py) ?? '…'} · ${Math.round(w.x)}, ${Math.round(w.z)}`;
+      const label = this.#labelAt(px, py);
+      this.whereEl.textContent = `${label ?? '…'} · ${Math.round(w.x)}, ${Math.round(w.z)}`;
+      // (What's known of that kind of country: see biomeNotes. Only for where you've been, on a survival map.)
+      if (label !== this.notesFor) {
+        this.notesFor = label;
+        this.notesEl.innerHTML = label && this.notes ? this.notes(label) : '';
+      }
       if (!drag) return;
       const dx = px - drag.start[0], dy = py - drag.start[1];
       if (Math.hypot(dx, dy) > 4) drag.moved = true;
@@ -248,10 +281,10 @@ export class BiomeMap {
     const epoch = this.epoch;
     this.tiles.set(key, 'pending');
     this.pending++;
-    this.task({ kind: 'map', x0: tx * TILE * scale, z0: tz * TILE * scale, n: TILE, s: scale })
-      .then(({ labels, shade }) => {
-        if (epoch !== this.epoch) return; // (the old world's)
-        const tile = { labels, shade, canvas: document.createElement('canvas') };
+    this.task({ kind: 'map', x0: tx * TILE * scale, z0: tz * TILE * scale, n: TILE, s: scale, colours: this.mode === 'true' })
+      .then(({ labels, shade, rgb }) => {
+        if (epoch !== this.epoch) return; // (the old world's, or the other map's)
+        const tile = { labels, shade, rgb, canvas: document.createElement('canvas') };
         tile.canvas.width = tile.canvas.height = TILE;
         this.#paint(tile);
         this.tiles.set(key, tile);
@@ -279,8 +312,9 @@ export class BiomeMap {
     const ctx = tile.canvas.getContext('2d');
     const img = ctx.createImageData(TILE, TILE);
     for (let k = 0; k < TILE * TILE; k++) {
-      const c = RGB[tile.labels[k]] ?? [120, 120, 120];
-      const lit = 0.72 + (tile.shade[k] / 255) * 0.56;
+      // (The land's own colours, already lit; or the kind of country's colour, hill-shaded.)
+      const c = tile.rgb ? [tile.rgb[k * 3], tile.rgb[k * 3 + 1], tile.rgb[k * 3 + 2]] : RGB[tile.labels[k]] ?? [120, 120, 120];
+      const lit = tile.rgb ? 1 : 0.72 + (tile.shade[k] / 255) * 0.56;
       const dim = this.highlight >= 0 && tile.labels[k] !== this.highlight ? 0.3 : 1;
       img.data[k * 4] = Math.min(255, c[0] * lit * dim);
       img.data[k * 4 + 1] = Math.min(255, c[1] * lit * dim);

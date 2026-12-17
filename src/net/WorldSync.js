@@ -22,8 +22,7 @@ const EDIT_EVERY = 0.5;
 const SKY_EVERY = 2;
 const WILD_EVERY = 1 / 5;
 const SETS = ['felled', 'taken', 'mushrooms', 'broken', 'landmarks', 'shrooms', 'finds'];
-// (digs: the ground dug down, a 4 m tile at a time; tunnels: a 4 m block of tunnel. Each sent whole: see Digging, Tunnels.)
-const MAPS = ['stumps', 'structures', 'torches', 'drops', 'digs', 'tunnels'];
+const MAPS = ['stumps', 'structures', 'torches', 'drops'];
 
 // A structure's record, without what changes by the second (a fire's fuel
 // burning down, a crop growing), to tell when it's really been changed.
@@ -51,8 +50,8 @@ export class WorldSync {
       this.fx.push({ k: 'shot', ...f });
       this.emit('whoosh', f.p[0], f.p[2], 0.5, 1, true);
     };
-    // (Water poured out, or taken up in a bucket: for the others' water to do the same.)
-    this.game.onWater = (k, x, z, v) => this.online && this.fx.push({ k, x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100, v });
+    // (A wildfire put out with a bucket: put out for the others too.)
+    this.game.onDouse = (x, z, fire) => this.online && !fire && this.fx.push({ k: 'douse', x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100 });
     this.lightning.onBolt = (b) => this.online && this.mp.isHost && this.fx.push({ k: 'bolt', ...b });
   }
 
@@ -67,22 +66,6 @@ export class WorldSync {
     this.wasHost = null;
     this.crownsSent = new Set();
     this.crownWait = 0;
-    this.digCache = { version: -1, map: new Map() };
-    this.tunnelCache = { version: -1, map: new Map() };
-  }
-
-  // The digging (or tunnels), by tile: worked out again only when there's been more of it.
-  #cached(cache, source, keys, json) {
-    if (!source) return new Map();
-    if (cache.version !== source.version) {
-      cache.version = source.version;
-      cache.map = new Map();
-      for (const key of keys) {
-        const d = json(key);
-        if (d) cache.map.set(key, [{ k: key, d }, d]);
-      }
-    }
-    return cache.map;
   }
 
   get online() {
@@ -98,8 +81,6 @@ export class WorldSync {
       // (The giant mushrooms cut down; the nests and bees' nests robbed, and when.)
       shrooms: this.shrooms ?? new Set(), finds: new Set([...g.treeFinds.taken].map(([k, at]) => `${k}|${Math.round(at * 100) / 100}`)),
       stumps: new Map(), structures: new Map(), torches: new Map(), drops: new Map(),
-      digs: this.#cached(this.digCache, g.digging, g.digging?.tiles.keys() ?? [], (k) => g.digging.tileJSON(k)),
-      tunnels: this.#cached(this.tunnelCache, g.digging?.tunnels, g.digging?.tunnels?.blocks.keys() ?? [], (k) => g.digging.tunnels.blockJSON(k)),
     };
     for (const st of g.felling.stumpsJSON()) now.stumps.set(st.key, [{ k: st.key, ...st }, st.key]);
     for (const rec of g.structures.toJSON()) {
@@ -164,11 +145,6 @@ export class WorldSync {
       if (tilt) dropped.settled = true;
     }
     for (const key of e.del?.drops ?? []) (this.sent.drops.delete(key), g.items.removeDrop(key));
-    // (Someone else's digging: the tiles, and tunnel blocks, as they have them now.)
-    for (const rec of e.put?.digs ?? []) if (typeof rec.d === 'string') (this.sent.digs.set(rec.k, rec.d), g.digging?.putTile(rec.k, rec.d));
-    for (const rec of e.put?.tunnels ?? []) if (typeof rec.d === 'string') (this.sent.tunnels.set(rec.k, rec.d), g.digging?.tunnels?.putBlock(rec.k, rec.d));
-    for (const key of e.del?.digs ?? []) this.sent.digs.delete(key);
-    for (const key of e.del?.tunnels ?? []) this.sent.tunnels.delete(key);
   }
 
   #receive(msg) {
@@ -226,9 +202,7 @@ export class WorldSync {
       else if (f.k === 'poison') this.game.player.poison();
       return;
     }
-    // (Water someone's poured out, or dipped a bucket in: the same here. See WaterSim.)
-    if (f.k === 'pour' && [f.x, f.z, f.v].every(Number.isFinite)) return void this.game.waterSim?.pour(f.x, f.z, Math.min(1, f.v));
-    if (f.k === 'scoop' && [f.x, f.z, f.v].every(Number.isFinite)) return void this.game.waterSim?.scoop(f.x, f.z, Math.min(1, f.v));
+    if (f.k === 'douse' && Number.isFinite(f.x) && Number.isFinite(f.z)) return void this.game.wildfires?.douse(f.x, f.z, 3);
     if (f.k === 'chop' || f.k === 'fell' || f.k === 'trunk') {
       // (Someone else felling: the blows, the tree coming down, the trunk cut up.)
       this.game.felling.remote(f);

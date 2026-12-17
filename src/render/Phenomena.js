@@ -89,6 +89,20 @@ export class Wildfires {
     return f;
   }
 
+  /**
+   * Water thrown on the fire round (x, z) (a bucket's, within r): the cells burning there put out,
+   * and left wet, not to catch again for a while. Returns how many were put out.
+   */
+  douse(x, z, r = 3) {
+    let n = 0;
+    for (const c of [...this.burning]) {
+      if (Math.hypot((c.i + 0.5) * CELL - x, (c.k + 0.5) * CELL - z) > r + CELL * 0.71) continue;
+      this.#out(c);
+      n++;
+    }
+    return n;
+  }
+
   /** A fire at (x, y, z) (where lightning struck, and it caught; or set). */
   ignite(x, y, z, ground) {
     this.ground = ground ?? this.ground;

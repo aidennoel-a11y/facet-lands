@@ -981,6 +981,21 @@ export function plantingModel() {
   return b.build();
 }
 
+/** A clump of wildflowers dug from a meadow and planted again: a ring of earth, leafy stems, heads of many colours. */
+export function wildflowersModel() {
+  const b = new Parts(659);
+  b.add(new CylinderGeometry(0.42, 0.48, 0.05, 7), 0x5a4030, [0, 0.02, 0]);
+  const HEADS = [0x8a5cc9, 0xf2d23c, 0xf4f1e6, 0xd8322e, 0x4f7fd6, 0xe07ab8, 0xf29a3a];
+  for (let k = 0; k < 11; k++) {
+    const a = k * 2.39996, r = 0.08 + 0.3 * Math.sqrt((k + 0.5) / 11), x = Math.cos(a) * r, z = Math.sin(a) * r;
+    const h = 0.22 + 0.2 * b.rand();
+    b.add(new CylinderGeometry(0.008, 0.012, h, 3), 0x4f7a32, [x, h / 2, z], [0.15 * (b.rand() - 0.5), 0, 0.15 * (b.rand() - 0.5)]);
+    b.add(new ConeGeometry(0.05, 0.09, 3), 0x5c8a3a, [x * 1.1, 0.04, z * 1.1], [Math.PI, a, 0]); // (a leaf at its foot)
+    b.add(new OctahedronGeometry(0.045, 0), HEADS[k % HEADS.length], [x, h + 0.02, z], [0, a, 0], [1, 0.55, 1]);
+  }
+  return b.build();
+}
+
 /** A hen-house for turkeys and ducks: a little plank hut on legs, a ramp up, a nesting box with straw. */
 export function coopModel() {
   const b = new Parts(165);

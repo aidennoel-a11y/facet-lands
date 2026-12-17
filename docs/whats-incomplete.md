@@ -42,3 +42,27 @@ point to the earlier lists as in [gameplay-review.md](gameplay-review.md)
     and it washes up on another player's shore days later.
 15. **New:** orphaned young: when you kill a mother deer, boar or wolf, her
     young may be left behind and can be raised and tamed at home.
+
+## Built (v340, Dec 2026)
+
+- 1: the shovel digs up wild plants, roots and all: a young tree from the
+  foot of a wild one (one from each tree), a whole bush, or a clump of
+  wildflowers in a meadow. Each plants at home and grows into its own kind
+  (`TRANSPLANTS` in `src/survival/items.js`; `Game #shovel`). Oaks, apple
+  trees and berry bushes give the saplings and cuttings there were already.
+- 2: the digging, tunnels and simulated water taken out of the code
+  (Digging, Tunnels, DigLayer, TunnelLayer, RealWater deleted; online, digs
+  and poured water no longer sent).
+- 3: the bucket thrown on a lit campfire, fireplace or furnace puts it out;
+  on a wildfire, it puts out the burning ground there, which won't catch
+  again for a while (`Wildfires.douse`; shared online). Buildings don't
+  catch fire in the game, so there's nothing there to put out.
+- 12: waterfalls in triangles: on a fall's steep face the little triangles
+  are laid out across and up the face, and tumble down it; the spray is
+  flat triangles of water, tumbling (`RiverLayer`).
+- New (asked for): a second big map, in the land's own colours as seen from
+  high above, every tree's crown drawn close in (`src/ui/trueMap.js`); the
+  developer map is still there, a click away, and the map remembers which.
+- 9: the big map's notes on each kind of country: what's been seen growing,
+  living and lying about there, written in as you travel through it, shown
+  for the country under the pointer (`src/ui/biomeNotes.js`).

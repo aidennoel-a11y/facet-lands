@@ -9,9 +9,9 @@ import {
   furnaceModel, bellowsModel, GATE_DOOR_WIDTH, gateDoorModel, gateFrameModel, grindstoneModel, meatStripModel, plotModel, raftModel, ROOF_SIZE, roofModel,
   ropeLengthModel, ropePathModel, ropeStakeModel, stoneWallModel, stoneFenceModel, chimneyModel, CHIMNEY_TOP, slateRoofModel, woodFloorModel, stoneFloorModel, FLOOR_SIZE, FLOOR_TOP, cellarModel, fishTrapModel, smokingRackModel, stoneWindowModel, woodWindowModel, thatchRoofModel, slateRoofPieceModel, ROOF_RISE, snareModel, stakeModel, stretchedHideModel, tanningRackModel, WALL_LENGTH, wallModel,
   logWallModel, plankWallModel, cutStoneWallModel, logFloorModel, cutStoneFloorModel, logStairsModel, plankStairsModel, stoneStairsModel, cutStairsModel, STAIRS_LENGTH, STAIRS_WIDTH, STAIRS_RISE,
-  logRoofModel, shingleRoofModel, tileRoofModel, bedrollModel, strawBedModel, fancyBedModel, openWallModel, houseDoorModel, HOUSE_DOOR_WIDTH, altarModel, muralModel, altarSocket, altarStoneModel, leanToModel, waterFilterModel, repairBenchModel, workbenchModel, bridgeModel, bridgeSag, BRIDGE_WIDTH, chairModel, tableModel, shelfModel, trophyRackModel, plantingModel, waterMillModel, millWheelModel, windmillModel, windmillSailsModel, barnWallModel, barnDoorModel, barnRoofModel, stoneRoadModel, zipLineModel, ditchModel, gatehouseModel, fireplaceModel, chimneyWallModel, roofGableModel, flatRoofModel, withLogLift, stepModel, lanternPostModel, flowerBedModel, dockModel, coopModel, beeBoxModel, signModel, canoeModel, sailboatModel, ladderModel, ladderLean, RAISED_MODELS, wallFootingModel,
+  logRoofModel, shingleRoofModel, tileRoofModel, bedrollModel, strawBedModel, fancyBedModel, openWallModel, houseDoorModel, HOUSE_DOOR_WIDTH, altarModel, muralModel, altarSocket, altarStoneModel, leanToModel, waterFilterModel, repairBenchModel, workbenchModel, bridgeModel, bridgeSag, BRIDGE_WIDTH, chairModel, tableModel, shelfModel, trophyRackModel, plantingModel, wildflowersModel, waterMillModel, millWheelModel, windmillModel, windmillSailsModel, barnWallModel, barnDoorModel, barnRoofModel, stoneRoadModel, zipLineModel, ditchModel, gatehouseModel, fireplaceModel, chimneyWallModel, roofGableModel, flatRoofModel, withLogLift, stepModel, lanternPostModel, flowerBedModel, dockModel, coopModel, beeBoxModel, signModel, canoeModel, sailboatModel, ladderModel, ladderLean, RAISED_MODELS, wallFootingModel,
   greenhouseFrameModel, greenhouseGlassModel, armourStandModel, weaponRackModel, rugModel, paintingModel, bannerModel, BANNER_DESIGNS, flagModel, gableModel, hatchFloorModel, hatchLidModel, HATCH } from './models.js';
-import { BLUEPRINT_TYPES, RELICS, RELIC_COLOURS } from './items.js';
+import { BLUEPRINT_TYPES, RELICS, RELIC_COLOURS, TRANSPLANTS } from './items.js';
 import { splitPieces } from './blueprintPieces.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -169,6 +169,7 @@ const KINDS = {
   orchardApple: { make: plantingModel, circle: 0.25, tall: 3, grows: 'appleTree' },
   orchardBerry: { make: plantingModel, circle: 0, grows: 'raspberryBush' },
   plantedOak: { make: plantingModel, circle: 0.3, tall: 6, grows: 'oak' },
+  wildflowers: { make: wildflowersModel, circle: 0 }, // (dug from a meadow with the shovel: see Game #shovel)
   coop: { make: coopModel, box: [0.85, 0.7], tall: 1.6 },
   // (A stable's fittings: stall sides (they join like fences), a rail to tie a horse to, water and hay for them.)
   stall: { make: stallModel, box: [FENCE_LENGTH / 2, 0.1], tall: 1.6, line: 'fence', len: FENCE_LENGTH },
@@ -220,6 +221,9 @@ const KINDS = {
   // (A floor with a trapdoor: Q opens it; open, you can go up and down through it.)
   hatchFloor: { make: hatchFloorModel, box: [FLOOR_SIZE / 2, FLOOR_SIZE / 2], floor: true, steep: 1.6, hatch: true },
 };
+// (Every wild tree and bush dug up with the shovel, planted: grows into its own kind. See items TRANSPLANTS.)
+const BUSHES = new Set(['bush', 'dryBush', 'smallCactus', 'ocotillo', 'spinifex', 'pricklyPear', 'sumac', 'dogwood', 'bamboo', 'treeFern', 'bloomCactus']);
+for (const [id, kind] of Object.entries(TRANSPLANTS)) KINDS[id] = { make: plantingModel, circle: BUSHES.has(kind) ? 0 : 0.25, tall: BUSHES.has(kind) ? 0 : 4, grows: kind, growTime: BUSHES.has(kind) ? 1100 : 2200 };
 
 /**
  * What you've built: campfires, furnaces, palisade walls and gates,
@@ -1364,6 +1368,15 @@ export class Structures {
   // --- Fires, and what's worked on at them ---------------------------------------
 
   /** Lights a campfire or furnace (with flint and steel). Returns false if it has nothing to burn. */
+  /** Puts a fire out (a bucket of water thrown on it): its fuel kept, to light again once it's dried. */
+  quench(s) {
+    if (!s.lit) return false;
+    s.lit = false;
+    this.#douse(s);
+    this.onChange?.();
+    return true;
+  }
+
   light(s) {
     if (!KINDS[s.type].fire || s.lit || !this.isBuilt(s)) return false;
     if (s.fuel <= 0) s.fuel = s.burnt ? 0 : FUEL_START;
@@ -1629,7 +1642,7 @@ export class Structures {
       if (KINDS[s.type].grows && (s.growth ?? 0) < 1) {
         // A sapling growing: a few days to a tree (a bush sooner); not in the winter.
         const season = (ctx.winter ?? 0) > 0.6 ? 0 : 0.35 + 0.8 * (ctx.spring ?? 0) + 0.65 * (ctx.summer ?? 0) + 0.25 * (ctx.autumn ?? 0);
-        s.growth = Math.min(1, (s.growth ?? 0) + (dt * season * (1 + 0.4 * Math.min(1, ctx.rain ?? 0))) / (s.type === 'orchardBerry' ? 1100 : s.type === 'plantedOak' ? 1700 : 1900));
+        s.growth = Math.min(1, (s.growth ?? 0) + (dt * season * (1 + 0.4 * Math.min(1, ctx.rain ?? 0))) / (KINDS[s.type].growTime ?? (s.type === 'orchardBerry' ? 1100 : s.type === 'plantedOak' ? 1700 : 1900)));
         if (Math.floor(s.growth * 20) !== s.plantShown) (this.showPlant(s), this.onChange?.());
       }
       // (A plot by a ditch running from water: watered, always.)

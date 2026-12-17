@@ -2,7 +2,6 @@ import { ICE_GLSL, TORCH_GLINT, waterLit } from '../../render/torchGlint.js';
 import { createTiler } from '../tileMerge.js';
 import { BufferAttribute, BufferGeometry, Color, DoubleSide, Group, Mesh, MeshPhongMaterial } from 'three';
 import { waterData } from '../waterData.js';
-import { addDigWaterMask } from '../../render/DigLayer.js';
 import { pixelShade, pixelSnap, TRI_GLSL } from '../../render/pixelWater.js';
 import { windDirection, windStrength } from '../../render/wind.js';
 import { seasonUniforms } from '../../render/Seasons.js';
@@ -416,7 +415,6 @@ export function createWaterLayer({ resolution = 16, waveHeight = 0.45, skyColor 
   const simMaterial = new MeshPhongMaterial({ vertexColors: true, transparent: true, shininess: 140, specular: 0x9ab0c4, side: DoubleSide });
   simMaterial.onBeforeCompile = material.onBeforeCompile;
   simMaterial.customProgramCacheKey = () => 'water-v5-sim';
-  addDigWaterMask(material); // (not over ground you've dug: the water let in fills it there. See DigLayer.)
 
   // Far off (see TILE_LOD), the water of several chunks drawn as one (see tileMerge).
   const TILE_LOD = 2;

@@ -1,4 +1,3 @@
-import { dugDepth, dugDistance } from '../render/DigLayer.js';
 import { Box3, BufferAttribute, BufferGeometry, Group, Mesh } from 'three';
 import { buildChunkGeometry, chunkFromData } from './ChunkMesher.js';
 import { FADE_SECONDS, fadeCopy, fadeOpacity } from '../render/chunkFade.js';
@@ -903,9 +902,6 @@ export class ChunkManager {
     const mesh = new Mesh(geometry, this.material);
     mesh.name = 'ground';
     mesh.castShadow = true; // hills shade the valleys behind them
-    // (Its shadow left out over the squares you've dug, so light gets down into a hole: see DigLayer.)
-    mesh.customDepthMaterial = dugDepth;
-    mesh.customDistanceMaterial = dugDistance;
     mesh.userData.solid = true; // things (torches) can be placed on it
     mesh.receiveShadow = true;
     group.add(mesh);
@@ -1304,10 +1300,9 @@ export class ChunkManager {
     return this.chunks.has(`${Math.floor(x / chunkSize)},${Math.floor(z / chunkSize)}`);
   }
 
-  /** The ground at (x, z) as it's drawn: the land, less what you've dug there (see Digging). */
+  /** The ground at (x, z) as it's drawn. */
   groundHeightAt(x, z) {
-    const h = this.baseHeightAt(x, z);
-    return this.digging?.tiles.size ? h - this.digging.depthAt(x, z) : h;
+    return this.baseHeightAt(x, z);
   }
 
   /** The land's height at (x, z) as it's drawn, not counting what's been dug. */

@@ -639,6 +639,17 @@ export class GroundItems {
    * SMALL_FADE). Looked at again each time you've gone a few metres, or
    * the land's changed. (Within reach of your hand all are drawn.)
    */
+  /** What's lying about within r of (x, z), by kind (the ore veins, the herbs and the rest): for the map's notes. */
+  idsNear(x, z, r) {
+    const out = new Set();
+    for (const { group } of this.chunks.values()) {
+      for (const mesh of group.children) {
+        for (const it of mesh.userData.items ?? []) if (!it.gone && !it.key?.startsWith('cave:') && Math.abs(it.x - x) < r && Math.abs(it.z - z) < r) out.add(it.id);
+      }
+    }
+    return out;
+  }
+
   packNear(x, z) {
     if (!this.surfaceStale && this.packedNear && Math.hypot(x - this.packedNear.x, z - this.packedNear.z) < 5) return;
     this.packedNear = { x, z };

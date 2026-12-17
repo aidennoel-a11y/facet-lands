@@ -144,3 +144,9 @@ Also in this version:
 
 ## v339: switched off, with digging
 At the player's word: no digging (shovel down, tunnels) and no simulated water. The code's kept (RealWater, Digging, Tunnels, DigLayer, TunnelLayer) but the game's given none (`digging: null, waterSim: null`, the sim's `enabled` false, the sheets unmasked); the shovel's no longer made. What stays is the look: every water drawn in its little triangles, and the rivers' triangles riding the current downstream (RiverLayer: riverDrift), each triangle its own flat facet.
+
+## v340: taken out
+
+The simulated water (RealWater) and the digging it filled are now deleted
+from the code, not only switched off. The water is all the land's own, in
+its triangles. See whats-incomplete.md.
