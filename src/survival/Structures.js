@@ -222,7 +222,7 @@ const KINDS = {
   hatchFloor: { make: hatchFloorModel, box: [FLOOR_SIZE / 2, FLOOR_SIZE / 2], floor: true, steep: 1.6, hatch: true },
 };
 // (Every wild tree and bush dug up with the shovel, planted: grows into its own kind. See items TRANSPLANTS.)
-const BUSHES = new Set(['bush', 'dryBush', 'smallCactus', 'ocotillo', 'spinifex', 'pricklyPear', 'sumac', 'dogwood', 'bamboo', 'treeFern', 'bloomCactus']);
+const BUSHES = new Set(['bush', 'dryBush', 'smallCactus', 'ocotillo', 'spinifex', 'pricklyPear', 'sumac', 'dogwood', 'brush', 'bareBrush', 'bamboo', 'treeFern', 'bloomCactus']);
 for (const [id, kind] of Object.entries(TRANSPLANTS)) KINDS[id] = { make: plantingModel, circle: BUSHES.has(kind) ? 0 : 0.25, tall: BUSHES.has(kind) ? 0 : 4, grows: kind, growTime: BUSHES.has(kind) ? 1100 : 2200 };
 
 

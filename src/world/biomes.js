@@ -45,7 +45,6 @@ export const BIOMES = {
         { type: 'broadleaf', weight: 1, minHeight: 6, maxHeight: 55 },
         { type: 'oak', weight: 0.5, minHeight: 5, maxHeight: 70 },
         { type: 'poplar', weight: 0.35, minHeight: 5, maxHeight: 35 },
-        { type: 'maple', weight: 0.15, minHeight: 8, maxHeight: 50 },
         // (Birches mostly out in the parkland: see that biome.)
         { type: 'birch', weight: 0.15, minHeight: 6, maxHeight: 110 },
         { type: 'silverBirch', weight: 0.06, minHeight: 6, maxHeight: 90 },
@@ -118,7 +117,7 @@ export const BIOMES = {
       { height: 140, color: 0xa8959a }, // bare granite
       { height: 200, color: 0xb39fa0 },
     ],
-    cliff: 0xb09c9c, // pinkish-grey granite
+    cliff: 0xb09c9c, // pinkish-grey granite (the canyons' cliffs pale limestone, banded: see surfaceColor)
     cliffSlope: [0.7, 0.48],
     snowLine: 999,
     snow: 0xf1f4f7,
@@ -130,6 +129,9 @@ export const BIOMES = {
         { type: 'pine', weight: 2.4, minHeight: 8, maxHeight: 230 }, // ponderosa
         { type: 'spruce', weight: 0.5, minHeight: 60, maxHeight: 230 },
         { type: 'aspen', weight: 0.4, minHeight: 10, maxHeight: 160, grove: true }, // aspen stands
+        { type: 'birch', weight: 0.2, minHeight: 10, maxHeight: 160, grove: true }, // paper birch, among the aspens
+        { type: 'brush', weight: 0.35, minHeight: 5, maxHeight: 200 }, // young growth, chokecherry and serviceberry
+        { type: 'bareBrush', weight: 0.15, minHeight: 5, maxHeight: 200 },
         { type: 'oak', weight: 0.2, minHeight: 5, maxHeight: 90 }, // bur oak, low down
         { type: 'burOak', weight: 0.35, minHeight: 5, maxHeight: 90 },
         { type: 'redCedar', weight: 0.3, minHeight: 5, maxHeight: 120 },
@@ -142,7 +144,7 @@ export const BIOMES = {
   },
 
   // The Smoky Mountains: old worn-down mountains, rounded ridge after ridge
-  // under deep mixed forest (oak, maple, tulip poplar, hemlock and pine,
+  // under deep mixed forest (oak, tulip poplar, hemlock and pine,
   // spruce on the high crests), laurel thickets below; blue haze.
   smoky: {
     id: 'smoky',
@@ -170,7 +172,6 @@ export const BIOMES = {
       species: [
         { type: 'broadleaf', weight: 1, minHeight: -99, maxHeight: 150 },
         { type: 'oak', weight: 0.7, minHeight: -99, maxHeight: 140 },
-        { type: 'maple', weight: 0.6, minHeight: -99, maxHeight: 150 },
         { type: 'elm', weight: 0.25, minHeight: -99, maxHeight: 90 },
         { type: 'dogwood', weight: 0.3, minHeight: -99, maxHeight: 140 },
         { type: 'poplar', weight: 0.45, minHeight: -99, maxHeight: 110 },
@@ -335,7 +336,7 @@ export const BIOMES = {
 
   // Cherry blossom highlands: in some ranges, a band of lush rolling
   // foothills right at the mountains' feet, wooded with cherry trees
-  // in clouds of pink blossom, maples and pines among them.
+  // in clouds of pink blossom, pines among them.
   cherry: {
     id: 'cherry',
     name: 'Cherry blossom highlands',
@@ -360,7 +361,6 @@ export const BIOMES = {
       species: [
         { type: 'cherryBlossom', weight: 1.4, minHeight: -99, maxHeight: 999 },
         { type: 'cherryRound', weight: 1.2, minHeight: -99, maxHeight: 999 }, // (the older, rounder kind: the two together)
-        { type: 'maple', weight: 0.5, minHeight: 20, maxHeight: 999 },
         { type: 'pine', weight: 0.45, minHeight: 60, maxHeight: 999 },
         { type: 'bush', weight: 0.5, minHeight: -99, maxHeight: 999 },
       ],
@@ -538,19 +538,18 @@ export const BIOMES = {
         { type: 'burOak', weight: 0.8, minHeight: -99, maxHeight: 999 },
         { type: 'elm', weight: 0.3, minHeight: -99, maxHeight: 999 },
         { type: 'dogwood', weight: 0.2, minHeight: -99, maxHeight: 999 },
-        { type: 'maple', weight: 0.2, minHeight: -99, maxHeight: 999 },
         { type: 'bush', weight: 0.25, minHeight: -99, maxHeight: 999 },
         { type: 'appleTree', weight: 0.05, minHeight: -99, maxHeight: 999 },
       ],
     },
   },
 
-  // Birch and aspen parkland: open, tall, golden-green grassland with
-  // white-trunked groves of birch and aspen scattered over it, between the
-  // plains and the forests.
+  // Birch parkland: open, tall, golden-green grassland with white-trunked
+  // groves of birch scattered over it (birches only), between the plains
+  // and the forests.
   parkland: {
     id: 'parkland',
-    name: 'Birch & aspen parkland',
+    name: 'Birch parkland',
     palette: [
       { height: -Infinity, color: 0x7d8466 },
       { height: -14, color: 0xa99c72 },
@@ -573,17 +572,9 @@ export const BIOMES = {
       density: 0.2, // (open: groves and lone trees over the grass)
       clumped: true,
       species: [
-        { type: 'birch', weight: 1, minHeight: 4, maxHeight: 140 },
-        { type: 'silverBirch', weight: 0.5, minHeight: 4, maxHeight: 120 },
-        { type: 'aspen', weight: 0.9, minHeight: 4, maxHeight: 150 },
-        { type: 'bush', weight: 0.25, minHeight: 4, maxHeight: 130 },
-        { type: 'raspberryBush', weight: 0.12, minHeight: 4, maxHeight: 110 },
-        { type: 'pine', weight: 0.08, minHeight: 20, maxHeight: 150 },
-        { type: 'burOak', weight: 0.35, minHeight: 4, maxHeight: 90 }, // (lone spreading oaks out on the grass)
-        { type: 'cottonwood', weight: 0.15, minHeight: 4, maxHeight: 25 },
-        { type: 'redCedar', weight: 0.2, minHeight: 4, maxHeight: 110 },
-        { type: 'sumac', weight: 0.25, minHeight: 4, maxHeight: 100 },
-        { type: 'dogwood', weight: 0.2, minHeight: 4, maxHeight: 90 },
+        // (Birches only: white trunks and nothing else.)
+        { type: 'birch', weight: 1, minHeight: 4, maxHeight: 150 },
+        { type: 'silverBirch', weight: 0.5, minHeight: 4, maxHeight: 130 },
       ],
     },
   },
@@ -620,7 +611,6 @@ export const BIOMES = {
         { type: 'oak', weight: 0.5, minHeight: 4, maxHeight: 200 },
         { type: 'birch', weight: 0.4, minHeight: 4, maxHeight: 200 },
         { type: 'spruce', weight: 0.5, minHeight: 4, maxHeight: 200 },
-        { type: 'maple', weight: 0.4, minHeight: 4, maxHeight: 200 },
         { type: 'bush', weight: 0.7, minHeight: 4, maxHeight: 200 },
         { type: 'raspberryBush', weight: 0.2, minHeight: 4, maxHeight: 200 },
         { type: 'blueberryBush', weight: 0.15, minHeight: 4, maxHeight: 200 },

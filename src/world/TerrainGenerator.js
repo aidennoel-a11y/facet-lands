@@ -345,6 +345,11 @@ function trunkBox(P) {
 // The spacing (m) of the grid the country's weights are worked out on (see getBiomeWeights).
 const BIOME_GRID = 16;
 
+// (The grass kept green along the water in dry country: see surfaceColor.)
+const RIPARIAN_GREEN = new Color(0x6f9a43);
+// (The Black Hills' canyon walls: see surfaceColor.)
+const CANYON_LIME = [0xd8cfba, 0xcac0aa, 0xe0d8c4, 0xbfb49c, 0xd2c6a8].map((c) => new Color(c));
+
 export class TerrainGenerator {
   constructor(seed, config = { seaLevel: 2, chunkSize: 128 }) {
     this.seedText = String(seed); // as given, so a worker can rebuild the same world
@@ -2407,7 +2412,15 @@ export class TerrainGenerator {
     if (hz > 0) {
       const domes = Math.pow(smoothstep(-0.2, 0.7, this.hillsNoise.fbm(x * 0.0021, z * 0.0021, 3)), 1.4);
       const heart = smoothstep(0.35, 0.8, hz);
-      blackHills = hz * (22 + domes * 55) + heart * domes * this.#tors(x, z) + heart * this.#needles(x, z, domes);
+      // (And the canyons winding through them, as Spearfish Canyon does: a flat floor, forested
+      // slopes up from it, a band of sheer pale limestone cliff along the top. See bhCanyon.)
+      const cy = this.bhCanyon(x, z);
+      const rim = hz * (22 + domes * 55);
+      // (Some 50 to 90 m deep, the land beside them raised a little, a plateau they're cut into;
+      // their floors never much below the country round the hills.)
+      const deep = smoothstep(0.3, 0.7, hz);
+      const depth = cy.down * deep * Math.min(34 + 0.6 * rim, rim + 12);
+      blackHills = rim + 15 * deep * (1 - cy.down) - depth + (1 - cy.down) * heart * (domes * this.#tors(x, z) + this.#needles(x, z, domes));
     }
 
     // The Smoky Mountains: enormous rolling swells, like a dune sea's
@@ -4729,6 +4742,35 @@ export class TerrainGenerator {
   }
 
   /**
+   * Where a Black Hills canyon runs (see landHeight): `down`, how far down into it (x, z) is
+   * (0 up on the land beside it .. 1 its floor); `floor` (1 on its flat floor); `cliff` (1 in the
+   * band of sheer limestone along the top of its walls). Winding canyons a kilometre or two
+   * apart, each some 250 m from rim to rim.
+   */
+  bhCanyon(x, z) {
+    // (Along the winding line where a broad noise crosses zero; how far from it, in metres, from
+    // the noise's value over how fast it's changing there, so every canyon's the same width.)
+    const F = (px, pz) => {
+      const wx = px + 160 * this.hillsNoise.noise2D(px * 0.0021 - 51, pz * 0.0021 + 13), wz = pz + 160 * this.hillsNoise.noise2D(px * 0.0021 + 37, pz * 0.0021 - 88);
+      return this.hillsNoise.fbm(wx * 0.0007 + 71, wz * 0.0007 - 33, 2);
+    };
+    const f = F(x, z);
+    if (Math.abs(f) > 0.45) return { down: 0, floor: 0, cliff: 0 };
+    const gx = (F(x + 2, z) - F(x - 2, z)) / 4, gz = (F(x, z + 2) - F(x, z - 2)) / 4;
+    const d = Math.abs(f) / Math.max(Math.hypot(gx, gz), 1e-5);
+    if (d > 110) return { down: 0, floor: 0, cliff: 0 };
+    // (From the middle out: the flat floor; the wooded slope up from it, steepening, to six
+    // tenths of the way up; then the cliff, sheer, the rest of the way to the rim.)
+    let down;
+    if (d < 18) down = 1;
+    else if (d < 92) {
+      const t = (d - 18) / 74;
+      down = 1 - 0.6 * t * t * (1.4 - 0.4 * t);
+    } else down = 0.4 * (1 - smoothstep(92, 99, d));
+    return { down, floor: 1 - smoothstep(12, 22, d), cliff: smoothstep(89, 92, d) * (1 - smoothstep(99, 102, d)) };
+  }
+
+  /**
    * How far a Black Hills rock formation (needle, spires, fin, castle or
    * bald dome) rises out of the land at (x, z), in metres: bare rock where
    * nothing grows.
@@ -5632,6 +5674,8 @@ export class TerrainGenerator {
     // (A redwood forest's own: wherever it has much of a share, it's all
     // redwood, no other forest's trees mixed in at its edges.)
     if (w.redwood > 0.1) return this.biomes.redwood;
+    // (And the birch parkland's: wherever it's most of the country, all parkland, birches only.)
+    if (w.parkland > 0.5) return this.biomes.parkland;
     // (Nor palms anywhere near one: the jungle's and the mangrove coast's
     // trees are left out of the pick wherever the redwoods reach.)
     const skip = w.redwood > 0.005 ? (id) => id === 'mangrove' || id === 'jungle' : () => false;
@@ -5763,7 +5807,7 @@ export class TerrainGenerator {
     if (top === 'desert') return f.erg > 0.5 ? 'Dune sea' : f.mesa > 0.28 ? 'Mesas' : 'Desert';
     if (top === 'savanna') return f.mesa > 0.28 ? 'Mesas' : 'Savanna';
     if (f.escarp > 0.5 && f.escarpHeight > 4) return 'Escarpment';
-    if (top === 'parkland') return 'Birch & aspen parkland';
+    if (top === 'parkland') return 'Birch parkland';
     if (top === 'cascades') return 'Cascades';
     if (top === 'redwood') return 'Redwood forest';
     if (top === 'badlands') return 'Badlands';
@@ -5772,6 +5816,23 @@ export class TerrainGenerator {
     if (this.getForestDensity(x, z) > 0.55 || smoothstep(-0.41, 0.19, this.hillRegionNoise.fbm(x * 0.0007, z * 0.0007, 2)) > 0.6) return 'Forest';
     if (this.giantMeadowAt(x, z) > 0.5) return 'Giant flower meadow';
     return this.getMeadow(x, z) > 0.5 ? (this.sunflowerAt(x, z) > 0.5 ? 'Sunflower meadow' : 'Wildflower meadow') : 'Plains';
+  }
+
+  /**
+   * How far into a green strip along water in dry country (x, z) is: 0 (not in one) .. 1 (right
+   * by the water). Along creeks, ponds and lakes (wider by the bigger water) and the great
+   * rivers. (The trees along it: see treePlacement; the grass kept green: surfaceColor.)
+   */
+  riparianAt(x, z) {
+    const w = this.rivers.at(x, z, 24);
+    let r = 0;
+    if (w && !w.hot && !w.alpine) {
+      const e = w.d - w.water, width = Math.min(22, 7 + (w.water ?? 0) * 1.2);
+      r = 1 - smoothstep(width * 0.45, width, e);
+    }
+    if (r < 1 && this.bigRivers?.waterAt(x, z, 10)) r = 1;
+    else if (r < 0.5 && this.bigRivers?.waterAt(x, z, 20)) r = 0.5;
+    return r;
   }
 
   surfaceColor(x, z, height, upness, out, jitter = this.getColorJitter(x, z)) {
@@ -5800,6 +5861,12 @@ export class TerrainGenerator {
       }
     }
     blendedFaceColor(this.biomes, w, height, upness, out);
+    // The Black Hills' canyon walls: pale limestone in bands, cream and grey and buff, layer on
+    // layer up the cliff.
+    if (w.blackHills > 0.3 && upness < 0.62 && this.bhCanyon(x, z).cliff > 0.2) {
+      const band = CANYON_LIME[Math.floor(hash2(Math.floor(height / 2.2), 7, this.seed ^ 0x1b3) * CANYON_LIME.length)];
+      out.lerp(band, 0.85 * smoothstep(0.3, 0.6, w.blackHills) * (1 - smoothstep(0.5, 0.62, upness)));
+    }
     // Under a landmark's lake or pool (the crystal lake, a crater lake, a
     // cenote): stone and gravel, never the grass of the land round it.
     if (ground > sea && !this._far && this.landmarks?.underWater(x, z, ground - 0.3)) out.lerp(LAKE_FLOOR, 0.85);
@@ -6057,6 +6124,13 @@ export class TerrainGenerator {
     // into a pond, and the mud starts only at the water's edge: no brown
     // band of bank colour under the water.)
     // (Not up the Cascades' cliffs, where they come down to a pool: rock to the water.)
+    // In dry country, a green strip along the water: grass kept green by it, out to where the
+    // trees along it end (see riparianAt), fading into the dry country round it.
+    const dryW = (w.savanna ?? 0) + (w.desert ?? 0) + (w.badlands ?? 0) + (w.outback ?? 0) + (w.savannaMountains ?? 0) + (w.jacaranda ?? 0) + (w.cactusBloom ?? 0) + (w.saltFlat ?? 0);
+    if (dryW > 0.15 && !this._far && ground > sea + 0.6 && upness > 0.7) {
+      const rib = this.riparianAt(x, z);
+      if (rib > 0) out.lerp(RIPARIAN_GREEN, 0.72 * Math.min(1, dryW) * rib);
+    }
     const river = (w.cascades > 0.3 && upness < 0.8) || this._far ? null : this.rivers.shoreAt(x, z, 4);
     if (river) {
       const e = river.e; // metres from the water's edge

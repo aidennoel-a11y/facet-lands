@@ -46,6 +46,7 @@ import { createSeaweedLayer } from './world/layers/SeaweedLayer.js';
 import { createMushroomIslandLayer } from './world/layers/MushroomIslandLayer.js';
 import { Profiler } from './render/Profiler.js';
 import { createLogLayer } from './world/layers/LogLayer.js';
+import { createRootLayer } from './world/layers/RootLayer.js';
 import { createFlowerLayer, sunflowerSun } from './world/layers/FlowerLayer.js';
 import { createSnowLayer } from './world/layers/SnowLayer.js';
 import { SnowBlanket } from './world/SnowBlanket.js';
@@ -826,6 +827,8 @@ chunks.addLayer(createKelpLayer(WORLD));
 chunks.addLayer(createSeaweedLayer(WORLD));
 const logs = createLogLayer(WORLD);
 chunks.addLayer(logs);
+const roots = createRootLayer(WORLD); // (the roots at big trees' feet, and bare over cut banks)
+chunks.addLayer(roots);
 chunks.addLayer(createFlowerLayer(WORLD));
 // Petrified forests, giant flower meadows, glowing swamps (see WonderLayer).
 const wonders = createWonderLayer(WORLD);
@@ -874,7 +877,7 @@ trees.keepOut = (x0, z0, x1, z1) => [
 ];
 chunks.addLayer(createSnowLayer(WORLD, rocks)); // (after the rocks: it caps their boulders)
 // The clouds' shadows slide over the land, the trees, grass, rocks and water (see cloudShadow).
-for (const m of [terrainMaterial, trees.material, trees.leafMaterial, grass.material, farGrass.material, rocks.material, farTrees.material, farTrees.cardMaterial, logs.material, water.material, water.simMaterial, rivers.material]) if (m) addCloudShadow(m);
+for (const m of [terrainMaterial, trees.material, trees.leafMaterial, grass.material, farGrass.material, rocks.material, farTrees.material, farTrees.cardMaterial, logs.material, roots.material, water.material, water.simMaterial, rivers.material]) if (m) addCloudShadow(m);
 
 /**
  * What you'd stand on at (x, z) from feet height `feetY`: the terrain, or a

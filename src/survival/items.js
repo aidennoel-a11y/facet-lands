@@ -372,7 +372,7 @@ const TRANSPLANT_NAMES = {
   weepingWillow: 'weeping willow', mangrove: 'mangrove', jungleCanopy: 'jungle tree', junglePalm: 'palm', bamboo: 'bamboo', redwood: 'redwood', sitkaSpruce: 'Sitka spruce',
   cedar: 'cedar', hemlock: 'hemlock', alder: 'alder', monsoonTree: 'monsoon tree', monsoonSal: 'sal tree', monsoonFig: 'fig tree', monsoonFlame: 'flame tree', monsoonMango: 'mango tree',
   spinifex: 'spinifex', ghostGum: 'ghost gum', jacaranda: 'jacaranda', bristlecone: 'bristlecone pine', pricklyPear: 'prickly pear', bloomCactus: 'flowering cactus',
-  limberPine: 'limber pine', juniper: 'juniper', burOak: 'bur oak', elm: 'elm', cottonwood: 'cottonwood', redCedar: 'red cedar', sumac: 'sumac', dogwood: 'dogwood',
+  limberPine: 'limber pine', juniper: 'juniper', burOak: 'bur oak', elm: 'elm', cottonwood: 'cottonwood', redCedar: 'red cedar', sumac: 'sumac', dogwood: 'dogwood', brush: 'brush', bareBrush: 'bare brush',
 };
 /** The wild kind a dug-up plant grows into, by item id: { young_birch: 'birch', ... }. */
 export const TRANSPLANTS = {};

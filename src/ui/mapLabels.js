@@ -13,7 +13,7 @@ export const MAP_LABELS = [
   ['Sea cliffs', '#6c6280'],
   ['Plains', '#a9cf6a'],
   ['Forest', '#3f7d33'],
-  ['Birch & aspen parkland', '#c3d77a'],
+  ['Birch parkland', '#c3d77a'],
   ['Sunflower meadow', '#e8c22a'],
   ['Temperate rainforest', '#123e40'],
   ['Pine forest', '#2f5a36'],

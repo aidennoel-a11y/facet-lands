@@ -81,3 +81,30 @@ tree to tree.
     country, shapes simplified to a few facets, and detail only where it
     reads from a distance (a whole hillside's colour, not single leaves). A
     detail too small to read at 20 m is left out.
+
+## Built (v342, Dec 2026)
+
+- 1 and 2: woods thin out at their edges through younger, smaller trees and a
+  fringe of bushes, the biggest trees in their hearts; trees grow in groves of
+  one kind (some 30 m across) with a stray here and there; saplings in the gaps
+  (`treePlacement`).
+- 4: in dry country (savanna, desert, badlands, outback...) a strip of green
+  trees and green grass along every creek, pond and river
+  (`TerrainGenerator.riparianAt`).
+- 11: trees on the lip of a bank cut by the water have their roots hanging
+  bare over it; and, asked for, every big tree shows chunky roots spreading
+  from its foot into the ground (`RootLayer`).
+- Asked for: the birch parkland (renamed from "Birch & aspen parkland") grows
+  birches only; the always-orange maple taken out everywhere.
+- Asked for: the Black Hills made to look like Spearfish Canyon: winding
+  canyons some 50 m deep and 200 m rim to rim, a band of pale banded limestone
+  cliff along their tops, ponderosa pine up the slopes, aspens, paper birches
+  and brush on the floors; brush all through the woods, much of it bare or
+  nearly bare (new `brush` and `bareBrush` kinds) (`bhCanyon`).
+
+## New idea (Dec 2026)
+
+17. **A creek down every canyon:** in the Black Hills, a stream running the
+    length of each canyon floor, with a waterfall where a side canyon joins it
+    (as Bridal Veil Falls in Spearfish Canyon). Today a creek runs down a
+    canyon only where one happens to.

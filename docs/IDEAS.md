@@ -25,7 +25,7 @@ the code is the check of what's in the game.
 | [grass-meadows-seasons.md](grass-meadows-seasons.md) | Grass, meadows and seasons: many grass types with their own shapes, biome mixes, seasons, wind, hunting (Dec 2026); planned, waiting for the go-ahead |
 | [performance-caves.md](performance-caves.md) | Cave loading, moving through caves, and triangles drawn: measured and changed (Dec 2026); 5 new ideas |
 | [whats-incomplete.md](whats-incomplete.md) | What feels incomplete after v339: loose ends from taking digging out, review holes still open, Steam (Dec 2026); 7 new ideas, the rest pointing to the lists above |
-| [nature-realism.md](nature-realism.md) | Nature that feels real while keeping the cartoon style: where things grow, life and recovery, air and light, animals' daily round (Dec 2026); 16 new ideas |
+| [nature-realism.md](nature-realism.md) | Nature that feels real while keeping the cartoon style: where things grow, life and recovery, air and light, animals' daily round (Dec 2026); 17 new ideas, 1, 2, 4 and 11 built (v342) |
 
 ## Built so far from the lists
 

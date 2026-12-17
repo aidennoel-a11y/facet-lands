@@ -1961,7 +1961,30 @@ function dogwood() {
   );
 }
 
+// Brush: the thickets of young growth under and between the trees (chokecherry, serviceberry,
+// young aspen suckers): a clump of thin upright stems of every height, with only a few small
+// tufts of leaves on them. And the same gone bare: stems, and a leaf or two left.
+function brush(seed, tufts) {
+  const rand = (() => {
+    let t = seed >>> 0;
+    return () => ((t = (Math.imul(t, 1664525) + 1013904223) >>> 0) / 4294967296);
+  })();
+  const stems = [], leaves = [];
+  const n = 7 + Math.floor(rand() * 4);
+  for (let k = 0; k < n; k++) {
+    const a = rand() * Math.PI * 2, d = 0.1 + rand() * 0.45, h = 0.6 + rand() * 1.3;
+    const x = Math.cos(a) * d, z = Math.sin(a) * d, lean = 0.15 + rand() * 0.25;
+    const top = [x + Math.cos(a) * lean * h, h, z + Math.sin(a) * lean * h];
+    stems.push(limb([x * 0.4, 0, z * 0.4], top, 0.03, 0.01, 0x5e4a3c, 0x7a5e48, seed + k));
+    if (k < tufts) leaves.push(part(new DodecahedronGeometry(0.16 + rand() * 0.14, 0), 0x557f34, 0x8aac4e, { x: top[0], y: top[1] - 0.05, z: top[2], sy: 0.7, lump: 0.3, seed: seed + 40 + k }));
+  }
+  if (!leaves.length) leaves.push(part(new DodecahedronGeometry(0.1, 0), 0x557f34, 0x8aac4e, { x: stems.length ? 0.1 : 0, y: 0.9, z: 0, seed: seed + 90 }));
+  return withCrown(stems, leaves);
+}
+
 export const TREE_GEOMETRIES = {
+  brush: brush(4700, 5),
+  bareBrush: brush(4800, 1),
   cherryBlossom: cherryBlossom(),
   cherryRound: cherryRound(),
   cypress: cypress(),
@@ -2052,6 +2075,7 @@ const SEASONAL = {
   cherryBlossom: [1, 1, 1], // (its blossom thickest in spring; red-gold in autumn; bare in winter)
   cherryRound: [1, 1, 1],
   burOak: [1, 1, 0], elm: [1, 1, 0], cottonwood: [1, 1, 0], redCedar: [0, 1, 0], sumac: [1, 1, 0], dogwood: [1, 1, 1],
+  brush: [1, 1, 0], bareBrush: [1, 1, 0],
 };
 // Each deciduous species' own autumn colour (linear RGB), so every tree of
 // a kind turns the same: birches a vibrant yellow, maples scarlet, oaks russet...
@@ -2063,6 +2087,7 @@ export const FALL = {
   cherryBlossom: [0.85, 0.25, 0.08],
   cherryRound: [0.85, 0.25, 0.08],
   burOak: [0.42, 0.24, 0.07], elm: [0.88, 0.7, 0.1], cottonwood: [0.98, 0.82, 0.08], sumac: [0.9, 0.04, 0.02], dogwood: [0.42, 0.04, 0.1],
+  brush: [0.92, 0.52, 0.04], bareBrush: [0.75, 0.3, 0.05],
 };
 function markSeasons(geometries) {
   for (const [type, full] of Object.entries(geometries)) for (const g of [full, full.userData.lean].filter(Boolean)) {
@@ -2114,7 +2139,7 @@ export function treeGeometry(type, bare, far = false) {
 export const STIFF = new Set(['cactus', 'smallCactus', 'joshuaTree', 'baobab', 'termiteMound', 'pricklyPear', 'bloomCactus', 'cliffVines']);
 
 /** Species too small to bump into. */
-export const NO_COLLIDE = new Set(['bush', 'dryBush', 'smallCactus', 'ocotillo', 'raspberryBush', 'blueberryBush', 'spinifex', 'pricklyPear', 'cliffVines', 'sumac', 'dogwood']);
+export const NO_COLLIDE = new Set(['bush', 'dryBush', 'smallCactus', 'ocotillo', 'raspberryBush', 'blueberryBush', 'spinifex', 'pricklyPear', 'cliffVines', 'sumac', 'dogwood', 'brush', 'bareBrush']);
 
 const crown = (type) => onMesh(TREE_GEOMETRIES[type].userData.crown);
 
