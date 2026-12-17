@@ -348,7 +348,9 @@ const BIOME_GRID = 16;
 // (The grass kept green along the water in dry country: see surfaceColor.)
 const RIPARIAN_GREEN = new Color(0x6f9a43);
 // (The Black Hills' canyon walls: see surfaceColor.)
-const CANYON_LIME = [0xd8cfba, 0xcac0aa, 0xe0d8c4, 0xbfb49c, 0xd2c6a8].map((c) => new Color(c));
+const CANYON_LIME = [0xe2d8c0, 0xcdbf9f, 0xd8cdb4, 0xb9ad98, 0xc8b693, 0xa9a196].map((c) => new Color(c)); // (cream, tan, grey)
+const STREAK_GREY = new Color(0x6c6a66), STREAK_RUST = new Color(0xb06a38), TALUS_ROCK = new Color(0x837665), WET_MEADOW = new Color(0x5a9a3a);
+const tmpColor = new Color();
 
 export class TerrainGenerator {
   constructor(seed, config = { seaLevel: 2, chunkSize: 128 }) {
@@ -2412,15 +2414,9 @@ export class TerrainGenerator {
     if (hz > 0) {
       const domes = Math.pow(smoothstep(-0.2, 0.7, this.hillsNoise.fbm(x * 0.0021, z * 0.0021, 3)), 1.4);
       const heart = smoothstep(0.35, 0.8, hz);
-      // (And the canyons winding through them, as Spearfish Canyon does: a flat floor, forested
-      // slopes up from it, a band of sheer pale limestone cliff along the top. See bhCanyon.)
-      const cy = this.bhCanyon(x, z);
-      const rim = hz * (22 + domes * 55);
-      // (Some 50 to 90 m deep, the land beside them raised a little, a plateau they're cut into;
-      // their floors never much below the country round the hills.)
-      const deep = smoothstep(0.3, 0.7, hz);
-      const depth = cy.down * deep * Math.min(34 + 0.6 * rim, rim + 12);
-      blackHills = rim + 15 * deep * (1 - cy.down) - depth + (1 - cy.down) * heart * (domes * this.#tors(x, z) + this.#needles(x, z, domes));
+      // (A plateau, broad and flat-topped, gently rolling: the canyons are cut down into it, see
+      // #bhCarve.)
+      blackHills = hz * (36 + domes * 26) + heart * domes * this.#tors(x, z) + heart * this.#needles(x, z, domes);
     }
 
     // The Smoky Mountains: enormous rolling swells, like a dune sea's
@@ -2585,6 +2581,11 @@ export class TerrainGenerator {
       const wall = e < 0 ? floor + 0.035 * d + 0.15 * (this.flatNoise.noise2D(x * 0.05, z * 0.05) + 1) : floor + 0.035 * fw + e * 1.7 + 0.004 * e * e + ribs;
       const vk = head * (1 - smoothstep(1.0, 1.08, t));
       if (vk > 0 && wall < height) height += (wall - height) * vk;
+    }
+    // The Black Hills' canyons, cut down into their plateau (see #bhCarve).
+    if (w.blackHills > 0.2 && !this._probing && !this._riverWork && !this._noCanyon) {
+      const cut = this.#bhCarve(x, z, height);
+      if (cut < height) height += (cut - height) * smoothstep(0.2, 0.5, w.blackHills);
     }
     // Wetlands: the land sinks to just above the water, a maze of shallow
     // pools, mudflats and meandering channels.
@@ -4741,33 +4742,323 @@ export class TerrainGenerator {
     return zone * dryNear * (1 - smoothstep(0.02, 0.2, range)) * (1 - smoothstep(0.45, 0.6, this.#rawAridity(x, z)));
   }
 
+  // --- The Black Hills' canyons (as Spearfish Canyon) ------------------------------------------
+  // The Black Hills are a plateau, and canyons wind down through it: each a few kilometres long,
+  // its bends swinging so far they interlock (you never see far down it), side canyons branching
+  // off it and hanging a little above its floor, their creeks falling in. Across it, from its
+  // middle out: a flat green floor some 35 m wide with a creek winding down it; a steep slope of
+  // fallen rock, wooded; then cliffs to the rim, broken into blocky columns with deep cracks
+  // between them, stepped with ledges, a spire standing out here and there, the rim ragged. The
+  // slope comes and goes along it: in places the cliff drops straight to the floor.
+
+  /** The canyon of the 1.8 km cell (i, j), if it has one (remembered). */
+  #bhCell(i, j) {
+    const cache = (this._bhCells ??= new Map()), key = cellKey(i, j);
+    let c = cache.get(key);
+    if (c !== undefined) return c;
+    c = null;
+    const s = this.seed ^ 0x7c41, C = 1800;
+    const x = (i + 0.3 + 0.4 * hash2(i, j, s + 1)) * C, z = (j + 0.3 + 0.4 * hash2(i, j, s + 2)) * C;
+    const L = 1100 + 800 * hash2(i, j, s + 4);
+    let dx = 0, dz = 0, inside = false;
+    // (Only well inside the Black Hills, all along it: the first way round it fits, of six.)
+    if (this.#hillsBlob(x, z) > 0.5) {
+      for (let t = 0; t < 6 && !inside; t++) {
+        const th = (hash2(i, j, s + 3) + t / 6) * Math.PI * 2;
+        (dx = Math.cos(th)), (dz = Math.sin(th));
+        inside = [-0.48, -0.25, 0.25, 0.48].every((q) => this.#hillsBlob(x + dx * L * q, z + dz * L * q) > 0.25);
+      }
+    }
+    {
+      if (inside) {
+        // (Its mouth at its lower end.)
+        if (this.broadHeight(x + dx * L * 0.5, z + dz * L * 0.5) > this.broadHeight(x - dx * L * 0.5, z - dz * L * 0.5)) (dx = -dx), (dz = -dz);
+        const h = (k) => hash2(i, j, s + k);
+        c = {
+          id: (i * 73856093) ^ (j * 19349663), x, z, dx, dz, L,
+          A1: 95 + 60 * h(5), k1: (Math.PI * 2) / (620 + 260 * h(6)), p1: h(7) * 6.283,
+          A2: 28 + 22 * h(8), k2: (Math.PI * 2) / (230 + 90 * h(9)), p2: h(10) * 6.283,
+          sides: [],
+        };
+        const n = 2 + Math.floor(h(11) * 3);
+        for (let k = 0; k < n; k++) {
+          const a = (-0.38 + 0.76 * ((k + 0.2 + 0.6 * h(20 + k)) / n)) * L;
+          const side = h(30 + k) < 0.5 ? -1 : 1, ang = side * (0.9 + 0.55 * h(40 + k));
+          const [tx, tz] = this.#bhTangent(c, a), ca = Math.cos(ang), sa = Math.sin(ang);
+          const [px, pz] = this.#bhPoint(c, a);
+          c.sides.push({ id: c.id + 7919 * (k + 1), a, x: px, z: pz, dx: tx * ca - tz * sa, dz: tx * sa + tz * ca, L: 260 + 390 * h(50 + k), A: 22 + 18 * h(60 + k), k: (Math.PI * 2) / (180 + 120 * h(70 + k)), p: h(80 + k) * 6.283, hang: 10 + 6 * h(90 + k) });
+        }
+      }
+    }
+    if (cache.size > 4000) cache.clear();
+    cache.set(key, c);
+    return c;
+  }
+
+  #bhPoint(c, a) {
+    const o = c.A1 * Math.sin(a * c.k1 + c.p1) + c.A2 * Math.sin(a * c.k2 + c.p2);
+    return [c.x + c.dx * a - c.dz * o, c.z + c.dz * a + c.dx * o];
+  }
+
+  #bhTangent(c, a) {
+    const o = c.A1 * c.k1 * Math.cos(a * c.k1 + c.p1) + c.A2 * c.k2 * Math.cos(a * c.k2 + c.p2);
+    const tx = c.dx - c.dz * o, tz = c.dz + c.dx * o, l = Math.hypot(tx, tz);
+    return [tx / l, tz / l];
+  }
+
+  // A side canyon's line: out from where it leaves the main one (s = 0) to its head (s = L).
+  #bhSidePoint(b, s) {
+    const o = b.A * Math.sin(s * b.k + b.p) * smoothstep(0, 90, s);
+    return [b.x + b.dx * s - b.dz * o, b.z + b.dz * s + b.dx * o];
+  }
+
+  // (The nearest point on a line `at(a)` to (x, z), from a first guess: a few steps of Newton's.)
+  #bhProject(at, a0, lo, hi, x, z) {
+    let a = Math.max(lo, Math.min(hi, a0));
+    for (let it = 0; it < 4; it++) {
+      const [px, pz] = at(a), [qx, qz] = at(a + 1);
+      const tx = qx - px, tz = qz - pz, tl = tx * tx + tz * tz;
+      a = Math.max(lo, Math.min(hi, a + ((x - px) * tx + (z - pz) * tz) / tl));
+    }
+    const [px, pz] = at(a), [qx, qz] = at(a + 1);
+    const side = (qx - px) * (z - pz) - (qz - pz) * (x - px) > 0 ? 1 : -1;
+    return { a, d: Math.hypot(x - px, z - pz), side };
+  }
+
+  // (The plateau along a canyon's line, before it's cut, every 40 m: how deep it is there.)
+  #bhPlateau(line, L, at) {
+    if (line.plateau) return line.plateau;
+    const n = Math.ceil(L / 40) + 1, out = new Float32Array(n);
+    const weights = this._weights, erg = this._erg, lw = this._lastWeights;
+    this._weights = { ...weights };
+    this._lastWeights = { x: NaN, z: NaN, range: NaN };
+    this._noCanyon = true;
+    for (let k = 0; k < n; k++) {
+      const [px, pz] = at(Math.min(L, k * 40));
+      out[k] = this.landHeight(px, pz);
+    }
+    this._noCanyon = false;
+    this._weights = weights;
+    this._erg = erg;
+    this._lastWeights = lw;
+    lw.x = NaN;
+    return (line.plateau = out);
+  }
+
+  // (A canyon's floor: from its mouth, at the land's own height there, rising gently to its head;
+  // never higher than 35 m under the plateau.)
+  #bhFloors(c) {
+    if (c.mouth !== undefined) return;
+    const top = this.#bhPlateau(c, c.L, (q) => this.#bhPoint(c, q - c.L / 2));
+    c.mouth = Math.max(this.rivers.seaLevel + 4, top[top.length - 1] - 2);
+    c.rise = Math.max(0.006, Math.min(0.018, (top[0] - 40 - c.mouth) / c.L));
+  }
+
+  #bhFloor(c, a) {
+    this.#bhFloors(c);
+    return c.mouth + c.rise * (c.L / 2 - Math.min(c.L / 2, a));
+  }
+
+  // (A smooth value along a wall, varying every `wl` metres: one of each wall's own.)
+  #bhAlong(id, a, wl, salt) {
+    const i = Math.floor(a / wl), f = a / wl - i, t = f * f * (3 - 2 * f);
+    return hash2(i, id, this.seed + salt) * (1 - t) + hash2(i + 1, id, this.seed + salt) * t;
+  }
+
   /**
-   * Where a Black Hills canyon runs (see landHeight): `down`, how far down into it (x, z) is
-   * (0 up on the land beside it .. 1 its floor); `floor` (1 on its flat floor); `cliff` (1 in the
-   * band of sheer limestone along the top of its walls). Winding canyons a kilometre or two
-   * apart, each some 250 m from rim to rim.
+   * One canyon's cross-section at (x, z): `a` metres along it, `d` out from its middle on side
+   * `side`, its floor at `F`, `D` deep to the plateau. Returns { h (the ground), zone (0 floor,
+   * 1 the slope of fallen rock, 2 the cliffs, 3 above them), ledge (on a ledge partway up), fw, cb }.
+   */
+  #bhSection(id, x, z, a, d, side, F, D, narrow) {
+    const wall = id * 2 + (side > 0 ? 1 : 0);
+    const fw = (narrow ? 8 : 14) + (narrow ? 4 : 6) * this.#bhAlong(id, a, 90, 11);
+    // (The slope below the cliffs: long in places, gone in others, the cliff to the floor.)
+    const sRaw = this.#bhAlong(wall, a, 150, 12);
+    const S = Math.max(0, (sRaw - 0.3) / 0.7) * Math.min(narrow ? 40 : 90, D * 1.3);
+    const talusRise = Math.min(S * 0.72, 0.6 * D);
+    const cb = fw + S;
+    const out = { h: F, zone: 0, ledge: false, fw, cb };
+    if (d < fw) {
+      // (Dipping to its middle, where the creek runs: the water keeps to it.)
+      out.h = F + 1.1 * (d / fw) + 0.4 * (d / fw) ** 2 + 0.06 * this.flatNoise.noise2D(x * 0.08, z * 0.08);
+      return out;
+    }
+    const talusTop = F + 1.5 + talusRise;
+    // The cliffs: blocky columns, each its own: standing out or back a little, cracked deep at
+    // either side, in two or three tiers with ledges between, its top broken off lower or higher.
+    const W = 8, ci = Math.floor(a / W + 0.35 * this.#bhAlong(wall, a, 23, 13)), frac = a / W + 0.35 * this.#bhAlong(wall, a, 23, 13) - ci;
+    const ch = (k) => hash2(ci, wall, this.seed + 100 + k);
+    let u = d - cb + (-2.5 + 7 * ch(1)); // (out from the base of the cliffs: a column standing forward starts sooner)
+    const crackW = 0.1 + 0.08 * ch(2);
+    if (frac < crackW || frac > 1 - crackW) u -= 3 + 4 * ch(3); // (a crack: cut back deep into the wall)
+    if (u < 0 || S > 0 && d < cb) {
+      // The slope of fallen rock: steep, lumpy with blocks.
+      const t = Math.min(talusRise, (d - fw) * 0.72);
+      out.h = F + 1.5 + t + 1.1 * Math.abs(this.ruggedNoise.noise2D(x * 0.17, z * 0.17)) * smoothstep(0, 4, d - fw);
+      out.zone = 1;
+      if (u < 0) return out;
+    }
+    const Rc = Math.max(2, D - talusRise - 1.5);
+    const tiers = ch(4) < 0.45 ? 2 : 3;
+    let x0 = 0, h = talusTop;
+    // (Rough faces: ribbed and stepped up the height, never one smooth wall.)
+    u += 0.6 * this.ruggedNoise.noise2D(a * 0.31 + wall, (h - F) * 0.45);
+    for (let k = 0; k < tiers; k++) {
+      const share = k === tiers - 1 ? 1 : (0.3 + 0.3 * ch(10 + k)) * (1 - (k ? 0.3 : 0));
+      const rise = Math.max(1, k === tiers - 1 ? F + D - (1.5 + 4 * ch(5)) - h : Rc * share);
+      const rw = Math.max(0.5, rise * 0.07);
+      if (u < x0 + rw) {
+        const f = Math.max(0, (u - x0) / rw);
+        out.h = h + rise * f + 0.35 * this.ruggedNoise.noise2D(x * 0.5, z * 0.5);
+        out.zone = 2;
+        return out;
+      }
+      h += rise;
+      x0 += rw;
+      const ledge = k === tiers - 1 ? 3 : ch(20 + k) < 0.25 ? 0 : 1.5 + 4.5 * ch(30 + k);
+      if (u < x0 + ledge) {
+        out.h = h + 0.2 * this.flatNoise.noise2D(x * 0.3, z * 0.3);
+        out.zone = k === tiers - 1 ? 3 : 2;
+        out.ledge = k < tiers - 1 && ledge >= 2.5;
+        return out;
+      }
+      x0 += ledge;
+    }
+    out.h = Infinity; // (above the rim: the plateau itself)
+    out.zone = 3;
+    return out;
+  }
+
+  // (The spires standing out from a canyon's wall, near (a, d): the ground they raise it to, or -Infinity.)
+  #bhSpire(id, a, d, side, F, D, fw, x, z) {
+    const wall = id * 2 + (side > 0 ? 1 : 0), P = 85;
+    let best = -Infinity;
+    for (let k = Math.floor(a / P) - 1; k <= Math.floor(a / P) + 1; k++) {
+      if (hash2(k, wall, this.seed + 200) > 0.4) continue;
+      const as = (k + 0.2 + 0.6 * hash2(k, wall, this.seed + 201)) * P;
+      const S = Math.max(0, (this.#bhAlong(wall, as, 150, 12) - 0.3) / 0.7) * Math.min(90, D * 1.3);
+      if (S < 14) continue;
+      const ds = fw + S * (0.45 + 0.35 * hash2(k, wall, this.seed + 202)), r = 4.5 + 3.5 * hash2(k, wall, this.seed + 203);
+      const dist = Math.hypot(a - as, d - ds);
+      if (dist > r) continue;
+      // (Blocky: flat-topped, its sides near sheer, a step or two down them.)
+      const top = F + D * (0.5 + 0.42 * hash2(k, wall, this.seed + 204)) - (dist > r * 0.7 ? 3 + 2 * hash2(k, wall, this.seed + 205) : 0);
+      best = Math.max(best, top + 0.4 * this.ruggedNoise.noise2D(x * 0.6, z * 0.6));
+    }
+    return best;
+  }
+
+  // Each canyon (and side canyon) near (x, z) in turn: fn(line, a, d, side, F, D, narrow, id).
+  #bhEach(x, z, fn) {
+    const C = 1800, ci = Math.floor(x / C), cj = Math.floor(z / C);
+    for (let j = cj - 1; j <= cj + 1; j++) for (let i = ci - 1; i <= ci + 1; i++) {
+      const c = this.#bhCell(i, j);
+      if (!c) continue;
+      const rx = x - c.x, rz = z - c.z, along = rx * c.dx + rz * c.dz;
+      if (Math.abs(along) > c.L / 2 + 700 || Math.abs(-rx * c.dz + rz * c.dx) > 520) continue;
+      const at = (q) => this.#bhPoint(c, q);
+      const p = this.#bhProject(at, along, -c.L / 2, c.L / 2 + 300, x, z);
+      if (p.d < 200) {
+        const top = this.#bhPlateau(c, c.L, (q) => this.#bhPoint(c, q - c.L / 2));
+        const k = Math.max(0, Math.min(top.length - 1, (p.a + c.L / 2) / 40)), k0 = Math.floor(k), k1 = Math.min(top.length - 1, k0 + 1);
+        const F = this.#bhFloor(c, p.a), plateau = top[k0] + (top[k1] - top[k0]) * (k - k0);
+        // (Fading out past the mouth, into the land below.)
+        const open = 1 - smoothstep(c.L / 2, c.L / 2 + 300, p.a);
+        fn(c, p.a, p.d, p.side, F, Math.max(0, plateau - F) * open, false, c.id);
+      }
+      for (const b of c.sides) {
+        const bx = x - b.x, bz = z - b.z, s0 = bx * b.dx + bz * b.dz;
+        if (s0 < -150 || s0 > b.L + 150) continue;
+        const q = this.#bhProject((s) => this.#bhSidePoint(b, s), s0, 0, b.L, x, z);
+        if (q.d > 130) continue;
+        const top = this.#bhPlateau(b, b.L, (s) => this.#bhSidePoint(b, s));
+        const k = Math.max(0, Math.min(top.length - 1, q.a / 40)), k0 = Math.floor(k), k1 = Math.min(top.length - 1, k0 + 1);
+        const F = this.#bhFloor(c, b.a) + b.hang + 0.03 * q.a, plateau = top[k0] + (top[k1] - top[k0]) * (k - k0);
+        fn(b, q.a, q.d, q.side, F, Math.max(0, plateau - F), true, b.id);
+      }
+    }
+  }
+
+  // (The land at (x, z) cut by the canyons: the lowest any of them takes it to.)
+  #bhCarve(x, z, height) {
+    let h = height;
+    this.#bhEach(x, z, (line, a, d, side, F, D, narrow, id) => {
+      if (D < 6) return;
+      const sec = this.#bhSection(id, x, z, a, d, side, F, D, narrow);
+      let g = sec.h;
+      if (sec.zone === 1 && !narrow) g = Math.max(g, this.#bhSpire(id, a, d, side, F, D, sec.fw, x, z));
+      // (The plateau's own ups and downs kept above the rim, its height the cliff's top.)
+      if (g < h) h = g;
+    });
+    return h;
+  }
+
+  /**
+   * Where a Black Hills canyon runs (see landHeight), for what grows there and the colour of the
+   * ground: `down` (0 up on the plateau .. 1 the floor), `floor` (1 on the flat floor), `talus`
+   * (1 on the slope of fallen rock), `cliff` (1 on the cliffs), `ledge` (on a ledge partway up),
+   * `rim` (1 along the top, the first 30 m back from the edge), `a` and `side` (where along
+   * which wall: for its streaks).
    */
   bhCanyon(x, z) {
-    // (Along the winding line where a broad noise crosses zero; how far from it, in metres, from
-    // the noise's value over how fast it's changing there, so every canyon's the same width.)
-    const F = (px, pz) => {
-      const wx = px + 160 * this.hillsNoise.noise2D(px * 0.0021 - 51, pz * 0.0021 + 13), wz = pz + 160 * this.hillsNoise.noise2D(px * 0.0021 + 37, pz * 0.0021 - 88);
-      return this.hillsNoise.fbm(wx * 0.0007 + 71, wz * 0.0007 - 33, 2);
+    let best = null;
+    this.#bhEach(x, z, (line, a, d, side, F, D, narrow, id) => {
+      if (D < 6) return;
+      const sec = this.#bhSection(id, x, z, a, d, side, F, D, narrow);
+      const rimD = sec.zone === 3 && sec.h === Infinity ? d : 0;
+      const score = sec.zone === 3 ? 3 + Math.min(1, rimD / 200) : sec.zone;
+      if (best && best.score <= score) return;
+      best = { score, zone: sec.zone, ledge: sec.ledge, d, cb: sec.cb, fw: sec.fw, a, side: id * 2 + (side > 0 ? 1 : 0), h: sec.h, F, D };
+    });
+    if (!best) return { down: 0, floor: 0, talus: 0, cliff: 0, ledge: false, rim: 0, a: 0, side: 0 };
+    const z0 = best.zone;
+    return {
+      down: z0 === 0 ? 1 : z0 === 1 ? 0.7 : z0 === 2 ? 0.35 : 0,
+      floor: z0 === 0 ? 1 : 0, talus: z0 === 1 ? 1 : 0, cliff: z0 === 2 ? 1 : 0, ledge: best.ledge,
+      rim: z0 === 3 ? 1 - smoothstep(10, 40, best.d - best.cb - 8) : 0,
+      creek: z0 === 0 ? best.d / best.fw : 1,
+      a: best.a, side: best.side,
     };
-    const f = F(x, z);
-    if (Math.abs(f) > 0.45) return { down: 0, floor: 0, cliff: 0 };
-    const gx = (F(x + 2, z) - F(x - 2, z)) / 4, gz = (F(x, z + 2) - F(x, z - 2)) / 4;
-    const d = Math.abs(f) / Math.max(Math.hypot(gx, gz), 1e-5);
-    if (d > 110) return { down: 0, floor: 0, cliff: 0 };
-    // (From the middle out: the flat floor; the wooded slope up from it, steepening, to six
-    // tenths of the way up; then the cliff, sheer, the rest of the way to the rim.)
-    let down;
-    if (d < 18) down = 1;
-    else if (d < 92) {
-      const t = (d - 18) / 74;
-      down = 1 - 0.6 * t * t * (1.4 - 0.4 * t);
-    } else down = 0.4 * (1 - smoothstep(92, 99, d));
-    return { down, floor: 1 - smoothstep(12, 22, d), cliff: smoothstep(89, 92, d) * (1 - smoothstep(99, 102, d)) };
+  }
+
+  /**
+   * The creeks down the Black Hills' canyons whose heads are in the box (see Rivers): each its
+   * line, 8 m a step, from its head down the canyon's middle: a main canyon's to its mouth (and
+   * `out`, the way on from there); a side canyon's to where it meets the main one, over the step
+   * down into it.
+   */
+  bhCreeks(minX, minZ, maxX, maxZ) {
+    const out = [];
+    for (let j = Math.floor(minZ / 1800) - 1; j <= Math.floor(maxZ / 1800) + 1; j++) for (let i = Math.floor(minX / 1800) - 1; i <= Math.floor(maxX / 1800) + 1; i++) {
+      const c = this.#bhCell(i, j);
+      if (!c) continue;
+      const [hx, hz] = this.#bhPoint(c, -c.L / 2 + 35);
+      if (hx >= minX && hx < maxX && hz >= minZ && hz < maxZ) {
+        const pts = [];
+        for (let a = -c.L / 2 + 35; a <= c.L / 2; a += 8) pts.push(this.#bhPoint(c, a));
+        out.push({ pts, out: this.#bhTangent(c, c.L / 2) });
+      }
+      for (const b of c.sides) {
+        const [sx, sz] = this.#bhSidePoint(b, b.L - 25);
+        if (sx < minX || sx >= maxX || sz < minZ || sz >= maxZ) continue;
+        const pts = [];
+        for (let s = b.L - 25; s >= 0; s -= 8) pts.push(this.#bhSidePoint(b, s));
+        out.push({ pts, side: true });
+      }
+    }
+    return out;
+  }
+
+  /** Whether any canyon cliff lies in the box (its ground drawn finer close by: see ChunkManager). */
+  bhCliffsIn(minX, minZ, maxX, maxZ) {
+    for (let j = 0; j <= 8; j++) for (let i = 0; i <= 8; i++) {
+      const x = minX + ((maxX - minX) * i) / 8, z = minZ + ((maxZ - minZ) * j) / 8;
+      if (this.#hillsBlob(x, z) < 0.3) continue;
+      const c = this.bhCanyon(x, z);
+      if (c.cliff || c.talus) return true;
+    }
+    return false;
   }
 
   /**
@@ -4918,6 +5209,9 @@ export class TerrainGenerator {
           const g = ground(px, pz, a * 0.7);
           // (Not jammed into a cliff or a spire: only where the ground under it is fairly level.)
           if (fall > 0.6 * c || this.getFormation(px, pz) > 2) continue;
+          // (Nor in or over a canyon: its floor, slopes and cliffs, or right at its rim.)
+          const cy = this.bhCanyon(px, pz);
+          if (cy.floor || cy.talus || cy.cliff || cy.rim > 0.3) continue;
           plane(px, pz, a * 0.8);
           const block = { sx: slope[0], sz: slope[1], x: px, z: pz, y: mid + 0.12 * c, a, b, c, ang: grain + (hash2(i + t, j + 2 * k, s + 20) - 0.5) * 0.7, seed: hash2(i + 3 * k, j + t, s + 21) * 50, kind: 'granite' };
           list.push(block);
@@ -5861,11 +6155,22 @@ export class TerrainGenerator {
       }
     }
     blendedFaceColor(this.biomes, w, height, upness, out);
-    // The Black Hills' canyon walls: pale limestone in bands, cream and grey and buff, layer on
-    // layer up the cliff.
-    if (w.blackHills > 0.3 && upness < 0.62 && this.bhCanyon(x, z).cliff > 0.2) {
-      const band = CANYON_LIME[Math.floor(hash2(Math.floor(height / 2.2), 7, this.seed ^ 0x1b3) * CANYON_LIME.length)];
-      out.lerp(band, 0.85 * smoothstep(0.3, 0.6, w.blackHills) * (1 - smoothstep(0.5, 0.62, upness)));
+    // The Black Hills' canyons (see bhCanyon): their cliffs pale limestone, cream and tan and
+    // grey in bands, streaked down the faces dark grey and rusty orange; the slopes of fallen rock
+    // under them grey-brown among the trees; their floors a wet green meadow, mossy by the creek.
+    if (w.blackHills > 0.3 && !this._far) {
+      const cy = this.bhCanyon(x, z), k = smoothstep(0.3, 0.6, w.blackHills);
+      const face = 1 - smoothstep(0.55, 0.7, upness);
+      if ((cy.cliff || cy.talus || cy.rim > 0) && face > 0) {
+        tmpColor.copy(CANYON_LIME[Math.floor(hash2(Math.floor(height / 2.2), 7, this.seed ^ 0x1b3) * CANYON_LIME.length)]);
+        const sk = hash2(Math.floor(cy.a / 1.6), cy.side, this.seed ^ 0x2c1);
+        if (sk < 0.16) tmpColor.lerp(STREAK_GREY, 0.6);
+        else if (sk < 0.27) tmpColor.lerp(STREAK_RUST, 0.55);
+        out.lerp(tmpColor, 0.9 * k * face);
+      } else if (cy.talus) {
+        const p = 0.5 + 0.5 * this.detailNoise.noise2D(x * 0.15 + 9, z * 0.15 - 4);
+        out.lerp(TALUS_ROCK, k * Math.min(0.8, 0.55 * smoothstep(0.3, 0.8, p) + 0.35 * (1 - smoothstep(0.75, 0.9, upness))));
+      } else if (cy.floor) out.lerp(WET_MEADOW, k * (0.4 + 0.3 * (1 - Math.min(1, cy.creek))));
     }
     // Under a landmark's lake or pool (the crystal lake, a crater lake, a
     // cenote): stone and gravel, never the grass of the land round it.

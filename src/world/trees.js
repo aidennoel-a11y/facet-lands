@@ -1982,7 +1982,24 @@ function brush(seed, tufts) {
   return withCrown(stems, leaves);
 }
 
+// A dead paper birch or aspen standing bleached white, its top snapped off, a few bare stubs of
+// limbs left on it.
+function whiteSnag() {
+  const bark = 0xd8d2c6, barkTop = 0xe8e4da;
+  const wood = [
+    part(new CylinderGeometry(0.09, 0.15, 4.2, 6), bark, barkTop, { y: 2.1, seed: 4900 }),
+    part(new CylinderGeometry(0.02, 0.09, 0.5, 5), 0xb8a890, 0xc8bca8, { y: 4.4, rz: 0.25, seed: 4901 }), // (the snapped top)
+    limb([0, 2.6, 0], [0.7, 3.3, 0.2], 0.05, 0.02, bark, barkTop, 4902),
+    limb([0, 3.2, 0], [-0.5, 3.7, -0.3], 0.04, 0.015, bark, barkTop, 4903),
+    limb([0, 1.9, 0], [0.2, 2.3, -0.6], 0.04, 0.015, bark, barkTop, 4904),
+  ];
+  // (Dark scars round it, as a birch's bark has.)
+  const scars = [1.2, 2.0, 2.9, 3.6].map((y, i) => part(new CylinderGeometry(0.135 - y * 0.012, 0.14 - y * 0.012, 0.08, 6), 0x3a3430, 0x3a3430, { y, seed: 4910 + i }));
+  return withCrown([...wood, ...scars], [part(new DodecahedronGeometry(0.06, 0), 0xc8bca8, 0xc8bca8, { y: 4.62, seed: 4920 })]);
+}
+
 export const TREE_GEOMETRIES = {
+  whiteSnag: whiteSnag(),
   brush: brush(4700, 5),
   bareBrush: brush(4800, 1),
   cherryBlossom: cherryBlossom(),
@@ -2075,7 +2092,7 @@ const SEASONAL = {
   cherryBlossom: [1, 1, 1], // (its blossom thickest in spring; red-gold in autumn; bare in winter)
   cherryRound: [1, 1, 1],
   burOak: [1, 1, 0], elm: [1, 1, 0], cottonwood: [1, 1, 0], redCedar: [0, 1, 0], sumac: [1, 1, 0], dogwood: [1, 1, 1],
-  brush: [1, 1, 0], bareBrush: [1, 1, 0],
+  brush: [1, 1, 0], bareBrush: [1, 1, 0], whiteSnag: [0, 1, 0],
 };
 // Each deciduous species' own autumn colour (linear RGB), so every tree of
 // a kind turns the same: birches a vibrant yellow, maples scarlet, oaks russet...

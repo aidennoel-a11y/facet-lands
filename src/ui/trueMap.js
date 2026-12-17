@@ -15,7 +15,7 @@ const CROWN = {
   cedar: 0x2c5a3a, cedarMossy: 0x30603c, hemlock: 0x2a5438, hemlockMossy: 0x2e5a3a, redwood: 0x2f5a34, limberPine: 0x3a6240, juniper: 0x3e5e44, redCedar: 0x34583c,
   bristlecone: 0x46603e, deadPine: 0x6e5e4e, deadBristlecone: 0x8a7a68, charredSnag: 0x2e2a26,
   birch: 0x86b04f, silverBirch: 0x7fa84c, aspen: 0x86b250, poplar: 0x6a9a44, maple: 0x5a8e3a, broadleaf: 0x4f8a3a, oak: 0x4a7e34, burOak: 0x4e7c36, elm: 0x528a3a,
-  cottonwood: 0x6a9a48, alder: 0x4e8038, appleTree: 0x5a8e3e, weepingWillow: 0x7aa456, swampWillow: 0x5e8a44, sumac: 0x8a6a34, dogwood: 0x6a9446, brush: 0x6a8a44, bareBrush: 0x7a6a50,
+  cottonwood: 0x6a9a48, alder: 0x4e8038, appleTree: 0x5a8e3e, weepingWillow: 0x7aa456, swampWillow: 0x5e8a44, sumac: 0x8a6a34, dogwood: 0x6a9446, brush: 0x6a8a44, bareBrush: 0x7a6a50, whiteSnag: 0xd8d2c6,
   cherryBlossom: 0xe8b4c8, cherryRound: 0xdca0b8, jacaranda: 0x8a78c8, monsoonFlame: 0xd8642c,
   acacia: 0x6e8a3a, baobab: 0x7a8a48, ghostGum: 0x8aa070, joshuaTree: 0x7a8a5a, spinifex: 0xb0a058, dryBush: 0x8a8a5a, bush: 0x557f3c,
   cactus: 0x5e8a4e, smallCactus: 0x6a9256, pricklyPear: 0x6a9a5a, bloomCactus: 0x6a9a56, ocotillo: 0x7a7a50,
@@ -24,7 +24,7 @@ const CROWN = {
   raspberryBush: 0x4e7e3a, blueberryBush: 0x4a7440, termiteMound: 0xa8743c, cliffVines: 0x4e7e3a,
 };
 const CONES = new Set(['pine', 'spruce', 'krummholz', 'larch', 'cypress', 'sitkaSpruce', 'youngSitka', 'sitkaMossy', 'cedar', 'cedarMossy', 'hemlock', 'hemlockMossy', 'redwood', 'limberPine', 'juniper', 'redCedar', 'bristlecone', 'deadPine', 'deadBristlecone']);
-const SMALL = new Set(['bush', 'dryBush', 'smallCactus', 'ocotillo', 'raspberryBush', 'blueberryBush', 'spinifex', 'pricklyPear', 'cliffVines', 'sumac', 'dogwood', 'brush', 'bareBrush', 'cactus', 'bloomCactus', 'termiteMound', 'treeFern']);
+const SMALL = new Set(['bush', 'dryBush', 'smallCactus', 'ocotillo', 'raspberryBush', 'blueberryBush', 'spinifex', 'pricklyPear', 'cliffVines', 'sumac', 'dogwood', 'brush', 'bareBrush', 'whiteSnag', 'cactus', 'bloomCactus', 'termiteMound', 'treeFern']);
 const crownRGB = {};
 for (const [k, c] of Object.entries(CROWN)) crownRGB[k] = [(c >> 16) & 255, (c >> 8) & 255, c & 255];
 

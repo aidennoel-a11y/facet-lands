@@ -114,8 +114,8 @@ export const BIOMES = {
       { height: 40, color: 0x7aa84f },
       { height: 70, color: 0x5f9446 }, // pine country
       { height: 110, color: 0x6f8f4c },
-      { height: 140, color: 0xa8959a }, // bare granite
-      { height: 200, color: 0xb39fa0 },
+      { height: 190, color: 0xa8959a }, // bare granite (high: the plateau's tops are wooded)
+      { height: 240, color: 0xb39fa0 },
     ],
     cliff: 0xb09c9c, // pinkish-grey granite (the canyons' cliffs pale limestone, banded: see surfaceColor)
     cliffSlope: [0.7, 0.48],

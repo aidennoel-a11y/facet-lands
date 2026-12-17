@@ -224,6 +224,29 @@ export class Rivers {
         made++;
       }
     }
+    // (And the Black Hills' canyons' creeks: each laid down its canyon's middle from a spring at
+    // its head, a little below the floor, only ever falling; a side canyon's over the step where it
+    // meets the main canyon, falling in; the main one's on out of the mouth as any creek runs on.
+    // See TerrainGenerator.bhCreeks.)
+    for (const cr of g.bhCreeks?.(rx * REGION, rz * REGION, (rx + 1) * REGION, (rz + 1) * REGION) ?? []) {
+      const [hx, hz] = cr.pts[0];
+      const pond = this.#pond(hx, hz, 5, rand, Infinity);
+      if (!pond) continue;
+      let level = pond.level;
+      const points = [];
+      for (const [x, z] of cr.pts) {
+        const b = g.getBaseHeight(x, z);
+        level = Math.max(this.seaLevel + 0.03, Math.min(level - 0.01, b - 0.45));
+        points.push({ x, z, level, width: 0, cascade: false, base: b, low: b });
+      }
+      if (cr.out) {
+        const last = points[points.length - 1];
+        const tail = this.#trace({ x: last.x + cr.out[0] * STEP, z: last.z + cr.out[1] * STEP, level: last.level, outlet: cr.out }, 'creek', rand, []);
+        if (tail) for (const p of tail) points.push({ ...p, level: Math.min(p.level, points[points.length - 1].level), width: 0 });
+      }
+      const course = Rivers.#widen(points, true, 0);
+      if (course) this.#add(course, pond, 'stream');
+    }
     for (let attempt = 0; attempt < 110 && made < 6; attempt++) {
       const x = (rx + rand()) * REGION;
       const z = (rz + rand()) * REGION;

@@ -24,7 +24,7 @@ const RIPARIAN = {
   saltFlat: [['cottonwood', 0.5], ['bush', 0.5]],
 };
 // (Shrubs and the like: never a sapling of them.)
-const SHRUBS = new Set(['bush', 'dryBush', 'smallCactus', 'cactus', 'ocotillo', 'spinifex', 'pricklyPear', 'bloomCactus', 'raspberryBush', 'blueberryBush', 'sumac', 'dogwood', 'brush', 'bareBrush', 'termiteMound', 'cliffVines', 'treeFern', 'bamboo', 'krummholz']);
+const SHRUBS = new Set(['bush', 'dryBush', 'smallCactus', 'cactus', 'ocotillo', 'spinifex', 'pricklyPear', 'bloomCactus', 'raspberryBush', 'blueberryBush', 'sumac', 'dogwood', 'brush', 'bareBrush', 'whiteSnag', 'termiteMound', 'cliffVines', 'treeFern', 'bamboo', 'krummholz']);
 
 /**
  * Where the trees in a chunk stand, and what they are.
@@ -189,13 +189,19 @@ export function placeTrees(generator, config, cx, cz, groundHeightAt, boulders =
       // grow by water there.
       const ribbon = trees && DRY.has(biome.id) ? generator.riparianAt(wx, wz) : 0;
       if (ribbon > 0) likely = Math.max(likely, 0.55 * ribbon);
-      // (The Black Hills' canyons wooded thick, floor and slopes, all but their cliffs.)
+      // (The Black Hills' canyons wooded thick: their floors (brush, aspens and birches), the
+      // slopes of fallen rock under the cliffs, the ledges on the cliffs, and along the rims.)
       const bhc = trees && biome.id === 'blackHills' ? generator.bhCanyon(wx, wz) : null;
-      if (bhc && bhc.down > 0.05 && bhc.cliff < 0.3) likely = Math.max(likely, 0.62 * trees.density);
+      const ledgeTree = !!bhc?.ledge;
+      if (bhc) {
+        if (bhc.cliff && !ledgeTree) continue; // (the bare cliffs)
+        const thick = bhc.floor ? 0.85 : bhc.talus ? 0.78 : ledgeTree ? 0.9 : bhc.rim > 0 ? 0.55 + 0.3 * bhc.rim : 0;
+        likely = Math.max(likely, thick);
+      }
       // How deep in its wood a spot is: at the edge (the trees younger, a fringe of bushes) or in
       // its heart (the big old ones).
       const aged = trees && AGED.has(biome.id);
-      const fd = aged ? (biome.id === 'parkland' ? generator.getParklandGrove(wx, wz) : bhc && bhc.down > 0.05 ? 0.9 : generator.getForestDensity(wx, wz)) : 1; // (a canyon's woods old and tall)
+      const fd = aged ? (biome.id === 'parkland' ? generator.getParklandGrove(wx, wz) : bhc && (bhc.talus || bhc.rim > 0) ? 0.9 : generator.getForestDensity(wx, wz)) : 1; // (a canyon's woods old and tall)
       let sapling = false, fringe = false;
       if (trees && keep > likely) {
         // (Not a full-grown tree here. But round the edge of a wood, a bush of its fringe, or a
@@ -271,15 +277,15 @@ export function placeTrees(generator, config, cx, cz, groundHeightAt, boulders =
       const jungleMtn = biome.id === 'jungleMountains';
       // (Bristlecones: the trees of the heights, up to the very tops of their white mountains.)
       const bristle = biome.id === 'bristlecone';
-      if (!rim && r < Math.max(jungleMtn ? 1 - smoothstep(0.7, 0.86, upness) : cliff, lakeside || smoky ? 0 : jungleMtn ? smoothstep(170, 215, colourHeight) : bristle ? smoothstep(280, 320, colourHeight) : smoothstep(128, 146, colourHeight))) continue;
+      if (!rim && !ledgeTree && r < Math.max(jungleMtn ? 1 - smoothstep(0.7, 0.86, upness) : cliff, lakeside || smoky ? 0 : jungleMtn ? smoothstep(170, 215, colourHeight) : bristle ? smoothstep(280, 320, colourHeight) : smoothstep(128, 146, colourHeight))) continue;
       // And ever fewer the higher you go (the tree line).
       // (At the treeline itself, among the last trees and above them: krummholz, beaten down by the wind.)
       const treeline = !smoky && !jungleMtn && (biome.id === 'pine' || biome.id === 'temperate' || biome.id === 'cascades') ? smoothstep(100, 128, land) * (1 - smoothstep(140, 150, colourHeight)) : 0;
       const krumm = treeline > 0 && hash2(gi, gj, seed + 40) < 0.35 * treeline;
-      if (!krumm && !lakeside && hash2(gi, gj, seed + 13) < (bristle ? 0.4 * smoothstep(150, 300, land) : smoky ? 0.5 * smoothstep(120, 200, land) : jungleMtn ? 0.95 * smoothstep(95, 175, land) : smoothstep(85, 150, land) * 0.9)) continue;
+      if (!krumm && !lakeside && !bhc && hash2(gi, gj, seed + 13) < (bristle ? 0.4 * smoothstep(150, 300, land) : smoky ? 0.5 * smoothstep(120, 200, land) : jungleMtn ? 0.95 * smoothstep(95, 175, land) : smoothstep(85, 150, land) * 0.9)) continue;
 
       // Too steep for roots? (height change per metre)
-      if (!rim && Math.abs(gradX) + Math.abs(gradZ) > 1.5) continue;
+      if (!rim && !ledgeTree && Math.abs(gradX) + Math.abs(gradZ) > 1.5) continue;
 
       // Pick a species that is happy at this height (edges blurred a bit).
       // In a birch wood (or aspen stand) the `grove` species take over.
@@ -319,20 +325,27 @@ export function placeTrees(generator, config, cx, cz, groundHeightAt, boulders =
           break;
         }
       }
-      // (The Black Hills' canyons: aspens, paper birches and brush along their floors and up the
-      // foot of their slopes, the ponderosa pines above; and brush all through the woods, much
-      // of it bare or nearly, as the thickets of young growth are.)
-      if (biome.id === 'blackHills' && !willowHere) {
-        const cy = bhc;
-        const low = cy.floor + 0.6 * smoothstep(0.85, 0.97, cy.down) * (1 - cy.floor);
-        const q = hash2(gi, gj, seed + 57);
-        // (Up the slopes, the ponderosa pines: most of what grows there.)
-        if (cy.down > 0.05 && low < 0.3 && cy.cliff < 0.3 && hash2(gi, gj, seed + 63) < 0.7 && !SHRUBS.has(species.type)) species = { type: 'pine' };
-        if (low > 0.3 && q < low) {
-          const k = hash2(gi, gj, seed + 58);
-          species = { type: k < 0.38 ? 'aspen' : k < 0.6 ? 'birch' : k < 0.82 ? 'brush' : k < 0.92 ? 'bareBrush' : 'sumac' };
-        }
-        if (fringe || (sapling && hash2(gi, gj, seed + 59) < 0.6)) species = { type: hash2(gi, gj, seed + 60) < 0.65 ? 'brush' : 'bareBrush' }, (sapling = false), (fringe = true);
+      // (The Black Hills' canyons, as Spearfish Canyon: along the creek a tangle of brush, bare
+      // stems and young trees of every size, dead white snags among them, aspens and paper birches;
+      // up the slopes of fallen rock the ponderosa pines, dense, with aspen patches; pines on the
+      // cliffs' ledges and along the rims. Elsewhere in the hills brush all through the woods.)
+      if (bhc && !willowHere) {
+        const k = hash2(gi, gj, seed + 58), patch = hash2(Math.floor(wx / 45), Math.floor(wz / 45), seed + 64) < 0.3; // (an aspen patch)
+        let pickType = null;
+        if (bhc.floor) {
+          const near = bhc.creek < 0.75;
+          pickType = near
+            ? k < 0.27 ? 'brush' : k < 0.42 ? 'bareBrush' : k < 0.48 ? 'whiteSnag' : k < 0.72 ? 'aspen' : k < 0.9 ? 'birch' : 'bush'
+            : k < 0.35 ? 'aspen' : k < 0.55 ? 'birch' : k < 0.75 ? 'pine' : k < 0.9 ? 'brush' : 'bareBrush';
+          if (near && (k >= 0.48 && k < 0.9) && hash2(gi, gj, seed + 65) < 0.4) sapling = true; // (young ones of every size)
+        } else if (bhc.talus) pickType = patch ? (k < 0.7 ? 'aspen' : k < 0.85 ? 'birch' : 'pine') : k < 0.8 ? 'pine' : k < 0.9 ? 'aspen' : 'brush';
+        else if (ledgeTree) pickType = 'pine';
+        else if (bhc.rim > 0) pickType = patch && k < 0.6 ? 'aspen' : 'pine';
+        if (pickType) {
+          species = { type: pickType };
+          if (SHRUBS.has(pickType) || pickType === 'whiteSnag') sapling = false;
+          fringe = false;
+        } else if (fringe || (sapling && hash2(gi, gj, seed + 59) < 0.6)) species = { type: hash2(gi, gj, seed + 60) < 0.65 ? 'brush' : 'bareBrush' }, (sapling = false), (fringe = true);
       }
       // (The fringe of a wood: its bushes. A sapling: a young tree of the grove's own kind.)
       if (fringe && !species.type.endsWith('rush')) {
@@ -430,7 +443,7 @@ export const TREE_TYPES = ['pine', 'spruce', 'broadleaf', 'birch', 'poplar', 'ma
   'oak', 'larch', 'silverBirch', 'aspen', 'baobab', 'joshuaTree', 'ocotillo', 'charredSnag', 'treeFern', 'weepingWillow', 'mangrove', 'jungleGiant', 'junglePalm', 'bamboo', 'jungleCanopy',
   'appleTree', 'raspberryBush', 'blueberryBush', 'redwood', 'cherryBlossom', 'cherryRound', 'monsoonTree', 'monsoonSal', 'monsoonFig', 'monsoonFlame', 'monsoonMango', 'krummholz',
   'spinifex', 'termiteMound', 'ghostGum', 'jacaranda', 'bristlecone', 'pricklyPear', 'bloomCactus', 'cliffVines', 'limberPine', 'juniper', 'deadBristlecone', 'sitkaSpruce', 'cedar', 'hemlock', 'alder', 'youngSitka', 'sitkaMossy', 'cedarMossy', 'hemlockMossy',
-  'burOak', 'elm', 'cottonwood', 'redCedar', 'sumac', 'dogwood', 'brush', 'bareBrush'];
+  'burOak', 'elm', 'cottonwood', 'redCedar', 'sumac', 'dogwood', 'brush', 'bareBrush', 'whiteSnag'];
 
 /**
  * Packs placed trees (see placeTrees) for the far-tree layer: per type, a

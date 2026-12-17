@@ -108,3 +108,24 @@ tree to tree.
     length of each canyon floor, with a waterfall where a side canyon joins it
     (as Bridal Veil Falls in Spearfish Canyon). Today a creek runs down a
     canyon only where one happens to.
+
+## Built (v343, Dec 2026): the Black Hills canyons redone
+
+Asked for, from photos of Spearfish Canyon: the Black Hills are a plateau, and
+canyons are laid out in it as paths (`TerrainGenerator.#bhCell`), not noise:
+each 1.1 to 1.9 km long with bends swinging 100 to 150 m so they interlock,
+two to four side canyons branching off and hanging 10 to 16 m above its floor.
+Across it: a floor some 30 to 40 m wide, dipping to the creek; a wooded slope
+of fallen rock that comes and goes along each wall (gone in places, the cliff
+to the floor); then cliffs to a ragged rim, broken into 8 m blocky columns
+standing out or back, deep cracks between them, two or three tiers with ledges
+of varying width, and spires standing out in front (`#bhSection`, `#bhSpire`).
+Colours: banded cream, tan and grey limestone with dark grey and rusty streaks
+down the faces, grey-brown fallen rock, a wet green meadow on the floor. A
+creek down every canyon, laid along its middle from a spring at its head
+(`bhCreeks`, Rivers); a side canyon's falls over the step into the main one.
+Trees by zone: brush, bare brush, young trees, white snags (new `whiteSnag`),
+aspens and paper birches along the creek; dense ponderosa with aspen patches
+on the slopes; pines on the ledges and along the rims. No granite outcrops in
+or at the edge of a canyon. Not done: small overhangs (the ground can't
+overhang; would need rock pieces of their own).
