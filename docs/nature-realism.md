@@ -129,3 +129,17 @@ aspens and paper birches along the creek; dense ponderosa with aspen patches
 on the slopes; pines on the ledges and along the rims. No granite outcrops in
 or at the edge of a canyon. Not done: small overhangs (the ground can't
 overhang; would need rock pieces of their own).
+
+## Built (v344, Dec 2026): Black Hills, more canyons, buttes, rougher walls
+
+- Boulders kept off the canyon floors (a stone or two near the walls only);
+  heaped on the slopes at the walls' feet (`rockCandidates`).
+- Canyons in every Black Hills patch, the savanna's strips of Black Hills too:
+  a 900 m grid, the best of ten spots and eight ways for each, along the hills
+  as far as they go, fading out where they end; floors set 45 to 70 m under the
+  plateau, only ever falling to the mouth (`#bhCell`, `#bhFloors`).
+- Cliff faces broken up like a mountainside: each tier's face spread over
+  enough ground (no long sheer slivers) and rough on two scales.
+- Buttes: flat-topped heights 100 to 380 m across and 30 to 65 m tall standing
+  up out of the plateau, lobed outlines, the canyons' broken limestone cliffs
+  round them, fallen rock at their feet, pines along their rims (`#bhButteCell`).

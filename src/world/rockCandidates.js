@@ -160,6 +160,12 @@ export function rockCandidates(generator, config, cx, cz) {
       const open = bw.temperate > 0.5 ? Math.max(plain, bw.temperate * (1 - smoothstep(0.45, 0.6, generator.getForestDensity(wx, wz))) * (1 - smoothstep(0.3, 0.5, foothill))) : 0;
       if (roll > chance * (1 - 0.7 * open * (1 - Math.max(rockyLake, isle > 0 ? 1 : 0)))) continue;
 
+      // (In a Black Hills canyon: the fallen rock lies heaped on the slopes at the foot of the
+      // walls, not out over the floor: there, only a stone or two, near the walls.)
+      if (granite > 0.3) {
+        const cy = generator.bhCanyon(wx, wz);
+        if (cy.floor && (cy.creek < 0.75 || hash2(gi, gj, seed + 33) > 0.2)) continue;
+      }
       const r = hash2(gi, gj, seed + 3);
       const boulder = surf > 0 || r < lavaRock || r < 0.75 * rockyLake || r < 0.45 * (isle > 0 ? 1 : 0) || r < (bank ? 0.12 : 0.1 + 0.15 * foothill + 0.7 * foot + 0.2 * cliff + 0.45 * stony + (shore && shore.kind === 'rock' ? 0.35 : 0) + 0.5 * granite * smoothstep(0.12, 0.45, slope) + 0.4 * red + 0.55 * blast + 0.35 * strewn + 0.4 * toe);
       if (boulder && surf <= 0 && hash2(gi, gj, seed + 31) < 0.3 * open) continue; // (and a third fewer boulders out on the grassland)

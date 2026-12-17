@@ -2584,6 +2584,9 @@ export class TerrainGenerator {
     }
     // The Black Hills' canyons, cut down into their plateau (see #bhCarve).
     if (w.blackHills > 0.2 && !this._probing && !this._riverWork && !this._noCanyon) {
+      // (And its buttes, standing up out of it.)
+      const up = this.#bhButteRaise(x, z);
+      if (up > height) height += (up - height) * smoothstep(0.2, 0.5, w.blackHills);
       const cut = this.#bhCarve(x, z, height);
       if (cut < height) height += (cut - height) * smoothstep(0.2, 0.5, w.blackHills);
     }
@@ -4751,23 +4754,48 @@ export class TerrainGenerator {
   // between them, stepped with ledges, a spire standing out here and there, the rim ragged. The
   // slope comes and goes along it: in places the cliff drops straight to the floor.
 
-  /** The canyon of the 1.8 km cell (i, j), if it has one (remembered). */
+  // (How much of the Black Hills country there truly is at (x, z), looked at from inside the
+  // working-out of a height: everything it remembers put back after.)
+  #bhShare(x, z) {
+    const weights = this._weights, erg = this._erg, lw = this._lastWeights;
+    this._lastWeights = { x: NaN, z: NaN, range: NaN };
+    const v = this.getBiomeWeights(x, z, {}).blackHills;
+    this._weights = weights;
+    this._erg = erg;
+    this._lastWeights = lw;
+    lw.x = NaN;
+    return v;
+  }
+
+  /** The canyon of the 900 m cell (i, j), if it has one (remembered). */
   #bhCell(i, j) {
     const cache = (this._bhCells ??= new Map()), key = cellKey(i, j);
     let c = cache.get(key);
     if (c !== undefined) return c;
     c = null;
-    const s = this.seed ^ 0x7c41, C = 1800;
-    const x = (i + 0.3 + 0.4 * hash2(i, j, s + 1)) * C, z = (j + 0.3 + 0.4 * hash2(i, j, s + 2)) * C;
-    const L = 1100 + 800 * hash2(i, j, s + 4);
+    const s = this.seed ^ 0x7c41, C = 900;
+    let x = 0, z = 0;
+    const L = 600 + 800 * hash2(i, j, s + 4);
     let dx = 0, dz = 0, inside = false;
+    // (Its middle: the first of a few spots in the cell well inside the hills.)
+    for (let k = 0; k < 10; k++) {
+      x = (i + 0.15 + 0.7 * hash2(i, j, s + 1 + k * 31)) * C;
+      z = (j + 0.15 + 0.7 * hash2(i, j, s + 2 + k * 31)) * C;
+      if (this.#bhShare(x, z) > 0.45) break;
+    }
     // (Only well inside the Black Hills, all along it: the first way round it fits, of six.)
-    if (this.#hillsBlob(x, z) > 0.5) {
-      for (let t = 0; t < 6 && !inside; t++) {
-        const th = (hash2(i, j, s + 3) + t / 6) * Math.PI * 2;
-        (dx = Math.cos(th)), (dz = Math.sin(th));
-        inside = [-0.48, -0.25, 0.25, 0.48].every((q) => this.#hillsBlob(x + dx * L * q, z + dz * L * q) > 0.25);
+    if (this.#bhShare(x, z) > 0.45) {
+      // (Along the hills as far as it can, the way of the eight that keeps most of it in them,
+      // moved along towards the side they go on; where they end, it fades out. See landHeight.)
+      let best = 0;
+      for (let t = 0; t < 8; t++) {
+        const th = (hash2(i, j, s + 3) + t / 8) * Math.PI * 2, ux = Math.cos(th), uz = Math.sin(th);
+        const a0 = this.#bhShare(x - ux * L * 0.22, z - uz * L * 0.22), a1 = this.#bhShare(x + ux * L * 0.22, z + uz * L * 0.22);
+        const score = a0 + a1 + 0.5 * Math.min(a0, a1);
+        if (score > best) (best = score), (dx = ux * (a1 >= a0 ? 1 : -1)), (dz = uz * (a1 >= a0 ? 1 : -1));
       }
+      inside = best >= 1;
+      if (inside) (x += dx * L * 0.15), (z += dz * L * 0.15);
     }
     {
       if (inside) {
@@ -4845,18 +4873,26 @@ export class TerrainGenerator {
     return (line.plateau = out);
   }
 
-  // (A canyon's floor: from its mouth, at the land's own height there, rising gently to its head;
-  // never higher than 35 m under the plateau.)
+  // (A canyon's floor, every 40 m along it from its head: some 45 to 70 m under the plateau
+  // (the plateau smoothed out along it), shallower towards its head, and only ever falling
+  // towards its mouth, so its creek runs; never down to the sea.)
   #bhFloors(c) {
-    if (c.mouth !== undefined) return;
-    const top = this.#bhPlateau(c, c.L, (q) => this.#bhPoint(c, q - c.L / 2));
-    c.mouth = Math.max(this.rivers.seaLevel + 4, top[top.length - 1] - 2);
-    c.rise = Math.max(0.006, Math.min(0.018, (top[0] - 40 - c.mouth) / c.L));
+    if (c.floors) return c.floors;
+    const top = this.#bhPlateau(c, c.L, (q) => this.#bhPoint(c, q - c.L / 2)), n = top.length;
+    const deep = 45 + 25 * hash2(c.id & 0xffff, c.id >>> 16, this.seed + 300);
+    const out = new Float32Array(n);
+    for (let k = 0; k < n; k++) {
+      let sum = 0, w = 0;
+      for (let q = Math.max(0, k - 5); q <= Math.min(n - 1, k + 5); q++) (sum += top[q]), w++;
+      const want = sum / w - deep * (0.7 + 0.3 * smoothstep(0, 0.25, k / (n - 1)));
+      out[k] = Math.max(this.rivers.seaLevel + 4, k ? Math.min(out[k - 1] - 0.25, want) : want);
+    }
+    return (c.floors = out);
   }
 
   #bhFloor(c, a) {
-    this.#bhFloors(c);
-    return c.mouth + c.rise * (c.L / 2 - Math.min(c.L / 2, a));
+    const f = this.#bhFloors(c), k = Math.max(0, Math.min(f.length - 1, (Math.min(a, c.L / 2) + c.L / 2) / 40)), k0 = Math.floor(k), k1 = Math.min(f.length - 1, k0 + 1);
+    return f[k0] + (f[k1] - f[k0]) * (k - k0);
   }
 
   // (A smooth value along a wall, varying every `wl` metres: one of each wall's own.)
@@ -4907,10 +4943,11 @@ export class TerrainGenerator {
     for (let k = 0; k < tiers; k++) {
       const share = k === tiers - 1 ? 1 : (0.3 + 0.3 * ch(10 + k)) * (1 - (k ? 0.3 : 0));
       const rise = Math.max(1, k === tiers - 1 ? F + D - (1.5 + 4 * ch(5)) - h : Rc * share);
-      const rw = Math.max(0.5, rise * 0.07);
+      const rw = Math.max(1, rise * 0.3); // (steep, but spread over enough of the ground to be broken up: never one long sheer sliver)
       if (u < x0 + rw) {
         const f = Math.max(0, (u - x0) / rw);
-        out.h = h + rise * f + 0.35 * this.ruggedNoise.noise2D(x * 0.5, z * 0.5);
+        // (Rough as a mountainside: lumps and hollows on two scales all over the face.)
+        out.h = h + rise * f + (1.3 * this.ruggedNoise.noise2D(x * 0.32, z * 0.32) + 0.6 * this.ruggedNoise.noise2D(x * 0.9 + 17, z * 0.9 - 5)) * (0.4 + 0.6 * Math.sin(Math.PI * Math.min(1, f)));
         out.zone = 2;
         return out;
       }
@@ -4951,8 +4988,8 @@ export class TerrainGenerator {
 
   // Each canyon (and side canyon) near (x, z) in turn: fn(line, a, d, side, F, D, narrow, id).
   #bhEach(x, z, fn) {
-    const C = 1800, ci = Math.floor(x / C), cj = Math.floor(z / C);
-    for (let j = cj - 1; j <= cj + 1; j++) for (let i = ci - 1; i <= ci + 1; i++) {
+    const C = 900, ci = Math.floor(x / C), cj = Math.floor(z / C);
+    for (let j = cj - 2; j <= cj + 2; j++) for (let i = ci - 2; i <= ci + 2; i++) {
       const c = this.#bhCell(i, j);
       if (!c) continue;
       const rx = x - c.x, rz = z - c.z, along = rx * c.dx + rz * c.dz;
@@ -5001,7 +5038,8 @@ export class TerrainGenerator {
    * `rim` (1 along the top, the first 30 m back from the edge), `a` and `side` (where along
    * which wall: for its streaks).
    */
-  bhCanyon(x, z) {
+  // (The canyon zone at (x, z), of whichever canyon has it lowest: null if none's near.)
+  #bhCanyonZones(x, z) {
     let best = null;
     this.#bhEach(x, z, (line, a, d, side, F, D, narrow, id) => {
       if (D < 6) return;
@@ -5009,17 +5047,133 @@ export class TerrainGenerator {
       const rimD = sec.zone === 3 && sec.h === Infinity ? d : 0;
       const score = sec.zone === 3 ? 3 + Math.min(1, rimD / 200) : sec.zone;
       if (best && best.score <= score) return;
-      best = { score, zone: sec.zone, ledge: sec.ledge, d, cb: sec.cb, fw: sec.fw, a, side: id * 2 + (side > 0 ? 1 : 0), h: sec.h, F, D };
+      best = { score, zone: sec.zone, ledge: sec.ledge, d, cb: sec.cb, fw: sec.fw, a, side: id * 2 + (side > 0 ? 1 : 0), h: sec.h, F, D, rimIn: d - sec.cb - 8 };
     });
+    return best;
+  }
+
+  bhCanyon(x, z) {
+    let best = this.#bhCanyonZones(x, z);
+    // (Or a butte's: its apron, its cliffs, its top.)
+    if (!best || best.zone === 3) {
+      this.#bhButtes(x, z, (sec) => {
+        if (sec.zone === 0) return;
+        best = { score: sec.zone, zone: sec.zone, ledge: sec.ledge, d: 0, cb: 0, fw: sec.fw, a: sec.a, side: sec.wall, rimIn: sec.zone === 3 ? sec.fw + sec.inside - sec.cb - 8 : 0 };
+      });
+    }
     if (!best) return { down: 0, floor: 0, talus: 0, cliff: 0, ledge: false, rim: 0, a: 0, side: 0 };
     const z0 = best.zone;
     return {
       down: z0 === 0 ? 1 : z0 === 1 ? 0.7 : z0 === 2 ? 0.35 : 0,
       floor: z0 === 0 ? 1 : 0, talus: z0 === 1 ? 1 : 0, cliff: z0 === 2 ? 1 : 0, ledge: best.ledge,
-      rim: z0 === 3 ? 1 - smoothstep(10, 40, best.d - best.cb - 8) : 0,
+      rim: z0 === 3 ? 1 - smoothstep(10, 40, best.rimIn) : 0,
       creek: z0 === 0 ? best.d / best.fw : 1,
       a: best.a, side: best.side,
     };
+  }
+
+  // --- The Black Hills' buttes ---------------------------------------------------------------
+  // And out on the plateau, away from the canyons, flat-topped heights standing up out of it: a
+  // butte some 150 to 450 m across, its outline lobed and bitten into, its sides the same broken
+  // limestone cliffs as the canyons' walls (columns, cracks, ledges), an apron of fallen rock
+  // round its foot, pines on its top.
+
+  /** The butte of the 1.5 km cell (i, j), if it has one (remembered). */
+  #bhButteCell(i, j) {
+    const cache = (this._bhButtes ??= new Map()), key = cellKey(i, j);
+    let b = cache.get(key);
+    if (b !== undefined) return b;
+    b = null;
+    const s = this.seed ^ 0x3b77, C = 1500, h = (k) => hash2(i, j, s + k);
+    if (h(0) < 0.85) {
+      let x = 0, z = 0, R = 50 + 140 * h(3), fits = false;
+      // (The first of a few spots in the cell where it fits in the hills, a smaller butte if it must.)
+      for (let k = 0; k < 8 && !fits; k++) {
+        x = (i + 0.15 + 0.7 * hash2(i, j, s + 1 + k * 31)) * C;
+        z = (j + 0.15 + 0.7 * hash2(i, j, s + 2 + k * 31)) * C;
+        if (k === 4) R = Math.max(50, R * 0.6);
+        fits = this.#bhShare(x, z) > 0.5 && [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([u, v]) => this.#bhShare(x + u * R * 1.15, z + v * R * 1.15) > 0.3);
+      }
+      if (fits) {
+        // (Clear of the canyons, its apron and all.)
+        let clear = true;
+        for (let k = 0; k < 9 && clear; k++) {
+          const a = (k / 8) * Math.PI * 2, r = k === 8 ? 0 : R + 90;
+          const c = this.#bhCanyonZones(x + Math.cos(a) * r, z + Math.sin(a) * r);
+          clear = !c || c.zone === 3;
+        }
+        if (clear) b = { id: (i * 92821) ^ (j * 68917) ^ 0x5bd1, x, z, R, H: 30 + 35 * h(4), w: [h(5) * 6.28, h(6) * 6.28, h(7) * 6.28], base: undefined };
+      }
+    }
+    if (cache.size > 4000) cache.clear();
+    cache.set(key, b);
+    return b;
+  }
+
+  // (A butte's edge, how far out from its middle the top of its cliffs is, in direction `t`.)
+  #bhButteEdge(b, t) {
+    return b.R * (1 + 0.22 * Math.sin(3 * t + b.w[0]) + 0.12 * Math.sin(5 * t + b.w[1]) + 0.07 * Math.sin(9 * t + b.w[2]));
+  }
+
+  // (The land under a butte, before it: worked out once.)
+  #bhButteBase(b) {
+    if (b.base === undefined) {
+      const weights = this._weights, erg = this._erg, lw = this._lastWeights;
+      this._weights = { ...weights };
+      this._lastWeights = { x: NaN, z: NaN, range: NaN };
+      this._noCanyon = true;
+      b.base = this.landHeight(b.x, b.z);
+      this._noCanyon = false;
+      this._weights = weights;
+      this._erg = erg;
+      this._lastWeights = lw;
+      lw.x = NaN;
+    }
+    return b.base;
+  }
+
+  // Each butte near (x, z), with its cross-section there: fn(section, b).
+  #bhButtes(x, z, fn) {
+    const C = 1500, ci = Math.floor(x / C), cj = Math.floor(z / C);
+    for (let j = cj - 1; j <= cj + 1; j++) for (let i = ci - 1; i <= ci + 1; i++) {
+      const b = this.#bhButteCell(i, j);
+      if (!b) continue;
+      const dx = x - b.x, dz = z - b.z, dist = Math.hypot(dx, dz);
+      if (dist > b.R * 1.45 + 100) continue;
+      const t = Math.atan2(dz, dx), a = (t + Math.PI) * b.R, wall = b.id * 2 + 1;
+      // (From the foot of its apron of fallen rock in to the top of its cliffs: as a canyon's
+      // wall, from its floor up, turned outside in. See #bhSection.)
+      const D = b.H, fw = 14 + 6 * this.#bhAlong(b.id, a, 90, 11);
+      const S = Math.max(0, (this.#bhAlong(wall, a, 150, 12) - 0.3) / 0.7) * Math.min(60, D);
+      const foot = this.#bhButteEdge(b, t) + S;
+      if (dist > foot + 3) continue;
+      const F = this.#bhButteBase(b) - 1.5;
+      const sec = this.#bhSection(b.id, x, z, a, fw + (foot - dist), 1, F, D, false);
+      if (sec.h === Infinity) sec.h = F + D + 1.2 * this.flatNoise.noise2D(x * 0.02 + b.id, z * 0.02) + 0.5 * this.ruggedNoise.noise2D(x * 0.1, z * 0.1); // (its top: rolling a little)
+      sec.a = a;
+      sec.wall = wall;
+      sec.inside = foot - dist;
+      fn(sec, b);
+    }
+  }
+
+  /** The Black Hills' buttes whose middles are in the box: [{ x, z, R, H }]. */
+  bhButtesIn(minX, minZ, maxX, maxZ) {
+    const out = [];
+    for (let j = Math.floor(minZ / 1500); j <= Math.floor(maxZ / 1500); j++) for (let i = Math.floor(minX / 1500); i <= Math.floor(maxX / 1500); i++) {
+      const b = this.#bhButteCell(i, j);
+      if (b && b.x >= minX && b.x < maxX && b.z >= minZ && b.z < maxZ) out.push({ x: b.x, z: b.z, R: b.R, H: b.H });
+    }
+    return out;
+  }
+
+  // (The land at (x, z) raised by the buttes: the highest any of them takes it to.)
+  #bhButteRaise(x, z) {
+    let h = -Infinity;
+    this.#bhButtes(x, z, (sec) => {
+      if (sec.zone > 0 && sec.h > h) h = sec.h;
+    });
+    return h;
   }
 
   /**
@@ -5030,21 +5184,31 @@ export class TerrainGenerator {
    */
   bhCreeks(minX, minZ, maxX, maxZ) {
     const out = [];
-    for (let j = Math.floor(minZ / 1800) - 1; j <= Math.floor(maxZ / 1800) + 1; j++) for (let i = Math.floor(minX / 1800) - 1; i <= Math.floor(maxX / 1800) + 1; i++) {
+    for (let j = Math.floor(minZ / 900) - 1; j <= Math.floor(maxZ / 900) + 1; j++) for (let i = Math.floor(minX / 900) - 1; i <= Math.floor(maxX / 900) + 1; i++) {
       const c = this.#bhCell(i, j);
       if (!c) continue;
       const [hx, hz] = this.#bhPoint(c, -c.L / 2 + 35);
       if (hx >= minX && hx < maxX && hz >= minZ && hz < maxZ) {
+        // (Down its middle while it's a canyon, deep in the hills; from where it fades out with
+        // them, on as any creek runs.)
         const pts = [];
-        for (let a = -c.L / 2 + 35; a <= c.L / 2; a += 8) pts.push(this.#bhPoint(c, a));
-        out.push({ pts, out: this.#bhTangent(c, c.L / 2) });
+        let end = c.L / 2;
+        for (let a = -c.L / 2 + 35; a <= c.L / 2; a += 8) {
+          const [px, pz] = this.#bhPoint(c, a);
+          if (a > -c.L / 2 + 80 && this.#bhShare(px, pz) < 0.4) {
+            end = a;
+            break;
+          }
+          pts.push([px, pz]);
+        }
+        if (pts.length > 10) out.push({ pts, out: this.#bhTangent(c, end) });
       }
       for (const b of c.sides) {
         const [sx, sz] = this.#bhSidePoint(b, b.L - 25);
         if (sx < minX || sx >= maxX || sz < minZ || sz >= maxZ) continue;
         const pts = [];
         for (let s = b.L - 25; s >= 0; s -= 8) pts.push(this.#bhSidePoint(b, s));
-        out.push({ pts, side: true });
+        if (this.#bhShare(sx, sz) > 0.4) out.push({ pts, side: true });
       }
     }
     return out;
