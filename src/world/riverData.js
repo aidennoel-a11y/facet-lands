@@ -300,25 +300,72 @@ export function riverData(generator, config, cx, cz, grid = GRID) {
  * rolls over the lip, then white, the froth racing down it.
  */
 function fallCurtain(generator, d, x0, z0, out) {
-  const px = -d.dz, pz = d.dx, U = 9 + Math.round(d.w / 2), P = d.prof, ice = fallIce(generator, d.x, d.z);
+  const px = -d.dz, pz = d.dx, ice = fallIce(generator, d.x, d.z);
+  // (Back over the pool above, a little under its water, so the fall runs on out of it with no
+  // gap where the pool's own sheet stops short of the lip: see riverData's tri.)
+  const P = [[d.prof[0][0] - 3.5, d.top - 0.08], ...d.prof];
   let seed = Math.floor(d.x * 13 + d.z * 7) >>> 0;
   const rand = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
   const ph = rand() * 6.28;
+  // As wide as the water at the lip: the whole of the pool spills over, not a strip of it, out
+  // to where the next fall along the same lip takes over. And each part of it pours from the lip
+  // where it truly is there (an edge that's never straight), not from one line across.
+  const wet = (o, u) => {
+    const w = generator.rivers.at(d.x + d.dx * o + px * u, d.z + d.dz * o + pz * u, 0);
+    return !!w && Math.abs(w.level - d.top) < 1.5;
+  };
+  const lipAt = (u) => {
+    let o = -2.5;
+    if (!wet(o, u)) return null;
+    while (o < 10 && wet(o + 0.5, u)) o += 0.5;
+    return o;
+  };
+  const lip0 = lipAt(0) ?? 0;
+  // (Another fall on the same lip, beside this one: each takes the lip out to halfway between them.)
+  const limit = { [-1]: 26, [1]: 26 };
+  for (const e of generator.landmarks.dropsIn(d.x - 60, d.z - 60, d.x + 60, d.z + 60) ?? []) {
+    const ex = e.x - d.x, ez = e.z - d.z, eu = ex * px + ez * pz, eo = ex * d.dx + ez * d.dz;
+    if (Math.abs(eu) < 0.5 || Math.abs(e.top - d.top) > 1.5 || Math.abs(eo - lip0) > 3) continue;
+    limit[Math.sign(eu)] = Math.min(limit[Math.sign(eu)], Math.abs(eu) / 2);
+  }
+  // (Out along the lip while there's water at it, and the lip runs on: not round a corner into
+  // another pool's, nor a lip well back or out from this one, another fall's.)
+  const reach = (side) => {
+    let r = 0, last = lip0;
+    for (let u = 0.5; u <= limit[side]; u += 0.5) {
+      const lip = lipAt(side * u);
+      if (lip === null || Math.abs(lip - last) > 2.5 || Math.abs(lip - lip0) > 4) break;
+      (r = u), (last = lip);
+    }
+    return r;
+  };
+  const uL = -Math.max(d.w / 2, reach(-1) + 0.4), uR = Math.max(d.w / 2, reach(1) + 0.4), width = uR - uL;
+  const U = 9 + Math.round(width / 1.6);
+  const shift = [];
+  for (let j = 0; j < U; j++) {
+    const u = uL + (j / (U - 1)) * width, lip = lipAt(u);
+    shift.push(lip === null ? null : Math.max(-3, Math.min(6, lip - lip0)));
+  }
+  for (let j = 0; j < U; j++) shift[j] ??= shift[j - 1] ?? shift.find((v) => v !== null) ?? 0;
+  const smooth = shift.map((_, j) => (shift[Math.max(0, j - 1)] + 2 * shift[j] + shift[Math.min(U - 1, j + 1)]) / 4);
   for (const back of [false, true]) {
     const grid = [];
     let along = 0;
     for (let i = 0; i < P.length; i++) {
-      const [o, y0] = P[i], v = i / (P.length - 1);
+      const [o, y0] = P[i], v = Math.max(0, (i - 1) / (P.length - 2));
       if (i) along += Math.hypot(o - P[i - 1][0], y0 - P[i - 1][1]);
       const y = i === P.length - 1 ? y0 - 0.5 : y0; // (on down under the pool's water: no seam)
-      const half = d.w * (0.5 + 0.35 * v) * (back ? 0.8 : 1);
+      const spread = d.w * 0.35 * v * (back ? 0.8 : 1);
       const row = [];
       for (let j = 0; j < U; j++) {
-        const u = (j / (U - 1)) * 2 - 1;
+        const t = j / (U - 1), u = (t * 2 - 1);
+        const across = (uL + t * width) * (back ? 0.85 : 1) + u * spread;
         // (Bowed out in the middle, rippling, the back sheet a little in behind.)
-        const bulge = d.w * (1 - u * u) * (0.12 + 0.22 * v) + 0.18 * Math.sin(u * 3.1 + v * 11 + ph) * v;
-        const off = back ? -0.25 - 0.12 * d.w * (1 - u * u) : 0;
-        const x = d.x + d.dx * (o + bulge + off) + px * u * half, z = d.z + d.dz * (o + bulge + off) + pz * u * half;
+        const bow = Math.min(d.w, width) * (1 - u * u);
+        const bulge = bow * (0.12 + 0.22 * v) + 0.18 * Math.sin(u * 3.1 + v * 11 + ph) * v;
+        const off = back ? -0.25 - 0.12 * bow : 0;
+        const oo = o + (i ? bulge + off : 0) + smooth[j];
+        const x = d.x + d.dx * oo + px * across, z = d.z + d.dz * oo + pz * across;
         const white = (back ? 0.55 : 0.92) * smoothstep(0, 0.22, v) + (back ? 0.1 : 0.25) * (1 - smoothstep(0, 0.22, v));
         row.push([x - x0, y, z - z0, along, u * 0.95, white]);
       }

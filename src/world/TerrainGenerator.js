@@ -5802,7 +5802,7 @@ export class TerrainGenerator {
     blendedFaceColor(this.biomes, w, height, upness, out);
     // Under a landmark's lake or pool (the crystal lake, a crater lake, a
     // cenote): stone and gravel, never the grass of the land round it.
-    if (ground > sea && this.landmarks?.underWater(x, z, ground - 0.3)) out.lerp(LAKE_FLOOR, 0.85);
+    if (ground > sea && !this._far && this.landmarks?.underWater(x, z, ground - 0.3)) out.lerp(LAKE_FLOOR, 0.85);
     // A mushroom island: its ground a mat of grey-violet mycelium, above the beach.
     if (land > 0 && ground < sea + 40) {
       const myc = this.mushroomIslandAt(x, z) * land;
@@ -5861,7 +5861,7 @@ export class TerrainGenerator {
     // A glacier's ice: snow lying on it, the blue ice showing in the
     // crevasses across its flow and in its steep front, and along its sides
     // and its snout the dark rock and grit of its moraines.
-    const gl = height > this.rivers.seaLevel + 60 ? this.landmarks.glacierAt(x, z, height) : null;
+    const gl = height > this.rivers.seaLevel + 60 && this._far !== 2 ? this.landmarks.glacierAt(x, z, height) : null; // (not on the map's furthest zooms: see trueMap)
     if (gl) {
       const N = this.detailNoise;
       const snowy = pickColor(GLACIER_SNOW, hash2(Math.floor(x / 3), Math.floor(z / 3), this.seed ^ 0x61ac));
@@ -5904,7 +5904,7 @@ export class TerrainGenerator {
     if (shore) out.lerp(shore.color ?? SHORE[shore.kind], 0.85 * shore.fade);
     // A great alpine lake's cliffs: bare grey stone straight up out of the
     // water, never the earth and turf of the slopes round about.
-    if (upness < 0.88 && ground > 20) {
+    if (upness < 0.88 && ground > 20 && !this._far) {
       const lk = this.rivers.at(x, z, 18);
       if (lk && (lk.cliffs || lk.alpine || (lk.pond && ground > 40)) && height < lk.level + 20) { // (and any lake up in the hills: its steep sides bare stone, not earth)
         const c = LAKE_CLIFF[Math.floor(hash2(Math.floor(x / 2.5), Math.floor(height / 1.5), this.seed ^ 0x1a6e) * LAKE_CLIFF.length)];
@@ -5979,7 +5979,7 @@ export class TerrainGenerator {
       const lush = smoothstep(0.2, 0.6, w.cascades) * smoothstep(0.8, 0.9, upness);
       const n1 = this.detailNoise.noise2D(x * 0.045 + 21, z * 0.045 - 13) + 0.5 * this.detailNoise.noise2D(x * 0.13 - 4, z * 0.13 + 8);
       const n2 = this.detailNoise.noise2D(x * 0.03 - 77, z * 0.03 + 41) + 0.4 * this.detailNoise.noise2D(x * 0.11 + 9, z * 0.11 - 2);
-      const wet = this.rivers.shoreAt(x, z, 10);
+      const wet = this._far ? null : this.rivers.shoreAt(x, z, 10);
       if (n1 > 0.25) out.lerp(CASCADE_MOSS, 0.75 * lush * smoothstep(0.25, 0.55, n1));
       const clay = n2 - (wet && wet.e > 0 ? 0.5 * (1 - wet.e / 10) : 0);
       if (clay < -0.6) out.lerp(CASCADE_CLAY, 0.8 * lush * smoothstep(-0.6, -0.85, clay));
@@ -6057,7 +6057,7 @@ export class TerrainGenerator {
     // into a pond, and the mud starts only at the water's edge: no brown
     // band of bank colour under the water.)
     // (Not up the Cascades' cliffs, where they come down to a pool: rock to the water.)
-    const river = w.cascades > 0.3 && upness < 0.8 ? null : this.rivers.shoreAt(x, z, 4);
+    const river = (w.cascades > 0.3 && upness < 0.8) || this._far ? null : this.rivers.shoreAt(x, z, 4);
     if (river) {
       const e = river.e; // metres from the water's edge
       const gravel = river.stream && this.getMountainness(x, z) > 0.3;

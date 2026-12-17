@@ -36,36 +36,43 @@ for (const [k, c] of Object.entries(CROWN)) crownRGB[k] = [(c >> 16) & 255, (c >
 export function trueMapPixels(generator, config, x0, z0, n, s, wet = null) {
   const sea = config.seaLevel;
   const heights = new Float32Array((n + 1) * (n + 1));
-  for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) heights[j * (n + 1) + i] = generator.getHeight(x0 + i * s, z0 + j * s);
-  const out = new Uint8Array(n * n * 3);
   const trees = s <= 8;
-  for (let j = 0; j < n; j++) {
-    for (let i = 0; i < n; i++) {
-      const x = x0 + i * s, z = z0 + j * s, h = heights[j * (n + 1) + i];
-      const hx = heights[j * (n + 1) + i + 1] - h, hz = heights[(j + 1) * (n + 1) + i] - h;
-      const upness = s / Math.sqrt(hx * hx + hz * hz + s * s);
-      let shade = 1;
-      const big = generator.bigRivers?.waterAt(x, z, s * 0.5);
-      const w = big ? null : generator.rivers?.at(x, z, Math.max(1, s * 0.5));
-      if (h < sea && generator.getOceanness(x, z) > 0.5) colour.copy(SHALLOW).lerp(DEEP, Math.min(1, (sea - h) / 16));
-      else if (wet?.[j * n + i] === 2) colour.copy(SHALLOW).lerp(DEEP, Math.min(1, Math.max(0, sea - h) / 16));
-      else if (big || wet?.[j * n + i] === 1 || (w && (w.level === undefined || w.level > h - 0.3))) colour.copy(LAKE).lerp(DEEP, Math.min(1, Math.max(0, (w?.level ?? h + 1) - h) / 10));
-      else {
-        const jitter = generator.getColorJitter(x, z);
-        generator.surfaceColor(x, z, h + jitter, upness, colour, jitter);
-        // (Too far out to draw each tree: the woods as a darker, greener cover.)
-        if (!trees && h < 150) {
-          const d = generator.getForestDensity(x, z);
-          if (d > 0.05) colour.lerp(colour.clone().multiplyScalar(0.58).add({ r: 0.008, g: 0.03, b: 0.008 }), Math.min(1, d * 0.8));
+  // (Further out than that, the land without its creeks, ponds and their banks: they're narrower
+  // than a pixel there, and working them out over kilometres was nearly all the time a tile took.)
+  for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) heights[j * (n + 1) + i] = trees ? generator.getHeight(x0 + i * s, z0 + j * s) : generator.getBaseHeight(x0 + i * s, z0 + j * s);
+  const out = new Uint8Array(n * n * 3);
+  generator._far = trees ? false : s >= 64 ? 2 : 1; // (see TerrainGenerator.surfaceColor: at 64 m a pixel and out, no glaciers either)
+  try {
+    for (let j = 0; j < n; j++) {
+      for (let i = 0; i < n; i++) {
+        const x = x0 + i * s, z = z0 + j * s, h = heights[j * (n + 1) + i];
+        const hx = heights[j * (n + 1) + i + 1] - h, hz = heights[(j + 1) * (n + 1) + i] - h;
+        const upness = s / Math.sqrt(hx * hx + hz * hz + s * s);
+        let shade = 1;
+        const big = generator.bigRivers?.waterAt(x, z, s * 0.5);
+        const w = big || !trees ? null : generator.rivers?.at(x, z, Math.max(1, s * 0.5));
+        if (h < sea && generator.getOceanness(x, z) > 0.5) colour.copy(SHALLOW).lerp(DEEP, Math.min(1, (sea - h) / 16));
+        else if (wet?.[j * n + i] === 2) colour.copy(SHALLOW).lerp(DEEP, Math.min(1, Math.max(0, sea - h) / 16));
+        else if (big || wet?.[j * n + i] === 1 || (w && (w.level === undefined || w.level > h - 0.3))) colour.copy(LAKE).lerp(DEEP, Math.min(1, Math.max(0, (w?.level ?? h + 1) - h) / 10));
+        else {
+          const jitter = generator.getColorJitter(x, z);
+          generator.surfaceColor(x, z, h + jitter, upness, colour, jitter);
+          // (Too far out to draw each tree: the woods as a darker, greener cover.)
+          if (!trees && h < 150) {
+            const d = generator.getForestDensity(x, z);
+            if (d > 0.05) colour.lerp(colour.clone().multiplyScalar(0.58).add({ r: 0.008, g: 0.03, b: 0.008 }), Math.min(1, d * 0.8));
+          }
+          shade = Math.min(1.3, Math.max(0.6, 1 + (-hx - hz) * (0.5 / s)));
         }
-        shade = Math.min(1.3, Math.max(0.6, 1 + (-hx - hz) * (0.5 / s)));
+        colour.getRGB(rgb, SRGBColorSpace);
+        const o = (j * n + i) * 3;
+        out[o] = Math.min(255, rgb.r * 255 * shade);
+        out[o + 1] = Math.min(255, rgb.g * 255 * shade);
+        out[o + 2] = Math.min(255, rgb.b * 255 * shade);
       }
-      colour.getRGB(rgb, SRGBColorSpace);
-      const o = (j * n + i) * 3;
-      out[o] = Math.min(255, rgb.r * 255 * shade);
-      out[o + 1] = Math.min(255, rgb.g * 255 * shade);
-      out[o + 2] = Math.min(255, rgb.b * 255 * shade);
     }
+  } finally {
+    generator._far = false;
   }
   if (!trees) return out;
   // Close in: every tree, from the chunks under the tile, as the land's own are placed.

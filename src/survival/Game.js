@@ -184,6 +184,26 @@ export class Game {
       const d = Math.hypot(s.x - this.camera.position.x, s.z - this.camera.position.z);
       if (d < 30) this.hotbar?.flash(`${ITEMS[out.id].name} ready at the ${ITEMS[s.type].name.toLowerCase()}`);
     };
+    // Your buildings on fire (see Structures.catchFire): word of it, near enough to see; and,
+    // burnt through and fallen in, what was in it spilled, and the charcoal.
+    const nameOf = (s) => (ITEMS[s.type]?.name ?? 'building').toLowerCase();
+    this.structures.onCatch = (s) => {
+      const d = Math.hypot(s.x - this.camera.position.x, s.z - this.camera.position.z);
+      if (d > 80 || performance.now() - (this.fireWord ?? -1e9) < 15000) return;
+      this.fireWord = performance.now();
+      this.hotbar?.flash(`Fire! The ${nameOf(s)} has caught: throw a bucket of water on it`);
+      if (d < 30) this.sound?.call('ignite', 0, 0.6);
+    };
+    this.structures.onBurnt = (s) => {
+      const d = Math.hypot(s.x - this.camera.position.x, s.z - this.camera.position.z);
+      for (const st of s.contents?.slots ?? []) if (st) this.items.drop(st, s.x + (Math.random() - 0.5), s.y + 0.4, s.z + (Math.random() - 0.5));
+      this.items.drop(Inventory.stack('charcoal', 1 + Math.floor(Math.random() * 2)), s.x, s.y + 0.3, s.z);
+      if (d < 40) this.hotbar?.flash(`The ${nameOf(s)} has burnt down`);
+      if (d < 40) this.sound?.call('treefall', 0, 0.35);
+      this.dirty = true;
+    };
+    this.structures.groundAt = (x, z) => this.groundAt(x, z);
+    this.structures.onSpark = (x, y, z) => this.ignite?.(x, y, z);
     this.felling = new Felling(o.scene, o.trees, this.items);
     this.inventory.onBreak = (id) => this.#toolBroke(id);
     this.treeFinds.felling = this.felling; // (a struck tree rocks its nests with it)
@@ -2859,6 +2879,12 @@ export class Game {
       if (w && !w.frozen && y <= w.level) (hit = { x, y, z }), (wet = w);
       else if (y <= this.groundAt(x, z)) hit = { x, y, z };
     }
+    // (Aimed at a burning wall, roof or piece of furniture: thrown on it, whatever's behind.)
+    const aimed = this.structures.pick(origin, direction, REACH + 0.5);
+    if (s.full && aimed && (!hit || aimed.distance < Math.hypot(hit.x - origin.x, hit.y - origin.y, hit.z - origin.z))) {
+      const at = { x: origin.x + direction.x * aimed.distance, y: origin.y + direction.y * aimed.distance, z: origin.z + direction.z * aimed.distance };
+      if (aimed.structure.ablaze || this.structures.burningNear(at.x, at.z, 2.5).length) hit = at;
+    }
     if (!hit) return this.hotbar?.flash(s.full ? 'Point at the ground to pour it out' : 'Point at water to fill it');
     this.#animate('use', 0.45);
     this.cooldown = 0.5;
@@ -2871,6 +2897,15 @@ export class Game {
     }
     if (wet) return this.hotbar?.flash('Pour it out on the ground');
     s.full = false;
+    // (Thrown on a burning building: the flames there put out, and it left soaked a while.)
+    const out = this.structures.douseAround(hit.x, hit.y, hit.z, 2);
+    if (out) {
+      this.sound?.call('splash', 0, 0.7);
+      this.onDouse?.(hit.x, hit.z, null);
+      this.dirty = true;
+      const left = this.structures.burningNear(hit.x, hit.z, 12).length;
+      return this.hotbar?.flash(left ? `The flames hiss out there, but it's still burning: ${left} more ${left > 1 ? 'pieces' : 'piece'} alight` : 'The flames hiss out');
+    }
     // (Thrown on a fire: a campfire, a fireplace or a furnace put out, or the wildfire there.)
     const fire = this.structures.list.find((f) => f.lit && Math.hypot(f.x - hit.x, f.z - hit.z) < 1.6);
     if (fire && this.structures.quench(fire)) {

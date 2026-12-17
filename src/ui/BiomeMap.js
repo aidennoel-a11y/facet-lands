@@ -1,5 +1,6 @@
 import { paintFog } from './mapFog.js';
 import { MAP_LABELS } from './mapLabels.js';
+import { MapCache } from './mapCache.js';
 
 const TILE = 64; // samples per tile edge
 const SCALES = [2, 4, 8, 16, 32, 64, 128]; // metres per sample (per map pixel)
@@ -42,7 +43,12 @@ const STYLE = `
  * @param teleport  (x, z) => take you there
  */
 export class BiomeMap {
-  constructor({ task, where, teleport, ruins, fog, keep, more, landmarks, wrecks, others, flags, territories, notes }) {
+  constructor({ task, where, teleport, ruins, fog, keep, more, landmarks, wrecks, others, flags, territories, notes, seed, slots, snapshot }) {
+    this.snapshot = snapshot; // (() => the land built round you seen from above: { canvas, x0, z0, size }, or null)
+    this.seed = seed; // (() => the world's seed: tiles are kept for each world, see mapCache)
+    this.slots = slots; // (() => how many tiles to work out at once ahead of time, while it's shut)
+    this.cache = new MapCache();
+    this.#loadSaved();
     this.notes = notes; // ((label) => HTML: what's been seen in that kind of country, see biomeNotes)
     this.territories = territories; // (() => the great beasts' grounds marked: { x, z, r, name })
     this.flags = flags; // (() => the flags planted: { x, z, name, colour })
@@ -98,7 +104,9 @@ export class BiomeMap {
           localStorage.setItem('facet-lands:mapMode', this.mode);
         } catch {}
         showMode();
-        this.reset();
+        // (Every tile has both maps' colours: only painted again.)
+        for (const tile of this.tiles.values()) if (tile !== 'pending') this.#paint(tile);
+        this.draw();
       }),
     );
     const shows = this.root.querySelector('.shows');
@@ -147,6 +155,12 @@ export class BiomeMap {
     const narrow = window.innerWidth < 760;
     this.canvas.width = Math.max(240, Math.floor(window.innerWidth - (narrow ? 32 : 250)));
     this.canvas.height = Math.max(240, Math.floor(window.innerHeight * (narrow ? 0.62 : 1) - 32));
+    // (The land round you in fine detail at once, from what's already built: see main's mapSnapshot.)
+    try {
+      this.snap = this.snapshot?.() ?? null;
+    } catch {
+      this.snap = null;
+    }
     this.draw();
   }
 
@@ -160,25 +174,61 @@ export class BiomeMap {
    * couple at once), so it's mostly there already when it's opened.
    */
   prefetch(x, z) {
-    if (this.isOpen || this.pending >= 2) return;
-    for (const [scale, reach] of [[64, 2], [16, 4]]) {
+    this.ahead = { x, z };
+    const slots = this.slots?.() ?? 2;
+    if (this.isOpen || this.pending >= slots) return;
+    // (The coarse picture for kilometres round, then the zoom it opens at, then the next ones in and out.)
+    const near = [[64, 2], [this.scale, 5], [16, 5], [32, 3], [8, 3]];
+    for (const [scale, reach] of near) {
       const span = TILE * scale, cx = Math.floor(x / span), cz = Math.floor(z / span);
+      const seen = this.#explored(scale);
       const want = [];
-      for (let tz = cz - reach; tz <= cz + reach; tz++) for (let tx = cx - reach; tx <= cx + reach; tx++) if (!this.tiles.has(`${scale}:${tx}:${tz}`)) want.push([tx, tz, Math.hypot(tx - cx, tz - cz)]);
+      for (let tz = cz - reach; tz <= cz + reach; tz++) for (let tx = cx - reach; tx <= cx + reach; tx++) if (!this.tiles.has(`${scale}:${tx}:${tz}`) && (!seen || seen.has(`${tx},${tz}`))) want.push([tx, tz, Math.hypot(tx - cx, tz - cz)]);
       want.sort((a, b) => a[2] - b[2]);
       for (const [tx, tz] of want) {
-        if (this.pending >= 2) return;
-        this.#request(tx, tz, scale);
+        if (this.pending >= slots) return;
+        this.#request(tx, tz, scale, true);
       }
     }
+  }
+
+  // (In survival, the tiles at `scale` with any land you've explored in them, "tx,tz": the
+  // others are all fog, not worth working out. Null when it's all shown.)
+  #explored(scale) {
+    const fog = this.fog?.();
+    if (!fog) return null;
+    const memo = (this.exploredMemo ??= new Map());
+    let m = memo.get(scale);
+    if (m && m.count === fog.explored.size) return m.set;
+    const span = TILE * scale, set = new Set();
+    for (const key of fog.explored) {
+      const comma = key.indexOf(',');
+      const x = +key.slice(0, comma) * fog.size, z = +key.slice(comma + 1) * fog.size;
+      // (A chunk can straddle tiles at the finest zooms: each it touches.)
+      for (const ox of [0, fog.size - 1]) for (const oz of [0, fog.size - 1]) set.add(`${Math.floor((x + ox) / span)},${Math.floor((z + oz) / span)}`);
+    }
+    memo.set(scale, { count: fog.explored.size, set });
+    return set;
   }
 
   /** Forgets every tile (a new world: the seed changed), redrawing if open. */
   reset() {
     this.epoch++;
     this.tiles.clear();
+    this.#loadSaved();
+    this.exploredMemo = null;
     this.pending = 0;
     this.draw();
+  }
+
+  // (Drawn again on the next frame: once, however many tiles come in before then.)
+  #drawSoon() {
+    if (this.drawQueued) return;
+    this.drawQueued = true;
+    requestAnimationFrame(() => {
+      this.drawQueued = false;
+      this.draw();
+    });
   }
 
   /** World position under canvas pixel (px, py). */
@@ -276,15 +326,55 @@ export class BiomeMap {
     return MAP_LABELS[tile.labels[j * TILE + i]]?.[0] ?? null;
   }
 
-  #request(tx, tz, scale) {
+  // (This world's tiles kept from before, all read in at once: see mapCache.load.)
+  #loadSaved() {
+    const seed = this.seed?.() ?? '';
+    this.saved = null;
+    this.savedLoad = this.cache.load(seed).then((map) => {
+      if ((this.seed?.() ?? '') !== seed) return;
+      this.saved = map;
+      if (this.isOpen) this.#drawSoon();
+    });
+  }
+
+  // A tile from what's kept (painted: instant), or null.
+  #fromSaved(key) {
+    const got = this.saved?.get(key);
+    if (!got?.labels || !got.rgb) return null;
+    const tile = { labels: got.labels, shade: got.shade, rgb: got.rgb, canvas: document.createElement('canvas') };
+    tile.canvas.width = tile.canvas.height = TILE;
+    this.#paint(tile);
+    this.tiles.set(key, tile);
+    if (this.isOpen) this.#drawSoon();
+    return tile;
+  }
+
+  // A tile: kept from before if it was (see mapCache), else worked out by a worker (both maps'
+  // colours at once, so switching between them is instant) and kept. `ahead`: worked out ahead
+  // of time, while the map's shut (only on the map's own workers, never holding up the land).
+  #request(tx, tz, scale, ahead = false) {
     const key = `${scale}:${tx}:${tz}`;
     const epoch = this.epoch;
+    const seed = this.seed?.() ?? '';
+    if (this.#fromSaved(key)) return;
     this.tiles.set(key, 'pending');
     this.pending++;
-    this.task({ kind: 'map', x0: tx * TILE * scale, z0: tz * TILE * scale, n: TILE, s: scale, colours: this.mode === 'true' })
-      .then(({ labels, shade, rgb }) => {
-        if (epoch !== this.epoch) return; // (the old world's, or the other map's)
-        const tile = { labels, shade, rgb, canvas: document.createElement('canvas') };
+    this.savedLoad
+      .then(() => {
+        const got = this.saved?.get(key);
+        if (got?.labels && got.rgb) return got;
+        if (epoch !== this.epoch) return null;
+        return this.task({ kind: 'map', x0: tx * TILE * scale, z0: tz * TILE * scale, n: TILE, s: scale, colours: true, background: ahead }).then((made) => {
+          if (epoch === this.epoch) {
+            this.cache.put(seed, key, made);
+            this.saved?.set(key, made);
+          }
+          return made;
+        });
+      })
+      .then((got) => {
+        if (!got || epoch !== this.epoch) return; // (the old world's)
+        const tile = { labels: got.labels, shade: got.shade, rgb: got.rgb, canvas: document.createElement('canvas') };
         tile.canvas.width = tile.canvas.height = TILE;
         this.#paint(tile);
         this.tiles.set(key, tile);
@@ -293,8 +383,23 @@ export class BiomeMap {
       .finally(() => {
         if (epoch !== this.epoch) return;
         this.pending--;
-        if (this.isOpen) this.draw();
+        if (this.isOpen) this.#drawSoon();
+        // (Shut: on to the next one round you.)
+        else if (this.ahead) this.prefetch(this.ahead.x, this.ahead.z);
       });
+  }
+
+  // The finer tiles already in that cover tile (tx, tz) at `scale` (one zoom step in): [{ tile, dx, dy }] (dx, dy 0 or 1).
+  #finer(tx, tz, scale) {
+    const out = [];
+    if (scale / 2 < SCALES[0]) return out;
+    for (let dy = 0; dy < 2; dy++) {
+      for (let dx = 0; dx < 2; dx++) {
+        const tile = this.tiles.get(`${scale / 2}:${tx * 2 + dx}:${tz * 2 + dy}`);
+        if (tile && tile !== 'pending') out.push({ tile, dx, dy });
+      }
+    }
+    return out;
   }
 
   // The nearest coarser tile already in that covers tile (tx, tz) at `scale`, and where in it: { tile, sx, sy, size }, or null.
@@ -311,10 +416,11 @@ export class BiomeMap {
   #paint(tile) {
     const ctx = tile.canvas.getContext('2d');
     const img = ctx.createImageData(TILE, TILE);
+    const real = this.mode === 'true' && tile.rgb;
     for (let k = 0; k < TILE * TILE; k++) {
       // (The land's own colours, already lit; or the kind of country's colour, hill-shaded.)
-      const c = tile.rgb ? [tile.rgb[k * 3], tile.rgb[k * 3 + 1], tile.rgb[k * 3 + 2]] : RGB[tile.labels[k]] ?? [120, 120, 120];
-      const lit = tile.rgb ? 1 : 0.72 + (tile.shade[k] / 255) * 0.56;
+      const c = real ? [tile.rgb[k * 3], tile.rgb[k * 3 + 1], tile.rgb[k * 3 + 2]] : RGB[tile.labels[k]] ?? [120, 120, 120];
+      const lit = real ? 1 : 0.72 + (tile.shade[k] / 255) * 0.56;
       const dim = this.highlight >= 0 && tile.labels[k] !== this.highlight ? 0.3 : 1;
       img.data[k * 4] = Math.min(255, c[0] * lit * dim);
       img.data[k * 4 + 1] = Math.min(255, c[1] * lit * dim);
@@ -334,6 +440,7 @@ export class BiomeMap {
     const span = TILE * scale;
     const x0 = this.centre.x - (w / 2) * scale, z0 = this.centre.z - (n / 2) * scale;
     const want = [], wantCoarse = new Set();
+    const seen = this.#explored(scale), seenCoarse = this.#explored(scale * 4);
     for (let tz = Math.floor(z0 / span); tz * span < z0 + n * scale; tz++) {
       for (let tx = Math.floor(x0 / span); tx * span < x0 + w * scale; tx++) {
         const tile = this.tiles.get(`${scale}:${tx}:${tz}`);
@@ -341,12 +448,29 @@ export class BiomeMap {
         if (tile && tile !== 'pending') ctx.drawImage(tile.canvas, px, py, TILE + 1, TILE + 1);
         else {
           // (Not in yet: the same ground from a coarser tile, blockier, till it is.)
+          // (Or, zooming out, the finer ones already in, shrunk.)
+          if (seen && !seen.has(`${tx},${tz}`)) continue; // (survival: all fog, nothing to work out or show)
           const coarse = this.#coarser(tx, tz, scale);
           if (coarse) ctx.drawImage(coarse.tile.canvas, coarse.sx, coarse.sy, coarse.size, coarse.size, px, py, TILE + 1, TILE + 1);
-          else if (scale * 4 <= SCALES[SCALES.length - 1]) wantCoarse.add(`${Math.floor((tx * span) / (span * 4))}:${Math.floor((tz * span) / (span * 4))}`);
+          else if (scale * 4 <= SCALES[SCALES.length - 1]) {
+            const cx = Math.floor(tx / 4), cz = Math.floor(tz / 4);
+            if (!seenCoarse || seenCoarse.has(`${cx},${cz}`)) wantCoarse.add(`${cx}:${cz}`);
+          }
+          for (const f of this.#finer(tx, tz, scale)) ctx.drawImage(f.tile.canvas, px + f.dx * (TILE / 2), py + f.dy * (TILE / 2), TILE / 2 + 1, TILE / 2 + 1);
           if (!tile) want.push([tx, tz, Math.hypot(px + TILE / 2 - w / 2, py + TILE / 2 - n / 2)]);
         }
       }
+    }
+    // Over them, in the land's own colours, the picture of the land built round you, taken as it
+    // opened: the finest there is, there and then.
+    const snap = this.mode === 'true' ? this.snap : null;
+    if (snap) {
+      ctx.imageSmoothingEnabled = snap.size / snap.canvas.width < scale;
+      ctx.drawImage(snap.canvas, (snap.x0 - x0) / scale, (snap.z0 - z0) / scale, snap.size / scale, snap.size / scale);
+      ctx.imageSmoothingEnabled = false;
+      // (The tiles under it wanted last: it's there already.)
+      const inside = (tx, tz) => tx * span >= snap.x0 && (tx + 1) * span <= snap.x0 + snap.size && tz * span >= snap.z0 && (tz + 1) * span <= snap.z0 + snap.size;
+      for (const w2 of want) if (inside(w2[0], w2[1])) w2[2] += 1e6;
     }
     // First a quick, coarse picture of the whole view (each tile four times the
     // ground: a sixteenth of the work), then the fine tiles, nearest the

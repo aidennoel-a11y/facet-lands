@@ -2,7 +2,7 @@ import { TORCH_GLINT, waterLit } from '../../render/torchGlint.js';
 import { pixelShade, pixelNear, TRI_GLSL } from '../../render/pixelWater.js';
 import { boundsOf, throwReach } from '../../render/cullBounds.js';
 import {
-  Float32BufferAttribute,
+  BoxGeometry,
   BufferAttribute,
   BufferGeometry,
   Group,
@@ -253,43 +253,28 @@ export function createRiverLayer(skyColor, skyTop = new Color(0x7fb4e6)) {
   material.customProgramCacheKey = () => 'river-v10';
   seasonalWater(material); // ponds freeze in winter
 
-  // Waterfall spray: little flat triangles of water, each flying on its own arc (start, velocity,
-  // how long it lives, when it starts), tumbling over and over, and shrinking away as it lands.
-  const cube = new BufferGeometry();
-  cube.setAttribute('position', new Float32BufferAttribute([0, 0.76, 0, -0.66, -0.38, 0, 0.66, -0.38, 0], 3));
-  cube.setAttribute('normal', new Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1], 3));
-  const sprayMaterial = new MeshLambertMaterial({ color: 0xeef7fa, emissive: 0x4a6068, side: DoubleSide });
+  // Waterfall spray: little cubes, each flying on its own arc (start, velocity,
+  // how long it lives, when it starts) and shrinking away as it lands.
+  const cube = new BoxGeometry(1, 1, 1);
+  const sprayMaterial = new MeshLambertMaterial({ color: 0xeef7fa, emissive: 0x4a6068 });
   sprayMaterial.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = uniforms.uTime;
     shader.uniforms.uWinter = seasonUniforms.uWinter;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>
-uniform float uTime;
-uniform float uWinter;
-attribute vec3 aStart;
-attribute vec3 aVelocity;
-attribute vec3 aLife;
-attribute float aIce;
-// (A drop's tumble: turned about two ways at once, by its own phase and its age.)
-mat3 sprayTumble() {
-  float age = fract(uTime / aLife.x + aLife.y) * aLife.x;
-  float s1 = aLife.y * 40.0 + age * 5.0, s2 = aLife.y * 23.0 + age * 7.0;
-  mat3 a = mat3(cos(s1), 0.0, sin(s1), 0.0, 1.0, 0.0, -sin(s1), 0.0, cos(s1));
-  mat3 b = mat3(1.0, 0.0, 0.0, 0.0, cos(s2), sin(s2), 0.0, -sin(s2), cos(s2));
-  return a * b;
-}`)
-      .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = sprayTumble() * normal;')
+      .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uWinter;\nattribute vec3 aStart;\nattribute vec3 aVelocity;\nattribute vec3 aLife;\nattribute float aIce;')
       .replace(
         '#include <begin_vertex>',
         /* glsl */ `// aLife: x = lifetime (s), y = phase (0..1), z = size.
         float age = fract(uTime / aLife.x + aLife.y) * aLife.x;
         float k = age / aLife.x;
-        vec3 p = sprayTumble() * position * 1.35;
+        float spin = aLife.y * 40.0 + age * 3.0;
+        vec3 p = position;
+        p.xz = mat2(cos(spin), sin(spin), -sin(spin), cos(spin)) * p.xz;
         float frozen = 1.0 - aIce * smoothstep(0.35, 0.8, uWinter); // (none off a frozen fall)
         vec3 transformed = p * aLife.z * (1.0 - k * k) * frozen + aStart + aVelocity * age + vec3(0.0, -4.9 * age * age, 0.0);`,
       );
   };
-  sprayMaterial.customProgramCacheKey = () => 'spray-tri';
+  sprayMaterial.customProgramCacheKey = () => 'spray-ice';
 
   // Waterfall mist: soft, pale puffs billowing up from the foot of a fall,
   // swelling and thinning away, always facing you.

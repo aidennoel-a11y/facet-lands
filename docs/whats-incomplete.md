@@ -66,3 +66,27 @@ point to the earlier lists as in [gameplay-review.md](gameplay-review.md)
 - 9: the big map's notes on each kind of country: what's been seen growing,
   living and lying about there, written in as you travel through it, shown
   for the country under the pointer (`src/ui/biomeNotes.js`).
+
+## Built (v341, Dec 2026)
+
+- Burning buildings: wooden walls, doors, windows, floors, stairs, roofs,
+  fences and furniture catch fire (never stone): from a wildfire reaching
+  them, lightning striking them, or sparks off an open campfire right against
+  them on a windy day. Fire spreads piece to piece (thatch and straw quickest),
+  blackens the timbers as it burns, sets the grass round it alight, and the
+  rain can beat it out. Left alone, a piece falls in: charcoal and whatever
+  was in it left on the ground. A bucket of water puts out the pieces it's
+  thrown on (they stay wet a while). Shared online through the buildings'
+  records (`Structures.catchFire`, `#burn`, `douseAround`).
+- Waterfalls: each fall is as wide as the water at its lip, and follows the
+  lip's real line, so a pool spills over all along it (`riverData`'s
+  `fallCurtain`). Spray back to the little cubes it was before v340.
+- The big map, faster: in real colours, the land already built round you is
+  pictured straight down from above the moment the map opens (fine detail,
+  trees and all, from the game's own view: `mapSnapshot` in main). Tiles are
+  kept per world in the browser (IndexedDB, `src/ui/mapCache.js`), read back
+  all at once, so the map is never worked out twice; each tile has both maps'
+  colours, so switching is instant; the map is worked out round you ahead of
+  time in every mode (in survival, only explored land; fogged tiles are never
+  worked out); zooming out shows the finer tiles already in; far zooms skip
+  creeks, ponds and glaciers (narrower than a pixel there).

@@ -233,7 +233,8 @@ export class ChunkManager {
    */
   mapTask(message) {
     this.#makeMapWorkers();
-    const idle = this.queue?.length ? null : this.workers.find((w) => w.busy === 0);
+    // (Worked out ahead of time, `background`: only on the map's own workers.)
+    const idle = this.queue?.length || message.background ? null : this.workers.find((w) => w.busy === 0);
     if (idle) {
       const id = this.nextId++;
       idle.busy++;

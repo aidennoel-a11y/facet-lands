@@ -103,6 +103,14 @@ export class Wildfires {
     return n;
   }
 
+  /** Whether any ground within r of (x, z) is burning just now (for what's built there to catch). */
+  burningNear(x, z, r) {
+    if (!this.burning.size) return false;
+    const i0 = Math.floor((x - r) / CELL), i1 = Math.floor((x + r) / CELL), k0 = Math.floor((z - r) / CELL), k1 = Math.floor((z + r) / CELL);
+    for (let k = k0; k <= k1; k++) for (let i = i0; i <= i1; i++) if (this.cells.get(ck(i, k))?.state === 1) return true;
+    return false;
+  }
+
   /** A fire at (x, y, z) (where lightning struck, and it caught; or set). */
   ignite(x, y, z, ground) {
     this.ground = ground ?? this.ground;

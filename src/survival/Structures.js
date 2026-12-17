@@ -225,6 +225,25 @@ const KINDS = {
 const BUSHES = new Set(['bush', 'dryBush', 'smallCactus', 'ocotillo', 'spinifex', 'pricklyPear', 'sumac', 'dogwood', 'bamboo', 'treeFern', 'bloomCactus']);
 for (const [id, kind] of Object.entries(TRANSPLANTS)) KINDS[id] = { make: plantingModel, circle: BUSHES.has(kind) ? 0 : 0.25, tall: BUSHES.has(kind) ? 0 : 4, grows: kind, growTime: BUSHES.has(kind) ? 1100 : 2200 };
 
+
+// What of it can catch fire: the wooden buildings (walls, doors, windows, floors, stairs, roofs,
+// fences) and the furniture; never stone, nor a fire's own hearth, nor what's still growing.
+const FURNITURE_BURNS = new Set(['chair', 'table', 'shelf', 'chest', 'bed', 'bedroll', 'strawBed', 'fancyBed', 'workbench', 'carpenterBench', 'masterBench', 'repairBench', 'coop', 'beeBox', 'hayRack', 'sign', 'trophyRack', 'weaponRack', 'armourStand', 'hitchPost', 'trough', 'rug', 'painting', 'banner', 'flag', 'ladder', 'dryingRack', 'smokingRack', 'tanningRack', 'stake', 'leanTo', 'dock']);
+const DRY = new Set(['roof', 'leanTo', 'strawBed', 'hayRack', 'bedroll']); // (thatch and straw: catch quickest, burn quickest)
+export function burns(type) {
+  const k = KINDS[type];
+  if (!k || k.stone || k.fire || k.grows || k.boat || k.span || k.bridge) return false;
+  return !!(k.line || k.roof || k.floor || k.stairs || k.gable || k.hatch || FURNITURE_BURNS.has(type));
+}
+// (How long, burning, before it falls in: s.)
+const burnLife = (type) => (DRY.has(type) ? 40 : KINDS[type].line === 'fence' || FURNITURE_BURNS.has(type) ? 55 : 95);
+// (How far it reaches out from its middle, along the ground: m.)
+const extentOf = (type) => {
+  const k = KINDS[type];
+  return k.len ? k.len / 2 : k.roof || k.floor ? ROOF_SIZE / 2 : k.box ? Math.max(...k.box) : 0.6;
+};
+const charMaterials = new Map(); // ("material uuid:level" -> the same material, blackened that much)
+
 /**
  * What you've built: campfires, furnaces, palisade walls and gates,
  * sharpened logs, chests, beds, drying racks, snares, rafts.
@@ -1347,6 +1366,7 @@ export class Structures {
 
   remove(s) {
     this.#douse(s);
+    this.#unblaze(s);
     this.group.remove(s.mesh);
     this.list.splice(this.list.indexOf(s), 1);
     this.#footings(s);
@@ -1627,6 +1647,200 @@ export class Structures {
     s.flames = s.smoke = s.column = null;
   }
 
+  // --- Buildings on fire ------------------------------------------------------------
+
+  /** Whether it can catch fire (a wooden building's piece, furniture: see burns). */
+  canBurn(s) {
+    return burns(s.type) && this.isBuilt(s) && !(s.data?.bpOf && (s.data.bp ?? 0) < s.data.bpOf);
+  }
+
+  /**
+   * Sets a piece alight (a wildfire reached it, lightning struck it, a spark from a fire beside
+   * it caught). It burns, blackening, setting what's next to it alight, until it falls in, unless
+   * it's put out: a bucket of water thrown on it, or the rain. Returns whether it caught.
+   */
+  catchFire(s, quiet = false) {
+    if (s.ablaze || !this.canBurn(s) || (s.wet ?? 0) > 0) return false;
+    s.ablaze = true;
+    s.burnFor = 0;
+    this.#blaze(s);
+    if (!quiet) this.onCatch?.(s);
+    this.onChange?.();
+    return true;
+  }
+
+  /** Puts a burning piece out (water thrown on it): it stays wet, not to catch again for a while. */
+  putOut(s) {
+    if (!s.ablaze) return false;
+    s.ablaze = false;
+    s.wet = 90;
+    this.#unblaze(s);
+    this.onChange?.();
+    return true;
+  }
+
+  /** Puts out every burning piece within r of (x, y, z) (a bucket thrown there): how many. */
+  douseAround(x, y, z, r = 2.5) {
+    let n = 0;
+    for (const s of [...this.list]) if (s.ablaze && this.#reachTo(s, x, z) < r && Math.abs(y - (s.y + 1.5)) < 4.5 && this.putOut(s)) n++;
+    return n;
+  }
+
+  /** The burning pieces near (x, z) within r: [s]. */
+  burningNear(x, z, r) {
+    return this.list.filter((s) => s.ablaze && this.#reachTo(s, x, z) < r);
+  }
+
+  /** Lightning striking at (x, y, z): the wooden roof or wall it hit, if it's near enough, catches. */
+  struck(x, y, z) {
+    let best = null;
+    for (const s of this.list) {
+      if (!burns(s.type)) continue;
+      const d = this.#reachTo(s, x, z);
+      if (d < 3 && (!best || s.y > best.y)) best = s; // (the highest: a roof before the floor under it)
+    }
+    return best && this.catchFire(best) ? best : null;
+  }
+
+  // (How far (x, z) is from the piece, along the ground: to the nearest point of a wall's
+  // length or a floor's square; from the middle of anything else.)
+  #reachTo(s, x, z) {
+    const k = KINDS[s.type], dx = x - s.x, dz = z - s.z;
+    const ax = Math.cos(s.rot), az = -Math.sin(s.rot);
+    const u = dx * ax + dz * az, v = -dx * az + dz * ax;
+    if (k.len) return Math.hypot(Math.max(0, Math.abs(u) - k.len / 2), Math.max(0, Math.abs(v) - 0.3));
+    if (k.roof || k.floor) return Math.hypot(Math.max(0, Math.abs(u) - ROOF_SIZE / 2), Math.max(0, Math.abs(v) - ROOF_SIZE / 2));
+    if (k.box) return Math.hypot(Math.max(0, Math.abs(u) - k.box[0]), Math.max(0, Math.abs(v) - k.box[1]));
+    return Math.max(0, Math.hypot(dx, dz) - 0.4);
+  }
+
+  // The flames over a burning piece, licking up off its timbers (from points all over its
+  // model), and the thick smoke rolling up off it.
+  #blaze(s) {
+    if (s.blazeFlames) return;
+    const pts = [];
+    s.mesh.updateMatrixWorld(true);
+    const v = new Vector3();
+    s.mesh.traverse((m) => {
+      if (!m.isMesh || !m.visible || !m.geometry?.attributes?.position) return;
+      const pos = m.geometry.attributes.position;
+      const step = Math.max(1, Math.floor(pos.count / 120));
+      for (let i = 0; i < pos.count; i += step) pts.push(v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld).clone());
+    });
+    if (!pts.length) pts.push(new Vector3(s.x, s.y + 0.5, s.z));
+    const big = KINDS[s.type].line || KINDS[s.type].roof || KINDS[s.type].floor;
+    let top = -Infinity;
+    for (const p of pts) top = Math.max(top, p.y);
+    const flames = new Puffs(this.scene, big ? 34 : 14, () => {
+      const p = pts[Math.floor(Math.random() * pts.length)];
+      return { offset: [p.x - s.x + rnd(-0.15, 0.15), p.y - s.y + 0.1, p.z - s.z + rnd(-0.15, 0.15)], velocity: [0, rnd(1.4, 2.6), 0], period: rnd(0.6, 1.1), phase: Math.random(), from: rnd(0.45, 0.95) * (big ? 1 : 0.7), to: 0.1, colour: FLAMES[Math.floor(Math.random() * 3)], glow: 1 };
+    }, { opacity: 0.9 });
+    const smoke = new Puffs(this.scene, big ? 18 : 8, () => {
+      const p = pts[Math.floor(Math.random() * pts.length)];
+      const g = rnd(0.2, 0.34);
+      return { offset: [p.x - s.x, top - s.y + 0.4, p.z - s.z], velocity: [0, rnd(2.4, 3.6), 0], period: rnd(7, 11), phase: Math.random(), from: rnd(0.8, 1.4), to: rnd(5, 9), colour: new Color(g, g * 0.97, g * 0.95), glow: 0 };
+    }, { opacity: 0.5 });
+    flames.uniforms.uCentre.value.set(s.x, s.y, s.z);
+    smoke.uniforms.uCentre.value.set(s.x, s.y, s.z);
+    s.blazeFlames = flames;
+    s.blazeSmoke = smoke;
+    s.blazeTop = top;
+  }
+
+  #unblaze(s) {
+    if (!s.blazeFlames) return;
+    s.blazeFlames.dispose();
+    s.blazeSmoke.dispose();
+    s.blazeFlames = s.blazeSmoke = null;
+  }
+
+  // (Its timbers blackened as far as it's burnt, in steps: each mesh of it given the same
+  // material darkened, shared between every piece burnt as far.)
+  #charLook(s) {
+    const level = Math.min(8, Math.round((s.char ?? 0) * 8));
+    if (level === (s.charShown ?? 0)) return;
+    s.charShown = level;
+    s.mesh.traverse((m) => {
+      if (!m.isMesh) return;
+      const base = (m.userData.unburnt ??= m.material);
+      if (base !== this.material && base !== this.snowMaterial) return;
+      if (!level) return void (m.material = base);
+      const key = `${base.uuid}:${level}`;
+      let mat = charMaterials.get(key);
+      if (!mat) {
+        mat = base.clone();
+        mat.onBeforeCompile = base.onBeforeCompile;
+        mat.customProgramCacheKey = base.customProgramCacheKey;
+        mat.color.setScalar(1 - 0.09 * level);
+        charMaterials.set(key, mat);
+      }
+      m.material = mat;
+    });
+  }
+
+  // The fires in what's built: each burning piece blackening as it burns, catching what's
+  // beside it, setting the grass under it alight, put out by the rain, falling in at the end.
+  // And, once a second, what catches: a piece a wildfire's reached; one right against an open
+  // fire on a windy day, from its sparks.
+  #burn(dt, ctx, lights) {
+    const rain = Math.min(1, ctx.rain ?? 0), wind = Math.hypot(ctx.wind?.x ?? 0, ctx.wind?.z ?? 0);
+    this.burnTick = (this.burnTick ?? 0) - dt;
+    const tick = this.burnTick <= 0;
+    if (tick) this.burnTick = 1;
+    const sparking = tick && wind > 4 && rain < 0.2 ? this.list.filter((f) => f.type === 'campfire' && f.lit) : [];
+    for (const s of [...this.list]) {
+      if (s.wet > 0) s.wet = Math.max(0, s.wet - dt * (1 - 0.8 * rain));
+      if (!s.ablaze) {
+        if (!tick || !burns(s.type)) continue;
+        const dry = DRY.has(s.type) ? 2 : 1;
+        // (A wildfire at it.)
+        if (this.fireAt?.(s.x, s.z, extentOf(s.type) + 1.5) && Math.random() < 0.3 * dry * (1 - 0.8 * rain)) this.catchFire(s);
+        // (Sparks off an open fire right against it, blown on the wind.)
+        else {
+          for (const f of sparking) {
+            if (Math.abs(f.y - s.y) > 2.2 || this.#reachTo(s, f.x, f.z) > 1.1) continue;
+            if (Math.random() < 0.012 * dry * Math.min(2, (wind - 4) / 3)) this.catchFire(s);
+            break;
+          }
+        }
+        continue;
+      }
+      if (!s.blazeFlames) this.#blaze(s);
+      s.burnFor = (s.burnFor ?? 0) + dt;
+      s.char = Math.min(1, (s.char ?? 0) + dt / burnLife(s.type));
+      this.#charLook(s);
+      for (const pf of [s.blazeFlames, s.blazeSmoke]) {
+        pf.uniforms.uTime.value = ctx.time;
+        pf.uniforms.uWind.value.set((ctx.wind?.x ?? 0) * (pf === s.blazeSmoke ? 0.3 : 0.1), 0, (ctx.wind?.z ?? 0) * (pf === s.blazeSmoke ? 0.3 : 0.1));
+        pf.uniforms.uAmount.value = pf === s.blazeFlames ? Math.min(1, 0.35 + s.burnFor / 8) * (1 - 0.4 * rain) : 1;
+        pf.uniforms.uLight.value.copy(ctx.light);
+      }
+      lights.push({ x: s.x, y: (s.y + (s.blazeTop ?? s.y + 1)) / 2, z: s.z, strength: 15, reach: 22 });
+      if (s.char >= 1) {
+        // Burnt through: it falls in.
+        this.onBurnt?.(s);
+        this.remove(s);
+        continue;
+      }
+      if (!tick) continue;
+      // (The rain beating it down.)
+      if (rain > 0.3 && Math.random() < 0.05 * rain) {
+        this.putOut(s);
+        continue;
+      }
+      if (s.burnFor < 8) continue; // (not yet taken hold)
+      // (What's beside it catching: a wall to the wall it meets, the roof over it, the floor
+      // under it, the table against it; quicker on the wind.)
+      const reach = extentOf(s.type) + 0.9;
+      for (const o of this.list) {
+        if (o === s || o.ablaze || !burns(o.type) || Math.abs(o.y - s.y) > 4.5 || this.#reachTo(o, s.x, s.z) > reach) continue;
+        if (Math.random() < 0.07 * (DRY.has(o.type) ? 2 : 1) * (1 + Math.min(1, wind / 8)) * (1 - 0.8 * rain)) this.catchFire(o);
+      }
+      // (And the grass round it.)
+      if (s.y < (this.groundAt?.(s.x, s.z) ?? s.y) + 1.5 && Math.random() < 0.06) this.onSpark?.(s.x, s.y, s.z);
+    }
+  }
+
   /**
    * Burns the fires down, works on what's at them, swings the gates, and
    * gives back the fires' lights (for the torches' pool of lights: see
@@ -1635,6 +1849,7 @@ export class Structures {
   update(dt, ctx) {
     this.#flyPieces(dt);
     const lights = [];
+    this.#burn(dt, ctx, lights);
     for (const s of this.list) {
       const kind = KINDS[s.type];
       // (A lantern post, finished: lit from dusk to dawn.)
@@ -1975,6 +2190,7 @@ export class Structures {
       type: s.type, x: r(s.x), y: r(s.y), z: r(s.z), rot: +s.rot.toFixed(3), lit: s.lit, fuel: Math.round(s.fuel), burnt: !!s.burnt,
       contents: s.contents?.slots, open: !!s.open, rise: s.rise, trophy: s.trophy, eggs: s.eggs, feathers: s.feathers, data: s.data, caught: s.type === 'fishTrap' ? s.caught || 0 : !!s.caught, jobs: s.jobs.map(({ stack, out, left, total, done }) => ({ stack, out, left, total, done })),
       tilt: s.tilt?.map((v) => +v.toFixed(3)) ?? null, len: s.len, path: s.path, ruinKey: s.ruinKey, crop: s.crop, growth: s.growth, watered: s.watered ? Math.round(s.watered) : 0, fed: s.fed ? Math.round(s.fed) : 0, upper: s.upper || undefined, stacked: s.stacked || undefined, offered: s.offered, read: s.read || undefined,
+      ablaze: s.ablaze || undefined, char: s.char ? +s.char.toFixed(1) : undefined,
     }));
   }
 
@@ -2061,9 +2277,10 @@ export class Structures {
     this.onChange = null;
     try {
       if (!s) {
-        this.build({ type: rec.type, x: rec.x, y: rec.y, z: rec.z, rot: rec.rot, tilt: rec.tilt }, { lit: rec.lit, fuel: rec.fuel, burnt: rec.burnt, contents: rec.contents, open: rec.open, caught: rec.caught, jobs: rec.jobs ?? [], len: rec.len, path: rec.path, ruinKey: rec.ruinKey, crop: rec.crop ?? null, growth: rec.growth ?? 0, watered: rec.watered ?? 0, fed: rec.fed ?? 0, rise: rec.rise, trophy: rec.trophy, eggs: rec.eggs ?? 0, feathers: rec.feathers ?? 0, data: rec.data ? { ...rec.data } : undefined });
+        this.#fireFrom(rec, this.build({ type: rec.type, x: rec.x, y: rec.y, z: rec.z, rot: rec.rot, tilt: rec.tilt }, { lit: rec.lit, fuel: rec.fuel, burnt: rec.burnt, contents: rec.contents, open: rec.open, caught: rec.caught, jobs: rec.jobs ?? [], len: rec.len, path: rec.path, ruinKey: rec.ruinKey, crop: rec.crop ?? null, growth: rec.growth ?? 0, watered: rec.watered ?? 0, fed: rec.fed ?? 0, rise: rec.rise, trophy: rec.trophy, eggs: rec.eggs ?? 0, feathers: rec.feathers ?? 0, data: rec.data ? { ...rec.data } : undefined }));
         return;
       }
+      this.#fireFrom(rec, s);
       s.fuel = rec.fuel;
       s.burnt = rec.burnt;
       if (rec.lit && !s.lit) this.light(s);
@@ -2095,6 +2312,15 @@ export class Structures {
     }
   }
 
+  // (How burnt it is and whether it's burning, from a record: saved, or someone else's online.)
+  #fireFrom(rec, s) {
+    if (!s) return;
+    if (rec.char !== undefined || s.char) s.char = rec.char ?? 0;
+    this.#charLook(s);
+    if (rec.ablaze && !s.ablaze) this.catchFire(s, true);
+    else if (!rec.ablaze && s.ablaze) (s.ablaze = false), this.#unblaze(s);
+  }
+
   /** Takes down a structure by its key (someone else did, online). */
   removeKey(key) {
     const s = this.list.find((o) => Structures.key(o) === key);
@@ -2111,7 +2337,7 @@ export class Structures {
     this.onChange = null;
     for (const s of list ?? []) {
       if (!KINDS[s.type]) continue;
-      this.build({ type: s.type, x: s.x, y: s.y, z: s.z, rot: s.rot, tilt: s.tilt }, { lit: s.lit, fuel: s.fuel, burnt: s.burnt, contents: s.contents, open: s.open, caught: s.caught, jobs: s.jobs ?? [], len: s.len, path: s.path, ruinKey: s.ruinKey, crop: s.crop ?? null, growth: s.growth ?? 0, watered: s.watered ?? 0, fed: s.fed ?? 0, upper: !!s.upper, stacked: s.stacked, offered: s.offered, read: s.read, rise: s.rise, trophy: s.trophy, eggs: s.eggs ?? 0, feathers: s.feathers ?? 0, data: s.data ? { ...s.data } : undefined });
+      this.#fireFrom(s, this.build({ type: s.type, x: s.x, y: s.y, z: s.z, rot: s.rot, tilt: s.tilt }, { lit: s.lit, fuel: s.fuel, burnt: s.burnt, contents: s.contents, open: s.open, caught: s.caught, jobs: s.jobs ?? [], len: s.len, path: s.path, ruinKey: s.ruinKey, crop: s.crop ?? null, growth: s.growth ?? 0, watered: s.watered ?? 0, fed: s.fed ?? 0, upper: !!s.upper, stacked: s.stacked, offered: s.offered, read: s.read, rise: s.rise, trophy: s.trophy, eggs: s.eggs ?? 0, feathers: s.feathers ?? 0, data: s.data ? { ...s.data } : undefined }));
     }
     this.onChange = quiet;
   }

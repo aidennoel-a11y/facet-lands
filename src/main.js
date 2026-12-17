@@ -287,6 +287,8 @@ lightning.onStrike = (x, y, z, distance) => {
     game.hurt(hurt, 'lightning');
     game.hotbar?.flash(distance < 3 ? 'Struck by lightning!' : 'Lightning, right beside you!');
   }
+  // (A wooden roof or wall it hit catches, rain or not: the rain may put it out again.)
+  if (game.structures.struck(x, y, z)) return;
   // (Only near enough to see it start, and only in a real storm: never a fire out of sight, nor out of a clear sky.)
   if (distance > 500 || y < WORLD.seaLevel + 2 || waterAt(x, z, true)) return;
   if (!(weather.storm > 0.25)) return;
@@ -1995,6 +1997,7 @@ const game = new Game({
 game.items.rocksIn = (cx, cz, g) => rocks.candidates(cx, cz, g);
 felledTop = (x, z) => game.felling.trunkTopAt(x, z);
 game.wildfires = fires; // (a bucket of water thrown on them: see Game #bucket)
+game.structures.fireAt = (x, z, r) => fires.burningNear(x, z, r); // (a wildfire reaching what's built: see Structures.#burn)
 // The deep snow lying over the land round about you (see SnowBlanket).
 const snowColds = new Map();
 const snowBlanket = new SnowBlanket(scene, {
@@ -2216,9 +2219,81 @@ function othersOnMap() {
 const minimap = new Minimap(document.getElementById('minimap'));
 minimap.worker = (message) => chunks.task(message); // redrawn off the main thread
 
+// The land already built round you, seen straight down from high above, as it's drawn: for the
+// big map in the land's own colours, fine detail there the moment it opens (see BiomeMap's
+// snapshot), the tiles worked out further off only filling in beyond it. Only the land and
+// what's on it: no sky, clouds, rain, animals or you. (Lit as it is just now, brightened at night.)
+const SNAP_SHOWN = new Set(['terrain', 'far trees', 'structures', 'great boulders', 'stumps', 'tree finds', 'dropped items']);
+let snapTarget = null, snapCurve = null;
+function mapSnapshot() {
+  const C = WORLD.chunkSize;
+  let reach = 0;
+  const pcx = Math.floor(camera.position.x / C), pcz = Math.floor(camera.position.z / C);
+  for (const chunk of chunks.chunks.values()) reach = Math.max(reach, Math.abs(chunk.cx - pcx), Math.abs(chunk.cz - pcz));
+  if (!reach) return null;
+  reach = Math.min(reach, 24); // (out to 3 km each way: as far as one picture can show in fine detail)
+  const x0 = (pcx - reach) * C, z0 = (pcz - reach) * C, size = (2 * reach + 1) * C;
+  const n = Math.min(2048, Math.max(256, Math.ceil(size / 2)));
+  snapTarget ??= new THREE.WebGLRenderTarget(n, n);
+  if (snapTarget.width !== n) snapTarget.setSize(n, n);
+  const eye = new THREE.OrthographicCamera(-size / 2, size / 2, size / 2, -size / 2, 1, 8000);
+  eye.position.set(x0 + size / 2, 3500, z0 + size / 2);
+  eye.up.set(0, 0, -1);
+  eye.lookAt(x0 + size / 2, 0, z0 + size / 2);
+  eye.updateMatrixWorld();
+  const hidden = [];
+  for (const c of scene.children) if (c.visible && !c.isLight && c.type !== 'Object3D' && !SNAP_SHOWN.has(c.name)) (c.visible = false), hidden.push(c);
+  const fog = scene.fog, fogFar = fog?.far, fogNear = fog?.near, clear = renderer.getClearColor(new THREE.Color()), clearAlpha = renderer.getClearAlpha(), shadows = renderer.shadowMap.autoUpdate;
+  if (fog) (fog.near = 1e7), (fog.far = 2e7);
+  renderer.shadowMap.autoUpdate = false;
+  const was = renderer.getRenderTarget();
+  try {
+    renderer.setRenderTarget(snapTarget);
+    renderer.setClearColor(0x000000, 0);
+    renderer.clear();
+    renderer.render(scene, eye);
+    const px = new Uint8Array(n * n * 4);
+    renderer.readRenderTargetPixels(snapTarget, 0, 0, n, n, px);
+    // (Drawn into the picture in linear light: made the screen's colours, as the game's own view is.
+    // And brightened to a daylit look, however dark it is out: the land's own colours, not the night's.)
+    let lum = 0, count = 0;
+    for (let k = 0; k < px.length; k += 64) if (px[k + 3]) (lum += px[k] * 0.3 + px[k + 1] * 0.55 + px[k + 2] * 0.15), count++;
+    const gain = count ? Math.min(6, Math.max(1, 30 / (lum / count))) : 1;
+    const toScreen = (snapCurve ??= Array.from({ length: 256 * 6 }, (_, v) => {
+      const c = Math.min(1, v / 255);
+      return Math.round(255 * (c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055));
+    }));
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = n;
+    const ctx = canvas.getContext('2d'), img = ctx.createImageData(n, n);
+    for (let row = 0; row < n; row++) {
+      const from = (n - 1 - row) * n * 4, to = row * n * 4; // (read bottom up)
+      for (let k = 0; k < n * 4; k += 4) {
+        const a = px[from + k + 3];
+        img.data[to + k] = toScreen[Math.round(px[from + k] * gain)];
+        img.data[to + k + 1] = toScreen[Math.round(px[from + k + 1] * gain)];
+        img.data[to + k + 2] = toScreen[Math.round(px[from + k + 2] * gain)];
+        img.data[to + k + 3] = a ? 255 : 0;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    return { canvas, x0, z0, size };
+  } finally {
+    renderer.setRenderTarget(was);
+    renderer.setClearColor(clear, clearAlpha);
+    renderer.shadowMap.autoUpdate = shadows;
+    if (fog) (fog.near = fogNear), (fog.far = fogFar);
+    for (const c of hidden) c.visible = true;
+  }
+}
+
 // The big map (B): the country for kilometres round; click to fly there.
 const bigMap = new BiomeMap({
+  snapshot: () => mapSnapshot(),
   task: (message) => chunks.mapTask(message), // (on the map's own workers: see ChunkManager.mapTask)
+  seed: () => generator.seedText,
+  // (Ahead of time, all but one of the map's own workers: that one's left for the rivers, see planAhead.)
+  slots: () => Math.max(1, (chunks.mapWorkers?.length ?? 2) - 1),
   where: () => {
     const dir = new THREE.Vector3();
     camera.getWorldDirection(dir);
@@ -2245,8 +2320,9 @@ const bigMap = new BiomeMap({
 });
 // (The great rivers round you laid out ahead of time, while no land's waiting to be built: see ChunkManager.planAhead.)
 setInterval(() => chunks.planAhead(camera.position.x, camera.position.z), 2000);
-// (Testing: the map worked out round you ahead of time while it's shut, so it opens mostly filled in.)
-setInterval(() => game.mode === 'testing' && bigMap.prefetch(camera.position.x, camera.position.z), 1500);
+// (The map worked out round you ahead of time while it's shut, so it opens filled in: in
+// survival, only the land you've explored. Each tile kept, so it's never worked out twice.)
+setInterval(() => bigMap.prefetch(camera.position.x, camera.position.z), 1500);
 const ui = {
   seed: document.getElementById('seed'),
   seedForm: document.getElementById('seed-form'),
