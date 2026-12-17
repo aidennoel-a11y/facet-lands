@@ -1916,26 +1916,28 @@ export class Wildlife {
       else cells.set(key, { ci, ck, list: [a] });
     }
     for (const { ci, ck, list } of cells.values()) {
-      for (const a of list) {
+      // (The cells next door looked up once for the cell, not once for each in it.)
+      const near = [list, cells.get(`${ci},${ck + 1}`)?.list, cells.get(`${ci + 1},${ck - 1}`)?.list, cells.get(`${ci + 1},${ck}`)?.list, cells.get(`${ci + 1},${ck + 1}`)?.list];
+      for (let i = 0; i < list.length; i++) {
+        const a = list[i];
         const sa = SPECIES[a.kind], ra = (sa.radius ?? 0.4) * a.scale, ma = ra * ra * (sa.height ?? 1);
-        for (let di = 0; di <= 1; di++) {
-          for (let dk = di ? -1 : 0; dk <= 1; dk++) {
-            const other = di || dk ? cells.get(`${ci + di},${ck + dk}`)?.list : list;
-            if (!other) continue;
-            for (const b of other) {
-              if (b === a || (other === list && list.indexOf(b) <= list.indexOf(a))) continue;
-              const sb = SPECIES[b.kind], rb = (sb.radius ?? 0.4) * b.scale;
-              const min = (ra + rb) * 0.9, dx = b.x - a.x, dz = b.z - a.z;
-              if (Math.abs(dx) > min || Math.abs(dz) > min || Math.abs((a.y ?? 0) - (b.y ?? 0)) > 2) continue;
-              // (A hunter on its prey's back, or one being ridden: left to it.)
-              if (a.ridden || b.ridden || a.prey === b || b.prey === a) continue;
-              const d = Math.hypot(dx, dz);
-              if (d >= min) continue;
-              const ux = d > 1e-4 ? dx / d : 1, uz = d > 1e-4 ? dz / d : 0, mb = rb * rb * (sb.height ?? 1);
-              const share = mb / (ma + mb), over = min - d;
-              (a.x -= ux * over * share), (a.z -= uz * over * share);
-              (b.x += ux * over * (1 - share)), (b.z += uz * over * (1 - share));
-            }
+        for (let n = 0; n < near.length; n++) {
+          const other = near[n];
+          if (!other) continue;
+          // (In its own cell, only those after it: each pair once.)
+          for (let j = n === 0 ? i + 1 : 0; j < other.length; j++) {
+            const b = other[j];
+            const sb = SPECIES[b.kind], rb = (sb.radius ?? 0.4) * b.scale;
+            const min = (ra + rb) * 0.9, dx = b.x - a.x, dz = b.z - a.z;
+            if (Math.abs(dx) > min || Math.abs(dz) > min || Math.abs((a.y ?? 0) - (b.y ?? 0)) > 2) continue;
+            // (A hunter on its prey's back, or one being ridden: left to it.)
+            if (a.ridden || b.ridden || a.prey === b || b.prey === a) continue;
+            const d = Math.hypot(dx, dz);
+            if (d >= min) continue;
+            const ux = d > 1e-4 ? dx / d : 1, uz = d > 1e-4 ? dz / d : 0, mb = rb * rb * (sb.height ?? 1);
+            const share = mb / (ma + mb), over = min - d;
+            (a.x -= ux * over * share), (a.z -= uz * over * share);
+            (b.x += ux * over * (1 - share)), (b.z += uz * over * (1 - share));
           }
         }
       }
@@ -3687,10 +3689,12 @@ export class Wildlife {
     if (ctx.structures) out.push(...ctx.structures.obstacles(x, z, reach));
     // (And the ruins' walls: the Royal Keep's, and every old ruin's.)
     if (ctx.ruins?.obstacles) out.push(...ctx.ruins.obstacles(x, z, reach, ctx.ground(x, z)));
-    const C = ctx.chunkSize, cx = Math.floor(x / C), cz = Math.floor(z / C);
-    for (let dz = -1; dz <= 1; dz++) {
-      for (let dx = -1; dx <= 1; dx++) {
-        const key = `${cx + dx},${cz + dz}`;
+    // (Only the chunks the reach takes in, and a little over: not all nine round about.)
+    const C = ctx.chunkSize, m = Math.min(reach + 8, C);
+    const x0 = Math.floor((x - m) / C), x1 = Math.floor((x + m) / C), z0 = Math.floor((z - m) / C), z1 = Math.floor((z + m) / C);
+    for (let cz = z0; cz <= z1; cz++) {
+      for (let cx = x0; cx <= x1; cx++) {
+        const key = `${cx},${cz}`;
         const trunks = ctx.trees.trunks.get(key);
         if (trunks) for (let k = 0; k < trunks.length; k += 3) {
           if (Math.abs(trunks[k] - x) < reach && Math.abs(trunks[k + 1] - z) < reach) out.push(trunks[k], trunks[k + 1], trunks[k + 2] + 0.15);

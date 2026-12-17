@@ -983,6 +983,15 @@ export class ChunkManager {
       if (finer !== resolution && this.wanted.get(key) === lod) this.queue.push({ key, cx, cz, lod, resolution: finer, distance: Math.hypot(cx - (this.centre?.[0] ?? cx), cz - (this.centre?.[1] ?? cz)) });
     }
     this.#applyVisibility(chunk);
+    // (Nothing in a chunk moves once it's built, the caves' life aside: where each piece of it
+    // stands worked out once, now, not again every frame for every one of thousands of them.)
+    const fix = (o) => {
+      o.updateMatrix();
+      o.matrixAutoUpdate = false;
+    };
+    fix(group);
+    fix(mesh);
+    for (const { layer, object } of chunk.layerObjects) if (layer.name !== 'caves' && !kept.has(object)) object.traverse(fix);
     this.root.add(group);
     this.triangleCount += triangles;
   }

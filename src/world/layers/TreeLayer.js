@@ -489,10 +489,12 @@ export function createTreeLayer({ rocks = null } = {}) {
       const size = layer.chunkSize;
       const out = [];
       if (!size) return out;
-      const cx = Math.floor(x / size), cz = Math.floor(z / size);
-      for (let dz = -1; dz <= 1; dz++) {
-        for (let dx = -1; dx <= 1; dx++) {
-          const list = layer.foliage.get(`${cx + dx},${cz + dz}`);
+      // (Only the chunks the reach takes in, and a little over: not all nine round about.)
+      const m = Math.min(reach + 8, size);
+      const x0 = Math.floor((x - m) / size), x1 = Math.floor((x + m) / size), z0 = Math.floor((z - m) / size), z1 = Math.floor((z + m) / size);
+      for (let cz = z0; cz <= z1; cz++) {
+        for (let cx = x0; cx <= x1; cx++) {
+          const list = layer.foliage.get(`${cx},${cz}`);
           if (!list) continue;
           for (let k = 0; k < list.length; k += 6) {
             if (Math.abs(list[k] - x) > reach || Math.abs(list[k + 1] - z) > reach) continue;

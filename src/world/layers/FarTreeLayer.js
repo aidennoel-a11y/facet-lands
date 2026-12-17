@@ -8,6 +8,8 @@ import { SMALL_PLANTS } from './TreeLayer.js';
 const CONES = new Set(['pine', 'spruce', 'larch', 'redwood', 'redCedar', 'sitkaSpruce', 'cedar', 'hemlock', 'youngSitka', 'sitkaMossy', 'cedarMossy', 'hemlockMossy']);
 // (Drawn as their real model however far off: the redwoods, giants seen from far away, and few.)
 const FULL = new Set(['redwood']);
+// (How far the stand-ins' foliage is lit as though it faced the sky: see farGeometry.)
+const FOLIAGE_UP = 0.5;
 const SPIKES = new Set(['deadPine', 'cactus', 'charredSnag', 'bamboo', 'bloomCactus', 'termiteMound']); // (bamboo: a single cane)
 const CLUMPS = new Set();
 // Crowns held high on a bare trunk (and its bark colour).
@@ -29,6 +31,7 @@ function farGeometry(type, detailed) {
   if (FULL.has(type)) {
     const g = new InstancedBufferGeometry();
     for (const k of ['position', 'normal', 'color', 'aSeason', 'aFall']) g.setAttribute(k, real.attributes[k].clone());
+    g.setAttribute('aWood', new BufferAttribute(new Float32Array(real.attributes.position.count).fill(1), 1)); // (lit just as near)
     return g;
   }
   const crown = real.userData.crown ?? real;
@@ -50,7 +53,7 @@ function farGeometry(type, detailed) {
   const half = box.getSize(new Vector3()).multiplyScalar(0.5);
   const r = (half.x + half.z) / 2;
   const y0 = box.min.y, h = box.max.y - box.min.y;
-  const positions = [], cols = [], seasons = [];
+  const positions = [], cols = [], seasons = [], wood = [];
   const shade = (k) => avg.clone().multiplyScalar(k);
   const bark = new Color(BARK[type] ?? 0x5e4a38);
   const ring = (y, radius, sides, turn = 0, lumpy = 0) =>
@@ -62,7 +65,7 @@ function farGeometry(type, detailed) {
   const tri = (a, b, c, ca = avg, cb = ca, cc = ca, sea = leafy) => {
     positions.push(...a, ...b, ...c);
     for (const col of [ca, cb, cc]) cols.push(col.r, col.g, col.b);
-    for (let k = 0; k < 3; k++) seasons.push(...sea);
+    for (let k = 0; k < 3; k++) seasons.push(...sea), wood.push(sea === woody ? 1 : 0);
   };
   // A slim three-sided trunk from the ground up to `top` under the crown.
   const trunk = (top, tw) => {
@@ -231,6 +234,8 @@ function farGeometry(type, detailed) {
   const g = new InstancedBufferGeometry();
   g.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
   g.computeVertexNormals();
+  // (Which of it is wood: the foliage is lit as though it faced the sky, see createFarTreeLayer.)
+  g.setAttribute('aWood', new BufferAttribute(new Float32Array(wood), 1));
   g.setAttribute('color', new BufferAttribute(new Float32Array(cols), 3));
   g.setAttribute('aSeason', new BufferAttribute(new Float32Array(seasons), 3));
   // (Its species' own autumn colour: see FALL.)
@@ -429,10 +434,24 @@ function fadingInstances(material) {
 export function createFarTreeLayer(config) {
   const group = new Group();
   group.name = 'far trees';
-  const material = new MeshLambertMaterial({ vertexColors: true, flatShading: true });
+  // (Faceted by its own normals, one to each face (see farGeometry), turned with the tree.)
+  const material = new MeshLambertMaterial({ vertexColors: true });
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 aSpot;\nattribute vec4 aShape;\nvarying float vShade;')
+      .replace('#include <common>', '#include <common>\nattribute vec4 aSpot;\nattribute vec4 aShape;\nattribute float aWood;\nvarying float vShade;')
+      .replace(
+        '#include <beginnormal_vertex>',
+        `#include <beginnormal_vertex>
+        {
+          float c = cos(aShape.y), s = sin(aShape.y);
+          objectNormal.xz = mat2(c, -s, s, c) * objectNormal.xz;
+          // (Its foliage lit as the real tree's is: a crown's bulk is boughs and leaves facing
+          // every way, their tops to the sky, so it takes the sun like the ground does, not like
+          // the steep side of a cone or the flank of a ball, which left these dull and dark
+          // beside the real trees nearer you.)
+          objectNormal = normalize(objectNormal + vec3(0.0, ${FOLIAGE_UP.toFixed(2)} * (1.0 - aWood), 0.0));
+        }`,
+      )
       .replace(
         '#include <begin_vertex>',
         /* glsl */ `#include <begin_vertex>

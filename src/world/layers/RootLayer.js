@@ -1,4 +1,4 @@
-import { BufferAttribute, Color, CylinderGeometry, Group, InstancedMesh, Matrix4, MeshLambertMaterial, Quaternion, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, Color, CylinderGeometry, Group, Matrix3, Matrix4, Mesh, MeshLambertMaterial, Quaternion, Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { hash2, mulberry32 } from '../../noise/random.js';
 import { seasonalWood } from '../../render/Seasons.js';
@@ -36,9 +36,18 @@ function shade(g, seed) {
 }
 
 // A tapered root from a to b (each [x, y, z]), r0 thick at a and r1 at b: a few facets round.
-function strand(a, b, r0, r1, sides = 4) {
+// (`buried`: no cap at its start, which is always hidden, in the trunk or in the root it grows
+// from: a quarter of its triangles, never seen.)
+function strand(a, b, r0, r1, sides = 4, buried = false) {
   const d = new Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]), len = d.length();
-  const g = new CylinderGeometry(r1, r0, len, sides, 1).toNonIndexed();
+  let g = new CylinderGeometry(r1, r0, len, sides, 1).toNonIndexed();
+  if (buried) {
+    // (Its sides, then the cap at b, then the one at a: the last left off.)
+    const keep = g.groups[2].start;
+    const cut = new BufferGeometry();
+    for (const name of ['position', 'normal']) cut.setAttribute(name, new BufferAttribute(g.attributes[name].array.slice(0, keep * 3), 3));
+    g = cut;
+  }
   g.deleteAttribute('uv');
   g.translate(0, len / 2, 0);
   g.applyQuaternion(new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), d.normalize()));
@@ -47,25 +56,37 @@ function strand(a, b, r0, r1, sides = 4) {
 }
 
 /**
- * The roots at a trunk's foot, for a trunk 1 m across its foot (scaled to each tree's): five or
- * six spreading out and down into the ground, the flare where they leave the trunk.
+ * The roots at a trunk's foot, for a trunk 1 m across its foot (scaled to each tree's): a dozen
+ * kinds of them, no two trees alike: three to eight, long or stubby, thick or slender, some
+ * rising high on the trunk as buttresses, some forking as they go, some all to one side (the side
+ * the tree leans to, or downhill), each spreading out and down into the ground.
  */
-function baseRoots(seed) {
+function baseRoots(seed, v) {
   const rand = mulberry32(seed);
   const parts = [];
-  const n = 5 + Math.floor(rand() * 2);
+  const n = [3, 4, 5, 5, 6, 6, 7, 8, 4, 5, 6, 7][v];
+  const buttress = v === 8 || v === 9 || rand() < 0.15 ? 1.8 + rand() * 0.8 : 1; // (tall flares up the trunk)
+  const lop = v % 3 === 2 ? 0.5 + rand() * 0.4 : 0; // (all to one side)
+  const lopA = rand() * Math.PI * 2;
+  const reachBase = [1.7, 2.2, 1.4, 2.6, 1.9, 1.5, 2.4, 1.8, 1.6, 2.0, 2.8, 1.3][v];
   for (let k = 0; k < n; k++) {
-    const a = ((k + rand() * 0.6) / n) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
-    const reach = 1.7 + rand() * 1.0, rise = 0.28 + rand() * 0.16;
-    // (Out from the trunk, high on it, then on along the ground and down into it, the end kinked a little.)
-    const mid = 0.5 + 0.2 * rand(), kink = (rand() - 0.5) * 0.5;
-    // (Low and rounded, hugging the ground: a buttress where it leaves the trunk, then a long
-    // ridge along the ground, sinking in.)
+    let a = ((k + rand() * 0.7) / n) * Math.PI * 2;
+    if (lop) a = lopA + (a - Math.PI) * (1 - lop * 0.6); // (bunched towards one side)
+    const c = Math.cos(a), s = Math.sin(a);
+    const toward = lop ? 0.5 + 0.5 * Math.cos(a - lopA) : 1;
+    const reach = (reachBase + rand() * 0.9) * (0.65 + 0.35 * toward) * (rand() < 0.2 ? 0.55 : 1); // (now and then a stub)
+    const rise = (0.22 + rand() * 0.2) * buttress;
+    const mid = 0.45 + 0.25 * rand(), kink = (rand() - 0.5) * 0.6;
     const p0 = [c * 0.7, rise, s * 0.7];
-    const p1 = [c * (0.7 + (reach - 0.7) * mid) - s * kink * 0.3, 0.06, s * (0.7 + (reach - 0.7) * mid) + c * kink * 0.3];
+    const p1 = [c * (0.7 + (reach - 0.7) * mid) - s * kink * 0.3, 0.06 + 0.05 * rand(), s * (0.7 + (reach - 0.7) * mid) + c * kink * 0.3];
     const p2 = [c * reach - s * kink, -0.45, s * reach + c * kink]; // (on down into the earth: no point showing)
-    const thick = 0.34 + rand() * 0.1;
-    parts.push(strand(p0, p1, thick, thick * 0.7, 6), strand(p1, p2, thick * 0.7, thick * 0.45, 6));
+    const thick = (0.26 + rand() * 0.16) * (buttress > 1 ? 1.15 : 1);
+    parts.push(strand(p0, p1, thick, thick * 0.7, rand() < 0.5 ? 5 : 6, true), strand(p1, p2, thick * 0.7, thick * 0.45, 5, true));
+    // (A fork: a smaller root splitting off partway, out at an angle.)
+    if (rand() < 0.35) {
+      const fa = a + (rand() < 0.5 ? -1 : 1) * (0.4 + 0.4 * rand()), fr = reach * (0.5 + 0.3 * rand());
+      parts.push(strand(p1, [Math.cos(fa) * fr, -0.35, Math.sin(fa) * fr], thick * 0.5, thick * 0.3, 4, true));
+    }
   }
   const g = mergeGeometries(parts);
   g.computeVertexNormals();
@@ -76,21 +97,49 @@ function baseRoots(seed) {
  * The roots of a tree on a cut bank, hanging bare over the water: from the trunk (at x = 0) out
  * along +x to the bank's lip (x = 1, y = 0), then down over it to the water (y = -1); across
  * (z) a trunk's width each way. Each tree's scaled to its own bank: x by how far the lip is, y
- * by how far down the water.
+ * by how far down the water. Four kinds: few or many, straight or tangled.
  */
-function bankRoots(seed) {
+function bankRoots(seed, v) {
   const rand = mulberry32(seed);
   const parts = [];
-  for (let k = 0; k < 7; k++) {
-    const z = (k / 6 - 0.5) * 1.6 + (rand() - 0.5) * 0.15;
-    const lip = 0.95 + rand() * 0.12, low = -0.55 - rand() * 0.5, sway = (rand() - 0.5) * 0.25;
-    const t = 0.05 + rand() * 0.04;
-    const p0 = [0.15, 0.05, z * 0.4], p1 = [lip, -0.02, z], p2 = [lip + 0.06 + rand() * 0.08, low * 0.55, z + sway * 0.5], p3 = [lip + 0.02 + rand() * 0.12, low, z + sway];
+  const n = [5, 7, 9, 6][v], tangle = v === 2 || v === 3 ? 0.35 : 0.12;
+  for (let k = 0; k < n; k++) {
+    const z = (k / (n - 1) - 0.5) * 1.6 + (rand() - 0.5) * 0.2;
+    const lip = 0.95 + rand() * 0.12, low = -0.45 - rand() * 0.6, sway = (rand() - 0.5) * 2 * tangle;
+    const t = 0.04 + rand() * 0.05;
+    const p0 = [0.15, 0.05, z * 0.4], p1 = [lip, -0.02, z], p2 = [lip + 0.06 + rand() * 0.1, low * (0.4 + 0.3 * rand()), z + sway * 0.5], p3 = [lip + 0.02 + rand() * 0.15, low, z + sway];
     parts.push(strand(p0, p1, t * 1.8, t * 1.3), strand(p1, p2, t * 1.3, t), strand(p2, p3, t, t * 0.4, 3));
   }
   const g = mergeGeometries(parts);
   g.computeVertexNormals();
   return shade(g, seed);
+}
+
+// (Each chunk's roots baked into one mesh: every tree's its own kind, turned and stretched its
+// own way, coloured its own bark; one draw for the lot.)
+function bake(pieces) {
+  let n = 0;
+  for (const [geo] of pieces) n += geo.attributes.position.count;
+  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3);
+  const v = new Vector3(), nm = new Matrix3();
+  let o = 0;
+  for (const [geo, matrix, colour] of pieces) {
+    const P = geo.attributes.position, N = geo.attributes.normal, C = geo.attributes.color;
+    nm.getNormalMatrix(matrix);
+    for (let k = 0; k < P.count; k++, o++) {
+      v.fromBufferAttribute(P, k).applyMatrix4(matrix);
+      pos[o * 3] = v.x, pos[o * 3 + 1] = v.y, pos[o * 3 + 2] = v.z;
+      v.fromBufferAttribute(N, k).applyMatrix3(nm).normalize();
+      nor[o * 3] = v.x, nor[o * 3 + 1] = v.y, nor[o * 3 + 2] = v.z;
+      col[o * 3] = C.getX(k) * colour.r, col[o * 3 + 1] = C.getY(k) * colour.g, col[o * 3 + 2] = C.getZ(k) * colour.b;
+    }
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(pos, 3));
+  g.setAttribute('normal', new BufferAttribute(nor, 3));
+  g.setAttribute('color', new BufferAttribute(col, 3));
+  g.computeBoundingSphere();
+  return g;
 }
 
 const m4 = new Matrix4(), p = new Vector3(), q = new Quaternion(), s = new Vector3(), yAxis = new Vector3(0, 1, 0), tint = new Color();
@@ -129,7 +178,7 @@ export function placeRoots(generator, config, cx, cz, trees, groundHeightAt) {
 }
 
 export function createRootLayer(config) {
-  const shapes = { base: [baseRoots(7), baseRoots(19)], bank: [bankRoots(3)] };
+  const shapes = { base: Array.from({ length: 12 }, (_, v) => baseRoots(7 + v * 13, v)), bank: Array.from({ length: 4 }, (_, v) => bankRoots(3 + v * 17, v)) };
   const material = seasonalWood(new MeshLambertMaterial({ vertexColors: true, flatShading: true }));
 
   return {
@@ -142,43 +191,40 @@ export function createRootLayer(config) {
       if (lod > 1 || !prepared?.trees) return null;
       const found = placeRoots(generator, config, cx, cz, prepared.trees, groundHeightAt);
       if (!found) return null;
-      const group = new Group();
-      group.name = 'roots';
-      const add = (geo, list) => {
-        if (!list.length) return;
-        const mesh = new InstancedMesh(geo, material, list.length);
-        list.forEach(([matrix, colour], i) => (mesh.setMatrixAt(i, matrix), mesh.setColorAt(i, colour)));
-        mesh.computeBoundingSphere();
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        mesh.userData.smallShadow = true;
-        group.add(mesh);
-      };
-      const bases = shapes.base.map(() => []), banks = [];
+      const pieces = [];
       // (Placed from the chunk's corner, as its group is: see ChunkManager.)
       const ox = cx * config.chunkSize, oz = cz * config.chunkSize;
       const B = found.base;
       for (let k = 0; k < B.length; k += 6) {
-        const r = B[k + 3];
+        const r = B[k + 3], h = hash2(Math.round(B[k] * 3), Math.round(B[k + 2] * 3), 0x7a11);
         p.set(B[k] - ox, B[k + 1], B[k + 2] - oz);
         q.setFromAxisAngle(yAxis, B[k + 4]);
-        s.set(r, r * 0.9, r);
-        bases[Math.floor(B[k + 4] * 7) % bases.length].push([m4.compose(p, q, s).clone(), tint.set(BARK[B[k + 5]]).clone()]);
+        // (Stretched a little its own way: longer one way than the other, taller or flatter.)
+        s.set(r * (0.85 + 0.3 * h), r * (0.75 + 0.35 * hash2(Math.round(B[k + 2] * 3), Math.round(B[k] * 3), 0x7a12)), r * (1.15 - 0.3 * h));
+        pieces.push([shapes.base[Math.floor(h * 997) % shapes.base.length], m4.compose(p, q, s).clone(), tint.set(BARK[B[k + 5]]).clone()]);
       }
       const K = found.bank;
       for (let k = 0; k < K.length; k += 8) {
         p.set(K[k] - ox, K[k + 1], K[k + 2] - oz);
         q.setFromAxisAngle(yAxis, K[k + 6]);
         s.set(K[k + 3] + K[k + 5], K[k + 4], Math.max(0.5, K[k + 5] * 1.6));
-        banks.push([m4.compose(p, q, s).clone(), tint.set(BARK[K[k + 7]]).clone()]);
+        const h = hash2(Math.round(K[k] * 3), Math.round(K[k + 2] * 3), 0x7a13);
+        pieces.push([shapes.bank[Math.floor(h * 997) % shapes.bank.length], m4.compose(p, q, s).clone(), tint.set(BARK[K[k + 7]]).clone()]);
       }
-      bases.forEach((list, i) => add(shapes.base[i], list));
-      add(shapes.bank[0], banks);
-      return group.children.length ? group : null;
+      if (!pieces.length) return null;
+      const group = new Group();
+      group.name = 'roots';
+      const mesh = new Mesh(bake(pieces), material);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.userData.smallShadow = true;
+      group.add(mesh);
+      return group;
+
     },
 
     dispose(group) {
-      for (const mesh of group.children) mesh.dispose(); // (the shapes are shared)
+      for (const mesh of group.children) mesh.geometry.dispose(); // (its own baked mesh)
     },
   };
 }
