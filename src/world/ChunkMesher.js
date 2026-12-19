@@ -577,7 +577,7 @@ export function chunkSurface(generator, config, cx, cz, resolution, data) {
           z < Math.min(gridZ[a], gridZ[a + 1]) - 0.01 ||
           z > Math.max(gridZ[a + n], gridZ[a + n + 1]) + 0.01
         ) continue;
-        const finer = fine.get(j * resolution + i);
+        const finer = fine.size ? fine.get(j * resolution + i) : undefined; // (most chunks have no finer cells at all)
         if (finer) {
           for (let t = 0; t < finer.length; t += 9) {
             const y = onTriangle(x, z, finer[t], finer[t + 1], finer[t + 2], finer[t + 3], finer[t + 4], finer[t + 5], finer[t + 6], finer[t + 7], finer[t + 8], out);

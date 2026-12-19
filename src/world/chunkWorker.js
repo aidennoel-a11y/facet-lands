@@ -7,6 +7,7 @@ import { REGION as BIG_REGION } from './BigRivers.js';
 import { chunkDataBuffers, chunkSurface, computeChunkData } from './ChunkMesher.js';
 import { rockCandidates } from './rockCandidates.js';
 import { packFarTrees, placeTrees } from './treePlacement.js';
+import { placeRoots } from './rootPlacement.js';
 import { placeGrass } from './grassPlacement.js';
 import { placeCorals, placeFlowers, placeLogs, placeSeaweed, placeUnderstory, surfSpots } from './decorPlacement.js';
 import { waterData } from './waterData.js';
@@ -171,6 +172,8 @@ self.onmessage = (event) => {
     }
   }
   if (wantTrees) out.trees = placeTrees(g, config, cx, cz, groundHeightAt, boulders);
+  // (And where their roots show: see RootLayer.)
+  if (wantTrees) out.roots = out.trees ? placeRoots(g, config, cx, cz, out.trees, groundHeightAt) : null;
   // (And the trunks of the trees: no grass or flower up through one either. World x, z, radius.)
   let blockers = boulders;
   if (wantGrass && out.trees && boulders) {

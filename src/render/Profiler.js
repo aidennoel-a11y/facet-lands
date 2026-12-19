@@ -26,6 +26,7 @@ export class Profiler {
     this.draws = new Map(); // kind -> [in view, into the sun's shadow maps, into a torch's]
     this.kinds = new WeakMap(); // object -> its kind
     this.countDraws = false; // (counted while the panel's up, or when a test asks)
+    this.detail = false; // (the finer marks kept with the panel down too: for tests)
   }
 
   /**
@@ -71,8 +72,13 @@ export class Profiler {
     this.frameStart = this.t = performance.now();
   }
 
-  /** The time since the last mark, put down to `name`. */
+  /**
+   * The time since the last mark, put down to `name`. (The finer marks, the indented ones, many
+   * of them made once for each animal, each frame: only while the panel's up, or `detail` is set
+   * for a test. Otherwise their time goes to the part they're in.)
+   */
   mark(name) {
+    if (name.charCodeAt(0) === 32 && !this.shown && !this.detail) return;
     const now = performance.now();
     this.sums.set(name, (this.sums.get(name) ?? 0) + now - this.t);
     this.t = now;

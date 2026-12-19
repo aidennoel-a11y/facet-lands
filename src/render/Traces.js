@@ -30,13 +30,17 @@ const RIPPLE_SLOTS = 32;
 export const RIPPLES = {
   uRipples: { value: Array.from({ length: RIPPLE_SLOTS }, () => new Vector4(0, 0, -1e6, 1)) },
   uRippleTime: { value: 0 },
+  // (One past the last slot with a ring still spreading: the water looks no further. See update.)
+  uRippleEnd: { value: 0 },
 };
 export const RIPPLE_GLSL = /* glsl */ `
   uniform vec4 uRipples[${RIPPLE_SLOTS}];
   uniform float uRippleTime;
+  uniform float uRippleEnd;
   float splashRings(vec2 p) {
     float rings = 0.0;
     for (int i = 0; i < ${RIPPLE_SLOTS}; i++) {
+      if (float(i) >= uRippleEnd) break; // (no ring spreading in any slot from here on)
       vec4 q = uRipples[i];
       float age = (uRippleTime - q.z) / 1.6;
       if (age < 0.0 || age > 1.0) continue;
@@ -240,6 +244,14 @@ export class Traces {
     this.uniforms.uTime.value = this.time;
     this.ringUniforms.uTime.value = this.time;
     RIPPLES.uRippleTime.value = this.time;
+    // (The slots with a ring still spreading (a little either side of the 1.6 s a ring lasts, to be sure): the water's shader looks no further than the last.)
+    let end = 0;
+    const rings = RIPPLES.uRipples.value;
+    for (let k = 0; k < rings.length; k++) {
+      const age = this.time - rings[k].z;
+      if (age > -0.05 && age < 1.7) end = k + 1;
+    }
+    RIPPLES.uRippleEnd.value = end;
     if (this.dirty.prints) {
       this.prints.instanceMatrix.needsUpdate = true;
       this.prints.instanceColor.needsUpdate = true;

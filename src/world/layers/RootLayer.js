@@ -1,8 +1,8 @@
-import { BufferAttribute, BufferGeometry, Color, CylinderGeometry, Group, Matrix3, Matrix4, Mesh, MeshLambertMaterial, Quaternion, Vector3 } from 'three';
+import { Box3, BufferAttribute, BufferGeometry, Color, CylinderGeometry, Group, Matrix3, Matrix4, Mesh, MeshLambertMaterial, Quaternion, Sphere, Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { hash2, mulberry32 } from '../../noise/random.js';
 import { seasonalWood } from '../../render/Seasons.js';
-import { TRUNK_OFFSET, TRUNK_RADIUS } from './TreeLayer.js';
+import { BARK, placeRoots } from '../rootPlacement.js';
 
 // The roots of the trees, where you'd see them: spreading out from the foot of every big trunk
 // into the ground, a few chunky ones to a tree; and, where a tree stands right on the lip of a
@@ -10,16 +10,6 @@ import { TRUNK_OFFSET, TRUNK_RADIUS } from './TreeLayer.js';
 // (nothing to chop, nothing in the way): drawn beside them, on the chunks near you. A felled
 // tree's roots stay, round its stump.
 
-// (The trees big enough to show their roots, and the colour of each kind's bark.)
-const BARK = {
-  oak: 0x5e4735, burOak: 0x5d4a3a, broadleaf: 0x80593f, maple: 0x6e4c35, elm: 0x6c5a4a, cottonwood: 0x8a8072, weepingWillow: 0x5e5244, appleTree: 0x5a4636,
-  redwood: 0x8a3f26, cedar: 0x8c503a, cedarMossy: 0x5e4a34, sitkaSpruce: 0x6a625a, sitkaMossy: 0x5c5a48, hemlock: 0x5e4a3e, hemlockMossy: 0x564a38,
-  pine: 0x80593f, spruce: 0x6e4c35, larch: 0x6a4c3a, redCedar: 0x6a4434, baobab: 0x8a7a6a, ghostGum: 0xd8d2c4, acacia: 0x5e4c3c,
-  jungleGiant: 0x6e6656, jungleCanopy: 0x6a6252, monsoonFig: 0x7a7468, monsoonTree: 0x5e5040, monsoonSal: 0x5a4a3a, monsoonMango: 0x5a4a3a, swampWillow: 0x5e5244, alder: 0x6a645c,
-  cypress: 0x6a5444, mangrove: 0x5e5244, poplar: 0x7a7468, cherryBlossom: 0x4e3a34, cherryRound: 0x4e3a34, jacaranda: 0x5a4a3c,
-};
-const BASE_MIN = 0.42; // (a trunk at least this thick at its foot, m: its roots show)
-const BANK_MIN = 0.22; // (on a cut bank, any tree's but the thinnest)
 
 /** Colours faces a little lighter and darker in turn, from a pale bark grey (each tree's own bark tints it). */
 function shade(g, seed) {
@@ -121,61 +111,44 @@ function bake(pieces) {
   let n = 0;
   for (const [geo] of pieces) n += geo.attributes.position.count;
   const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3);
-  const v = new Vector3(), nm = new Matrix3();
-  let o = 0;
+  // (Worked straight on the numbers: as Vector3's applyMatrix4 / applyMatrix3 and normalize would,
+  // without a call for each of them for every corner.)
+  let o = 0, minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
   for (const [geo, matrix, colour] of pieces) {
-    const P = geo.attributes.position, N = geo.attributes.normal, C = geo.attributes.color;
-    nm.getNormalMatrix(matrix);
-    for (let k = 0; k < P.count; k++, o++) {
-      v.fromBufferAttribute(P, k).applyMatrix4(matrix);
-      pos[o * 3] = v.x, pos[o * 3 + 1] = v.y, pos[o * 3 + 2] = v.z;
-      v.fromBufferAttribute(N, k).applyMatrix3(nm).normalize();
-      nor[o * 3] = v.x, nor[o * 3 + 1] = v.y, nor[o * 3 + 2] = v.z;
-      col[o * 3] = C.getX(k) * colour.r, col[o * 3 + 1] = C.getY(k) * colour.g, col[o * 3 + 2] = C.getZ(k) * colour.b;
+    const P = geo.attributes.position.array, N = geo.attributes.normal.array, C = geo.attributes.color.array, count = geo.attributes.position.count;
+    const e = matrix.elements, m = nm.getNormalMatrix(matrix).elements;
+    for (let k = 0; k < count; k++, o += 3) {
+      const k3 = k * 3, x = P[k3], y = P[k3 + 1], z = P[k3 + 2];
+      const w = 1 / (e[3] * x + e[7] * y + e[11] * z + e[15]);
+      const px = (e[0] * x + e[4] * y + e[8] * z + e[12]) * w, py = (e[1] * x + e[5] * y + e[9] * z + e[13]) * w, pz = (e[2] * x + e[6] * y + e[10] * z + e[14]) * w;
+      pos[o] = px, pos[o + 1] = py, pos[o + 2] = pz;
+      if (px < minX) minX = px;
+      if (px > maxX) maxX = px;
+      if (py < minY) minY = py;
+      if (py > maxY) maxY = py;
+      if (pz < minZ) minZ = pz;
+      if (pz > maxZ) maxZ = pz;
+      const nx = N[k3], ny = N[k3 + 1], nz = N[k3 + 2];
+      const qx = m[0] * nx + m[3] * ny + m[6] * nz, qy = m[1] * nx + m[4] * ny + m[7] * nz, qz = m[2] * nx + m[5] * ny + m[8] * nz;
+      const inv = 1 / (Math.sqrt(qx * qx + qy * qy + qz * qz) || 1);
+      nor[o] = qx * inv, nor[o + 1] = qy * inv, nor[o + 2] = qz * inv;
+      col[o] = C[k3] * colour.r, col[o + 1] = C[k3 + 1] * colour.g, col[o + 2] = C[k3 + 2] * colour.b;
     }
   }
   const g = new BufferGeometry();
   g.setAttribute('position', new BufferAttribute(pos, 3));
   g.setAttribute('normal', new BufferAttribute(nor, 3));
   g.setAttribute('color', new BufferAttribute(col, 3));
-  g.computeBoundingSphere();
+  // (Its bounds, from the corners as they were worked out: the sphere round its box.)
+  g.boundingBox = new Box3(new Vector3(minX, minY, minZ), new Vector3(maxX, maxY, maxZ));
+  g.boundingSphere = new Sphere();
+  g.boundingBox.getBoundingSphere(g.boundingSphere);
   return g;
 }
 
+const nm = new Matrix3();
 const m4 = new Matrix4(), p = new Vector3(), q = new Quaternion(), s = new Vector3(), yAxis = new Vector3(0, 1, 0), tint = new Color();
 
-/**
- * Where the roots show, in a chunk, from its trees (see placeTrees): { base: [x, y, z (world),
- * trunk radius, turn, type...], bank: [x, y, z, lip distance, drop, trunk radius, heading, type...] }.
- */
-export function placeRoots(generator, config, cx, cz, trees, groundHeightAt) {
-  const base = [], bank = [];
-  const ox = cx * config.chunkSize, oz = cz * config.chunkSize;
-  for (const [type, list] of Object.entries(trees ?? {})) {
-    if (!Array.isArray(list) || !BARK[type]) continue;
-    for (const t of list) {
-      const r = (TRUNK_RADIUS[type] ?? 0.3) * t.s, off = TRUNK_OFFSET[type] ?? 0;
-      if (r < BANK_MIN || off) continue;
-      const wx = ox + t.x, wz = oz + t.z, gy = groundHeightAt(t.x, t.z);
-      if (!Number.isFinite(gy)) continue;
-      // (Right by water, high over it: a cut bank, the roots bare over it.)
-      const w = generator.rivers.at(wx, wz, 4);
-      if (w && !w.hot && Number.isFinite(w.level) && w.d - w.water < r + 2.6 && w.d - w.water > 0.2 && gy - w.level > 0.7) {
-        const e = 1.5, dAt = (x, z) => {
-          const v = generator.rivers.at(x, z, 8);
-          return v ? v.d - v.water : 9;
-        };
-        const gx = dAt(wx + e, wz) - dAt(wx - e, wz), gz = dAt(wx, wz + e) - dAt(wx, wz - e), gl = Math.hypot(gx, gz);
-        if (gl > 0.05) {
-          bank.push(wx, gy, wz, Math.max(0.6, w.d - w.water), Math.min(2.6, gy - w.level + 0.2), r, Math.atan2(gz / gl, -gx / gl), type);
-          continue;
-        }
-      }
-      if (r >= BASE_MIN) base.push(wx, gy, wz, r, hash2(Math.round(wx * 7), Math.round(wz * 7), 0x5a17) * Math.PI * 2, type);
-    }
-  }
-  return base.length || bank.length ? { base, bank } : null;
-}
 
 export function createRootLayer(config) {
   const shapes = { base: Array.from({ length: 12 }, (_, v) => baseRoots(7 + v * 13, v)), bank: Array.from({ length: 4 }, (_, v) => bankRoots(3 + v * 17, v)) };
@@ -189,7 +162,8 @@ export function createRootLayer(config) {
 
     build({ cx, cz, lod, generator, groundHeightAt, prepared }) {
       if (lod > 1 || !prepared?.trees) return null;
-      const found = placeRoots(generator, config, cx, cz, prepared.trees, groundHeightAt);
+      // (Worked out by the chunk's worker, with its trees; here only if it wasn't.)
+      const found = prepared.roots !== undefined ? prepared.roots : placeRoots(generator, config, cx, cz, prepared.trees, groundHeightAt);
       if (!found) return null;
       const pieces = [];
       // (Placed from the chunk's corner, as its group is: see ChunkManager.)

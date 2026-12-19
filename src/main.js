@@ -18,6 +18,7 @@ import { createWreckLayer } from './world/layers/WreckLayer.js';
 import { createSunkenCityLayer } from './world/layers/SunkenCityLayer.js';
 import { addTilledSoil, paintTilled, tilledOrigin } from './render/tilledSoil.js';
 import { addFarMottle, farMottle } from './render/farMottle.js';
+import { drawVariantsOn, installDrawVariants, scanTwoSided } from './render/drawVariants.js';
 import { GrassCut } from './render/grassCut.js';
 import { CutBlades } from './render/cutBlades.js';
 import { LavaBubbles } from './render/lavaBubbles.js';
@@ -164,6 +165,11 @@ scene.fog = new THREE.Fog(0xd6e8f7, viewDistance() * 0.45, viewDistance() * 0.95
 
 const camera = new THREE.PerspectiveCamera(60, 1, 0.3, drawDistance * 1.5);
 prof.watchDraws(renderer, scene, camera); // (the draw calls counted by kind, for the timings panel: U)
+// (Materials drawn more than one way (the leaves and the water front and back; one shared by
+// instanced and single things) without three.js working out their shaders afresh each time: see
+// drawVariants. The see-through two-sided ones looked for every couple of seconds.)
+installDrawVariants(renderer);
+setInterval(() => scanTwoSided(scene), 2000);
 const fullFar = camera.far; // (see applyUnderwater: drawn only as far as you can see under the water)
 scene.add(camera); // (so what you hold, drawn in front of you, is in the scene)
 
@@ -4361,7 +4367,7 @@ requestAnimationFrame(tick);
 
 // Exposed for tinkering from the dev console.
 globalThis.__prof = prof;
-window.world = { farMottle, eyes, skyLayers, ruins, social, birdBurst, greatBoulders, prof, flood, riverFlood, startQuake: (power = 1) => (quake.at = { start: mp.roomTime() ?? performance.now() / 1000, dur: 10, power }), rockfalls, fireSeason, avalanches, startAvalanche, THREE, landmarks, mineProps, geese, tornadoes, spawnTornado, dayNight, spiders, bigMap, mp, sync, waterAt, game, traces, fish, fires, spiders, volcanoes, sandstorm, devils, renderer, scene, camera, chunks, farTrees, trees, fallingLeaves, cloudShadowUniforms, wildlife, insects, water, rivers, controls, dayNight, clouds, weather, seasons, rain, lightning, sound, showers, aurora, bow, rayEffects, torches, hotbar, groundAt, placeTrees, snowBlanket, seasonUniforms, TREE_GEOMETRIES, whiteout, get localRain() { return localRain; }, get generator() { return generator; }, WORLD };
+window.world = { farMottle, drawVariantsOn, eyes, skyLayers, ruins, social, birdBurst, greatBoulders, prof, flood, riverFlood, startQuake: (power = 1) => (quake.at = { start: mp.roomTime() ?? performance.now() / 1000, dur: 10, power }), rockfalls, fireSeason, avalanches, startAvalanche, THREE, landmarks, mineProps, geese, tornadoes, spawnTornado, dayNight, spiders, bigMap, mp, sync, waterAt, game, traces, fish, fires, spiders, volcanoes, sandstorm, devils, renderer, scene, camera, chunks, farTrees, trees, fallingLeaves, cloudShadowUniforms, wildlife, insects, water, rivers, controls, dayNight, clouds, weather, seasons, rain, lightning, sound, showers, aurora, bow, rayEffects, torches, hotbar, groundAt, placeTrees, snowBlanket, seasonUniforms, TREE_GEOMETRIES, whiteout, get localRain() { return localRain; }, get generator() { return generator; }, WORLD };
 
 // (The rest of a test address: the time of day, weather and season, and
 // the panels hidden for a clean picture. See TEST.)

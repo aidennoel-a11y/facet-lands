@@ -3753,10 +3753,13 @@ export class Wildlife {
     if (!g) return s;
     // (The land's own slope, from the terrain itself: costly to work out, and
     // it never changes, so remembered on a 2 m grid.)
-    if (this.slopeOf !== g) (this.slopes = new Map()), (this.slopeOf = g);
-    if (this.slopes.size > 80000) this.slopes.clear();
+    // (Two lists: when the newer fills, it becomes the older and the old one's let go, so what's
+    // been asked for lately is kept, not all of it forgotten at once.)
+    if (this.slopeOf !== g) (this.slopes = new Map()), (this.oldSlopes = new Map()), (this.slopeOf = g);
+    if (this.slopes.size > 60000) (this.oldSlopes = this.slopes), (this.slopes = new Map());
     const key = Math.round(x / 2) * 100003 + Math.round(z / 2);
     let t = this.slopes.get(key);
+    if (t === undefined && (t = this.oldSlopes.get(key)) !== undefined) this.slopes.set(key, t);
     if (t === undefined) {
       const e = 2, cx = Math.round(x / 2) * 2, cz = Math.round(z / 2) * 2;
       const gx = g.getHeight(cx + e, cz) - g.getHeight(cx - e, cz), gz = g.getHeight(cx, cz + e) - g.getHeight(cx, cz - e);

@@ -711,7 +711,7 @@ export class LandmarkSites {
 
   // The sites with hollows of one kind that can reach into square (ci, ck),
   // with their pools: remembered (asked for at every point of the land),
-  // but only once they're all worked out (see site's lazy).
+  // once they're all worked out (see site's lazy).
   #hollowSquare(n, kind, ci, ck) {
     const near = (this.hollowNear ??= BASIN_KINDS.map(() => new Map()))[n];
     const key = ((ci + 32768) << 16) | ((ck + 32768) & 0xffff);
@@ -720,13 +720,17 @@ export class LandmarkSites {
     list = [];
     // (The falls run on out of their squares: the ones round about asked too.)
     const r = LANDMARKS[kind].falls || LANDMARKS[kind].spread ? 1 : 0;
+    let known = true;
     for (let k = ck - r; k <= ck + r; k++) {
       for (let i = ci - r; i <= ci + r; i++) {
+        if (this.lazy && known && !this.known(kind, i, k)) known = false;
         const s = this.site(kind, i, k);
         if (s) list.push([s, s.pools ?? null]);
       }
     }
-    if (!this.lazy) {
+    // (Remembered once every square in it is known: on the main thread too, where the workers
+    // answer for the squares, once they've all answered. Till then, asked again each time.)
+    if (known) {
       if (near.size > 4000) near.clear();
       near.set(key, list);
     }

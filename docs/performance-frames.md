@@ -106,3 +106,48 @@ Built from the ideas above (1, 3, 4 and 5; 2 not yet):
   far plains the fine faceting the near ground has. They fade out wherever they'd be under two to
   four pixels across (flat land seen edge-on), so they don't shimmer. Nothing within 450 m changes.
   Not checked: how it looks while moving (only still pictures).
+
+## Whole-game sweep (v348)
+
+Looked for: the main thread in eight situations (plains with herds, rainforest, canyon, night,
+storm, flying, a cave mouth, loading), the chunk workers (their jobs run and profiled on their
+own), every shader with a loop in it, and caches that empty themselves when full.
+
+Changed, all without changing what you see:
+- **Materials drawn more than one way** (src/render/drawVariants.js): three.js works out a
+  material's shader afresh whenever it's drawn differently from last time. The leaves and the
+  water (see-through, both sides) are drawn back then front, and three.js turns the material and
+  marks it changed for each; and materials shared by instanced and single things flip back and
+  forth. That was 90 times a frame in the canyon, 139 in the rainforest. Now each way has its own
+  copy, using the very shader three.js made for that way: 0 a frame. Same frame drawn with and
+  without, every pixel the same (rainforest, plains, canyon, four headings each). Drawing's CPU
+  time 19% less (5.4 -> 4.4 ms rainforest, 4.7 -> 3.8 canyon, headless).
+- The timing marks for every animal each frame only run while the timings panel (U) is up.
+- The falls' and hollows' pools, asked about at every water check: on the main thread the list of
+  them for each square is now remembered once every square in it is known (it was worked out
+  afresh every time, nine squares a kind).
+- The animals' memory of how steep the real land is: when full, it keeps the newer half instead of
+  forgetting everything at once (fleeing herds look 120 m ahead and filled it quickly).
+- The ground's height lookup doesn't look up finer cells in chunks that have none.
+- Roots: where they go is worked out by the chunk's worker with its trees (was on the main thread,
+  asking the rivers about every tree); their merging into one mesh done on plain numbers (the same
+  arrays, byte for byte, about a quarter quicker).
+- On the graphics card: the ray effects' shading in creases isn't worked out past 380 m, where it
+  had faded to nothing anyway (the colour was multiplied by exactly 1); the water looks through
+  only the ripple slots in use (all 32 every pixel before); the far ground's mottling isn't worked
+  out on the ground nearer than 450 m.
+
+Looked at and left:
+- The terrain's own maths (noise, the biome weights): 40% of the workers' time, already tuned, and
+  any deeper change would risk changing the land. The first chunks of a new place take about 2 s
+  each: the rivers of the region being laid out, once, shared between the workers.
+- Shader error checks: already off for players (on only for test addresses).
+- Messages to the workers: 1.6 ms a second, mostly the minimap's tiles.
+- The animals' walking: what's left is spread thinly over many small checks.
+- Ground-height lookup in a different order: 38 points in 180,000 came out up to 5 cm different
+  (on the very edges between triangles), so not done.
+- Merging more far ground into tiles, grass kinds into one draw: graphics-card cost, or popping.
+- Six "already non-indexed" warnings at start-up: harmless, once.
+
+Not verified: frame rate on a real machine (headless numbers swing widely between runs; the same
+build measured 3.2 and 5.1 ms in two runs).

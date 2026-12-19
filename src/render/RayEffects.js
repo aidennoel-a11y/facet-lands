@@ -91,6 +91,8 @@ const fragmentShader = /* glsl */ `
     if (depth < 1.0 && aoStrength > 0.0) {
       vec3 p = viewPosition(vUv);
       vec3 n = normalize(cross(dFdx(p), dFdy(p)));
+      // (Past 380 m it's faded out to nothing (below): so not worked out there at all.)
+      if (-p.z < 380.0) {
       float radiusPx = min(aoRadius * projection[1][1] * 0.5 * resolution.y / -p.z, 90.0);
       float occlusion = 0.0;
       for (int i = 0; i < ${AO_SAMPLES}; i++) {
@@ -107,6 +109,7 @@ const fragmentShader = /* glsl */ `
       // Fade out with distance, where the depth buffer gets too coarse.
       ao = mix(ao, 1.0, smoothstep(120.0, 380.0, -p.z));
       color *= ao;
+      }
     }
 
     // --- Light shafts ----------------------------------------------------------

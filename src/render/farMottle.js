@@ -31,7 +31,8 @@ export function addFarMottle(material) {
           float dist = distance(vMottleXZ, cameraPosition.xz);
           float on = uFarMottle * smoothstep(450.0, 700.0, dist), coarse = smoothstep(1100.0, 1600.0, dist);
           float shade = 0.0;
-          for (int k = 0; k < 2; k++) {
+          // (Nearer than 450 m, none: nothing worked out for the near ground at all.)
+          if (on > 0.0) for (int k = 0; k < 2; k++) {
             float size = k == 0 ? 8.0 : 16.0, part = k == 0 ? 1.0 - coarse : coarse;
             // (Only where a cell is two to four pixels across or more.)
             float sharp = smoothstep(2.0, 4.0, size / metresPerPixel);
