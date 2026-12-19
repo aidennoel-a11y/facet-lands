@@ -46,6 +46,18 @@ self.onmessage = (event) => {
     self.postMessage({ id, result: event.data.squares.map(([kind, i, k]) => g.landmarks.site(kind, i, k)) });
     return;
   }
+  if (event.data.kind === 'peak') {
+    // The highest land round the middle of the world, for where a new world starts (see main's
+    // highestNearMiddle: the same, here so the rivers laid out on the way are shared).
+    let best = { x: 0, z: 0, h: -Infinity };
+    for (let i = 0; i < 400; i++) {
+      const x = (i % 20) * 160 - 1600, z = Math.floor(i / 20) * 160 - 1600;
+      const h = g.landHeight(x, z);
+      if (h > best.h) best = { x, z, h };
+    }
+    self.postMessage({ id, result: best });
+    return;
+  }
   if (event.data.kind === 'describe') {
     // What kind of country the player is in (for the panel).
     self.postMessage({ id, result: g.describe(event.data.x, event.data.z) });

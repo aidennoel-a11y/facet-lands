@@ -1467,8 +1467,11 @@ const ANIMAL_PRINTS = {
 // behind the loading screen, see loadingFrame: it can take a while, laying
 // out the rivers as it goes, and the page mustn't freeze meanwhile.)
 let spawnSearch = null; // { steps, done(at) }
+const WAIT = Symbol('wait'); // (what a step of the search yields when it's only waiting on the builders: see loadingFrame)
 let searchAt = null; // (the spot the search is looking at just now: its rivers laid out on the builders too, see loadingFrame)
-function placeCamera(onGround = false, later = false) {
+// The highest land round the middle of the world (a 3.2 km square, every 160 m): where you start
+// is found from it (see placeCamera). The same answer worked out here or by a builder.
+function highestNearMiddle() {
   let best = { x: 0, z: 0, h: -Infinity };
   for (let i = 0; i < 400; i++) {
     const x = (i % 20) * 160 - 1600;
@@ -1476,6 +1479,36 @@ function placeCamera(onGround = false, later = false) {
     const h = generator.landHeight(x, z); // (the land before any rivers: quick, and near enough)
     if (h > best.h) best = { x, z, h };
   }
+  return best;
+}
+
+function placeCamera(onGround = false, later = false) {
+  if (onGround && later && chunks.workers.length) {
+    // (A new world, the builders there: the highest land looked for by one of them, the search
+    // for where you start waiting on it (as the land does, till it's found: see loadingFrame).
+    // The same answer; and whatever rivers it lays out on the way (a volcano's lava running down
+    // to one, say: many seconds' work) are shared with the other builders, who'll want them for
+    // the land round where you start, rather than worked out here and then again there.)
+    let best = null, found = null;
+    chunks.task({ kind: 'peak' }).then((b) => (best = b), () => (best = highestNearMiddle()));
+    spawnSearch = {
+      steps: (function* () {
+        while (!best) yield WAIT;
+        found = placeFrom(best, true, true);
+        return yield* found.steps;
+      })(),
+      done: (at) => found.done(at),
+    };
+    return;
+  }
+  const s = placeFrom(highestNearMiddle(), onGround, later);
+  if (s) spawnSearch = s;
+}
+
+// Where you start, from the highest land round the middle (see highestNearMiddle): off to its
+// south-east, looking at it. Returns the search for green ground still to make ({ steps, done }),
+// if it's to be made a step at a time; else places you now.
+function placeFrom(best, onGround, later) {
   // Stand off to the south-east of the peak, looking at it.
   const x = best.x + 300;
   const z = best.z + 360;
@@ -1487,12 +1520,12 @@ function placeCamera(onGround = false, later = false) {
   };
   if (onGround && later) {
     camera.position.set(x, Math.max(generator.landHeight(x, z) + 50, 70), z); // (meanwhile)
-    spawnSearch = { steps: greenGroundSteps(x, z), done: stand };
-    return;
+    return { steps: greenGroundSteps(x, z), done: stand };
   }
   if (onGround) stand(greenGround(x, z));
   else camera.position.set(x, Math.max(generator.landHeight(x, z) + 50, 70), z);
   look();
+  return null;
 }
 
 // The nearest spot to (x, z) that's dry land, not high on a peak, well
@@ -1521,7 +1554,8 @@ function* riversAround(px, pz) {
     if (now !== last) (last = now), (since = performance.now());
     if (performance.now() - since > 25000) break; // (no word from them a good while: on alone)
     // (On 'finish' too: a builder's putting the great rivers in the index, see ChunkManager.prepareAround.)
-    yield;
+    // (Only waiting: nothing more to do this frame, see loadingFrame.)
+    yield WAIT;
   }
   yield* generator.rivers.prepare?.(px, pz) ?? [];
 }
@@ -1846,7 +1880,7 @@ function bodiesCollide(position, radius, feet) {
   }
 }
 // (Not behind the title screen: the world you pick is placed when it starts.)
-if (TESTING) placeCamera();
+if (TESTING && !TEST.has('x') && !TEST.has('z')) placeCamera(); // (a spot asked for: placed there below, see testView)
 // (A spot asked for in the address: see TEST above.)
 function testView() {
   if (!TEST.has('x') && !TEST.has('z')) return;
@@ -3655,8 +3689,10 @@ function loadingFrame(now) {
     // many at once: see ChunkManager.prepareAround.)
     const end = performance.now() + 30;
     let r;
+    // (Till its slice of time's up; or it's only waiting on the builders, with nothing to do till
+    // they answer: then no more this frame, rather than asking them over and over meanwhile.)
     do r = spawnSearch.steps.next();
-    while (!r.done && performance.now() < end);
+    while (!r.done && r.value !== WAIT && performance.now() < end);
     if (!r.done) return;
     searchAt = null;
     performance.measure('spawn search', { start: loading.since });

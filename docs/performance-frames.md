@@ -137,6 +137,22 @@ Changed, all without changing what you see:
   only the ripple slots in use (all 32 every pixel before); the far ground's mottling isn't worked
   out on the ground nearer than 450 m.
 
+Starting a new world:
+- Where you start is found from the highest land round the middle of the world (400 spots). That
+  search ran on the main thread, the screen frozen till it was done; and it can lay out a whole
+  region's great rivers on the way (in seed xtfyjo a volcano's lava runs down to one: 14 to 17 s
+  headless). Now a builder does it (the same spot, checked for two seeds), the loading screen
+  stays live, and the rivers it lays out are shared with the other builders, who'd otherwise work
+  them out again for the land round where you start. (Afterwards the main thread does the same
+  search in half a second, the rivers already there.)
+- The loading screen's search for where you start no longer asks the builders over and over for
+  30 ms every frame while it's only waiting on them: once a frame.
+- Test addresses with a spot in them skip that search altogether (they're put at the spot).
+- Measured, a new survival world from the menu (seed xtfyjo, headless): the same place to start;
+  the longest the page went without a frame 18.8 s -> 6.3 s (what's left is the software drawing
+  of the first heavy frames, not the game's own work: every stretch of it is under 0.75 s); the
+  whole load about the same (45 s, 47 s), since the search is still what everything waits on.
+
 Looked at and left:
 - The terrain's own maths (noise, the biome weights): 40% of the workers' time, already tuned, and
   any deeper change would risk changing the land. The first chunks of a new place take about 2 s
