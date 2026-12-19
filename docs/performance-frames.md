@@ -77,3 +77,32 @@ though 87% of them (everything in the chunks) never move: 0.6 to 0.8 ms a frame 
 4. The far ground keeping the near ground's mottled patchwork (a small repeating pattern of colour
    laid over it) so it doesn't look smoother than near.
 5. Draw calls counted by kind in the in-game timings panel, so it's plain which layer to look at.
+
+## Shadows, the draw-calls panel, water checks, far ground (v347)
+
+Built from the ideas above (1, 3, 4 and 5; 2 not yet):
+
+- Trees' shadows from simpler shapes (idea 1), looked into and not done: the tree models are
+  already low-poly (only 0 to 7% of most trees' triangles are smaller than 40 cm), so a simpler
+  version would change the shadows' shapes, not just their cost.
+- Done instead: whatever on a chunk can't throw a shadow anywhere you can see is left out of the
+  shadow maps (its box swept along the light as far as its shadows could reach, against the view
+  widened 15 degrees all round and looked at from 12 m behind you; never within 40 m of you). The
+  maps are drawn only every second and fourth frame, so they're drawn again at once if you turn
+  more than 9 degrees or move more than 12 m since the last. Tested by drawing the same frame with
+  and without it, at five headings and two pitches, in the rainforest at 2 pm and the plains at
+  8 am: every pixel the same, every time. It saved 0 to 27% of the shadow triangles in the
+  rainforest and 0 to 35% in the plains, depending on which way you face (the shadow maps were
+  already centred ahead of you, so less was wasted than hoped).
+- The timings panel (U) now counts the draw calls a frame by what they draw (trees, grass, ground,
+  far trees, water, logs...), seen and shadow apart. Counted only while the panel's up. The shadow
+  numbers are averages: the near map is drawn every other frame, the far one every fourth.
+- The animals' (and fish's and insects') water checks: the very same spot asked again in the same
+  frame is answered from memory, cleared every frame, so the tide, floods and ice are never stale.
+- The far ground mottled (idea 4): past about 450 m, little triangles of lighter and darker
+  (8 m across, 16 m past 1.5 km), fixed to the land. At first the same 7% either way as the near
+  faces' own shade: too faint to see, since near, each face's tilt to the light varies it more than
+  its shade. Now 13% either way, which in a side-by-side (same frame, with and without) gives the
+  far plains the fine faceting the near ground has. They fade out wherever they'd be under two to
+  four pixels across (flat land seen edge-on), so they don't shimmer. Nothing within 450 m changes.
+  Not checked: how it looks while moving (only still pictures).

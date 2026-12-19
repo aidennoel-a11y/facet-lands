@@ -17,6 +17,7 @@ import { Geese } from './render/Geese.js';
 import { createWreckLayer } from './world/layers/WreckLayer.js';
 import { createSunkenCityLayer } from './world/layers/SunkenCityLayer.js';
 import { addTilledSoil, paintTilled, tilledOrigin } from './render/tilledSoil.js';
+import { addFarMottle, farMottle } from './render/farMottle.js';
 import { GrassCut } from './render/grassCut.js';
 import { CutBlades } from './render/cutBlades.js';
 import { LavaBubbles } from './render/lavaBubbles.js';
@@ -162,6 +163,7 @@ const viewDistance = () => WORLD.viewDistance * WORLD.chunkSize;
 scene.fog = new THREE.Fog(0xd6e8f7, viewDistance() * 0.45, viewDistance() * 0.95);
 
 const camera = new THREE.PerspectiveCamera(60, 1, 0.3, drawDistance * 1.5);
+prof.watchDraws(renderer, scene, camera); // (the draw calls counted by kind, for the timings panel: U)
 const fullFar = camera.far; // (see applyUnderwater: drawn only as far as you can see under the water)
 scene.add(camera); // (so what you hold, drawn in front of you, is in the scene)
 
@@ -193,7 +195,7 @@ const light = { direction: dayNight.shaftDirection, color: dayNight.shaftColor, 
 // --- Terrain -----------------------------------------------------------------
 // Double-sided so that, from inside a cave, a lip of ground overhanging the
 // mouth shows as ground rather than letting the sky through.
-const terrainMaterial = addTilledSoil(seasonalTerrain(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), WORLD.seaLevel));
+const terrainMaterial = addFarMottle(addTilledSoil(seasonalTerrain(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), WORLD.seaLevel))); // (and the far ground mottled like the near: see farMottle)
 // The seasons turn over every few game days (see Seasons).
 const seasons = new Seasons(WORLD.daysPerSeason, WORLD.seasonTurnDays);
 // A heightfield has no back faces, so render its front faces into the shadow map.
@@ -1105,6 +1107,20 @@ function waterAt(x, z, ice = false, natural = false) {
   }
   if (found?.frozen && !ice) return null;
   return found;
+}
+
+// The water the animals (and the fish and insects) ask about: the same spot asked again in the same
+// frame (an animal standing still, or looked at twice in one step) answered from memory, not
+// worked out again. Only the very same spot, and only till the next frame.
+const wildWater = new Map();
+function wildWaterAt(x, z) {
+  const key = `${x},${z}`;
+  let w = wildWater.get(key);
+  if (w === undefined) {
+    if (wildWater.size > 20000) wildWater.clear();
+    wildWater.set(key, (w = waterAt(x, z)));
+  }
+  return w;
 }
 
 // --- Tracks and splashes --------------------------------------------------------
@@ -2790,6 +2806,27 @@ let sheltered = false; // underground: no rain or lightning, sounds muffled
 const glowSwampHere = { v: 0, next: 0 };
 let indoorDim = 0; // (indoors: how much of the daylight the walls keep out, eased)
 const caveSight = { next: 0 }; // (see updateVisibility)
+// What casts the sun's shadow left out of the shadow maps where no shadow of it could fall in view
+// (see ChunkManager.shadowCull: a margin of SHADOW_MARGIN all round the view). The maps are drawn
+// only every other frame (the near) and every fourth (the far), so turned or moved further than the
+// margin allows since one was last drawn, it's drawn again now: nothing is ever missing.
+const SHADOW_MARGIN = 0.26; // (15 degrees)
+const SHADOW_BACK = 12; // (and from this far behind you: what you'll see as you come on that far)
+const toLight = new THREE.Vector3(), lookNow = new THREE.Vector3();
+const shadowLook = new Map(); // light -> { dir, pos } as it was last drawn
+function shadowCull() {
+  const sun = dayNight.light;
+  if (!renderer.shadowMap.enabled || !renderer.shadowMap.autoUpdate || !sun.castShadow) return;
+  toLight.subVectors(sun.position, sun.target.position).normalize();
+  chunks.shadowCull(camera, toLight, SHADOW_MARGIN, SHADOW_BACK);
+  camera.getWorldDirection(lookNow);
+  for (const l of [sun, dayNight.farLight]) {
+    let last = shadowLook.get(l);
+    if (!last) shadowLook.set(l, (last = { dir: new THREE.Vector3(), pos: new THREE.Vector3(Infinity, 0, 0) }));
+    if (!l.shadow.needsUpdate && (last.dir.angleTo(lookNow) > SHADOW_MARGIN * 0.6 || last.pos.distanceTo(camera.position) > SHADOW_BACK)) l.shadow.needsUpdate = true;
+    if (l.shadow.needsUpdate) last.dir.copy(lookNow), last.pos.copy(camera.position);
+  }
+}
 let shadowTurn = 0, cloudOwed = 0; // (see the frame: the clouds moved every other frame)
 
 // Where the sun's (or moon's) shadow map reaches: only chunks there need
@@ -4003,13 +4040,14 @@ function tick(now) {
   } : (x, z) => chunks.groundHeightAt(x, z);
   // (How much of a glowing swamp you're in, looked at again now and then: its fireflies, its mist, its lights.)
   if (!(worldNow < glowSwampHere.next && glowSwampHere.next - worldNow < 1)) (glowSwampHere.next = worldNow + 0.7), (glowSwampHere.v = sheltered ? 0 : generator.glowSwampAt(camera.position.x, camera.position.z));
+  wildWater.clear(); // (afresh each frame: the tide, a flood, the ice all as they are now)
   const life = {
     snowDepth: (x, z) => snowBlanket.depthAt(x, z), // (the deep snow: the birds land on top of it)
     lava: (x, z) => generator.onLiveLava(x, z), // (a live lava flow: kept off; dies in it)
     waveAt: (x, z) => (game.waveAt ? game.waveAt(x, z).y : 0), // (the swell, for a body afloat)
     glowSwamp: glowSwampHere.v,
     bloodMoon: dayNight.bloodMoon ?? 0,
-    waterAt: (x, z) => waterAt(x, z),
+    waterAt: wildWaterAt,
     splash: (x, y, z, size = 1) => traces.splash(x, y, z, 6, 1.2 * size, 0.6 * size),
     bleed,
     fires: game.fearLights(), cooking: () => game.cooking(), wildfires: tornadoes.now?.strength > 0 ? [...fires.zones(), { x: tornadoes.now.x, z: tornadoes.now.z, r: tornadoes.now.r * 6 + 150 }] : fires.zones(), caches: () => game.caches(), raid: (c) => game.raid(c), forceDoor: (x, z, kind) => game.forceDoor(x, z, kind), worldDay: dayNight.day + dayNight.hour / 24, keep: keepOf, keepWon: !!game.keep?.won || game.mode === 'creative',
@@ -4155,6 +4193,7 @@ function tick(now) {
   camera.updateMatrixWorld();
   chunks.sunHigh = dayNight.sunDir.y > 0.6; // (the sun high: shadows short)
   chunks.cull(camera.position); // (the land behind the hills not drawn)
+  shadowCull();
   prof.mark('culling');
   // (Every other frame, for what can wait a frame: see the clouds.)
   shadowTurn = (shadowTurn + 1) % 2;
@@ -4322,7 +4361,7 @@ requestAnimationFrame(tick);
 
 // Exposed for tinkering from the dev console.
 globalThis.__prof = prof;
-window.world = { eyes, skyLayers, ruins, social, birdBurst, greatBoulders, prof, flood, riverFlood, startQuake: (power = 1) => (quake.at = { start: mp.roomTime() ?? performance.now() / 1000, dur: 10, power }), rockfalls, fireSeason, avalanches, startAvalanche, THREE, landmarks, mineProps, geese, tornadoes, spawnTornado, dayNight, spiders, bigMap, mp, sync, waterAt, game, traces, fish, fires, spiders, volcanoes, sandstorm, devils, renderer, scene, camera, chunks, farTrees, trees, fallingLeaves, cloudShadowUniforms, wildlife, insects, water, rivers, controls, dayNight, clouds, weather, seasons, rain, lightning, sound, showers, aurora, bow, rayEffects, torches, hotbar, groundAt, placeTrees, snowBlanket, seasonUniforms, TREE_GEOMETRIES, whiteout, get localRain() { return localRain; }, get generator() { return generator; }, WORLD };
+window.world = { farMottle, eyes, skyLayers, ruins, social, birdBurst, greatBoulders, prof, flood, riverFlood, startQuake: (power = 1) => (quake.at = { start: mp.roomTime() ?? performance.now() / 1000, dur: 10, power }), rockfalls, fireSeason, avalanches, startAvalanche, THREE, landmarks, mineProps, geese, tornadoes, spawnTornado, dayNight, spiders, bigMap, mp, sync, waterAt, game, traces, fish, fires, spiders, volcanoes, sandstorm, devils, renderer, scene, camera, chunks, farTrees, trees, fallingLeaves, cloudShadowUniforms, wildlife, insects, water, rivers, controls, dayNight, clouds, weather, seasons, rain, lightning, sound, showers, aurora, bow, rayEffects, torches, hotbar, groundAt, placeTrees, snowBlanket, seasonUniforms, TREE_GEOMETRIES, whiteout, get localRain() { return localRain; }, get generator() { return generator; }, WORLD };
 
 // (The rest of a test address: the time of day, weather and season, and
 // the panels hidden for a clean picture. See TEST.)

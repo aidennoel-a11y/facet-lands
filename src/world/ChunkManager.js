@@ -1,4 +1,4 @@
-import { Box3, BufferAttribute, BufferGeometry, Group, Mesh } from 'three';
+import { Box3, BufferAttribute, BufferGeometry, Frustum, Group, Matrix4, Mesh, PerspectiveCamera } from 'three';
 import { buildChunkGeometry, chunkFromData } from './ChunkMesher.js';
 import { FADE_SECONDS, fadeCopy, fadeOpacity } from '../render/chunkFade.js';
 import { onCaveRivers, shareCaveRivers } from './caves/CaveSystem.js';
@@ -946,6 +946,19 @@ export class ChunkManager {
     }
     job.partial = null;
 
+    // What on it casts the sun's shadow (its trees, rocks, logs...; not its ground, nor the caves):
+    // left out of the shadow maps while no shadow of theirs could fall anywhere in view (see shadowCull).
+    chunk.casters = [];
+    for (const { layer, object } of chunk.layerObjects) {
+      if (layer.name === 'caves') continue;
+      object.traverse((o) => {
+        if (!o.isMesh) return;
+        o.userData.baseCast ??= o.castShadow;
+        if (o.userData.baseCast) chunk.casters.push(o);
+      });
+    }
+    chunk.inView = undefined;
+
     // What in it can receive shadows, and the box it all lies in (see setShadowVolume).
     chunk.shadowMeshes = [];
     group.traverse((o) => {
@@ -1016,6 +1029,55 @@ export class ChunkManager {
     for (const mesh of chunk.shadowMeshes) mesh.receiveShadow = on;
   }
 
+  /**
+   * Leaves out of the shadow maps whatever on a chunk can't throw a shadow anywhere you can see:
+   * the chunk's box, swept along the light's way as far as its shadows could reach (down to well
+   * below its lowest ground), wholly outside the view (widened by `margin` radians all round, for
+   * the maps drawn only every other or fourth frame: see main, which redraws them sooner as you
+   * turn). Nothing you see changes; the shadow maps are spared the trees behind you and off to the
+   * sides. Never within 40 m of you (a torch's shadows). `toLight`: unit vector towards the sun or moon;
+   * `back`: how far you can come on before the maps are drawn again (see main).
+   */
+  shadowCull(camera, toLight, margin = 0.26, back = 12) {
+    const cam = (this.cullCam ??= new PerspectiveCamera());
+    const vHalf = (camera.fov * Math.PI) / 360, hHalf = Math.atan(Math.tan(vHalf) * camera.aspect);
+    const v2 = Math.min(1.5, vHalf + margin), h2 = Math.min(1.5, hHalf + margin);
+    cam.fov = (v2 * 360) / Math.PI;
+    cam.aspect = Math.tan(h2) / Math.tan(v2);
+    cam.near = 0.1;
+    cam.far = camera.far;
+    cam.position.copy(camera.getWorldPosition(cam.position));
+    camera.getWorldQuaternion(cam.quaternion);
+    // (Looked at from `back` metres behind you: so it takes in all you'll see as you come that far on.)
+    const ex = cam.position.x, ez = cam.position.z;
+    cam.updateMatrixWorld(true);
+    cam.position.addScaledVector(cam.getWorldDirection((this.cullLook ??= cam.position.clone())), -back);
+    cam.updateProjectionMatrix();
+    cam.updateMatrixWorld(true);
+    const frustum = (this.cullFrustum ??= new Frustum());
+    frustum.setFromProjectionMatrix((this.cullMatrix ??= new Matrix4()).multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    const swept = (this.sweptBox ??= new Box3()), moved = (this.movedBox ??= new Box3());
+    const dy = Math.max(toLight.y, 0.05), C = this.config.chunkSize;
+    for (const chunk of this.chunks.values()) {
+      if (!chunk.casters?.length) continue;
+      const b = chunk.box, top = Math.max(b.max.y, chunk.top ?? -Infinity);
+      // (Its shadows fall from its top down to well under its lowest ground: that far along the light.)
+      const drop = top - (b.min.y - 80);
+      let ox = (-toLight.x * drop) / dy, oz = (-toLight.z * drop) / dy;
+      const reach = Math.hypot(ox, oz);
+      if (reach > 700) (ox *= 700 / reach), (oz *= 700 / reach);
+      swept.min.set(b.min.x, b.min.y, b.min.z);
+      swept.max.set(b.max.x, top, b.max.z);
+      moved.copy(swept).translate({ x: ox, y: -drop, z: oz });
+      swept.union(moved);
+      const x0 = chunk.cx * C, z0 = chunk.cz * C, dx = Math.max(x0 - ex, 0, ex - x0 - C), dz = Math.max(z0 - ez, 0, ez - z0 - C);
+      const inView = dx * dx + dz * dz < 40 * 40 || frustum.intersectsBox(swept);
+      if (chunk.inView === inView) continue;
+      chunk.inView = inView;
+      for (const m of chunk.casters) m.castShadow = inView && m.userData.baseCast && (!m.userData.smallShadow || chunk.smallOn !== false);
+    }
+  }
+
   // Whether the tallest trees (redwoods, the jungle's giants) may stand on a chunk. (Remembered.)
   #tall(cx, cz) {
     const key = `${cx},${cz}`, cache = (this.tallCache ??= new Map());
@@ -1070,7 +1132,7 @@ export class ChunkManager {
         if (chunk.smallOn === near) continue;
         chunk.smallOn = near;
         chunk.smallCasters = chunk.smallCasters.filter((m) => m.parent);
-        for (const m of chunk.smallCasters) m.castShadow = near && m.userData.baseCast;
+        for (const m of chunk.smallCasters) m.castShadow = near && m.userData.baseCast && chunk.inView !== false;
       }
     }
     if (!on) {
