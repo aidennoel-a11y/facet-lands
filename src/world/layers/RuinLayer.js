@@ -1,6 +1,7 @@
 import { AdditiveBlending, BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DodecahedronGeometry, DoubleSide, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial, OctahedronGeometry } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { hash2, mulberry32 } from '../../noise/random.js';
+import { KEEP_SIZE, keepSite } from '../keepSite.js';
 
 /**
  * Ruins: the stone bones of old places, here and there over the land (about
@@ -77,42 +78,10 @@ function colour(g, hex, rand, vary = 0.16) {
 // The twenty kinds of ruin (and the Royal Keep, 10), all in the one old stone, and how far each spreads
 // (metres from its middle): the land under it must take that.
 export const RUIN_KINDS = ['stronghold', 'watchtower', 'gatehouse', 'temple', 'hall', 'chapel', 'castle', 'hamlet', 'circle', 'aqueduct', 'keep', 'amphitheatre', 'broch', 'barrow', 'abbey', 'bathhouse', 'windmill', 'manor', 'mausoleum', 'forum', 'obelisks'];
-const RUIN_SIZE = [18, 9, 13, 12, 16, 10, 24, 18, 9, 20, 34, 15, 11, 12, 19, 11, 10, 14, 11, 16, 17];
+const RUIN_SIZE = [18, 9, 13, 12, 16, 10, 24, 18, 9, 20, KEEP_SIZE, 15, 11, 12, 19, 11, 10, 14, 11, 16, 17];
 
-/**
- * The Royal Keep: one in each world, very far out (15 to 20 km from its
- * middle, where you start), on open, dry, fairly level ground (the first of
- * a ring of places round that the land will take). A great castle, its
- * walls whole and too high to climb; in the middle, the great keep, a stair
- * winding up round it to its top, and up there an altar that wants the
- * trophies of all the great beasts (see Game.#offer). Set them all: the end
- * of the long road, and the last chest.
- */
-// (Read from the land before its rivers: quick, so far out, where nothing's been worked out yet.)
-function keepFits(site, generator, seaLevel) {
-  let lo = Infinity, hi = -Infinity;
-  for (let k = 0; k < 17; k++) {
-    const a = (k / 8) * Math.PI * 2, r = k === 16 ? 0 : k < 8 ? site.size : site.size / 2;
-    const h = generator.landHeight(site.x + Math.cos(a) * r, site.z + Math.sin(a) * r);
-    lo = Math.min(lo, h);
-    hi = Math.max(hi, h);
-  }
-  return lo > seaLevel + 4 && hi - lo < 8 && generator.getMountainness(site.x, site.z) < 0.7;
-}
-const keeps = new WeakMap();
-export function keepSite(generator, seaLevel) {
-  if (keeps.has(generator)) return keeps.get(generator);
-  let found = null, last = null;
-  for (let k = 0; k < 64 && !found; k++) {
-    const a = hash2(k, 7, generator.seed ^ 0x6ee9) * Math.PI * 2, r = 15000 + 5000 * hash2(k, 8, generator.seed ^ 0x6ee9);
-    const site = { x: Math.cos(a) * r, z: Math.sin(a) * r, rot: hash2(k, 9, generator.seed ^ 0x6ee9) * Math.PI * 2, seed: 4242 + k, key: 'keep', kind: 10, size: RUIN_SIZE[10], keep: true };
-    last = site;
-    if (keepFits(site, generator, seaLevel)) found = site;
-  }
-  found ??= last;
-  keeps.set(generator, found);
-  return found;
-}
+// (Where the Royal Keep stands: see keepSite.js.)
+export { keepSite };
 
 // One ruin: its stone, into `parts` (geometries in the chunk's frame, its
 // corner at x0, z0), what's solid of it into `solids` (world), and its

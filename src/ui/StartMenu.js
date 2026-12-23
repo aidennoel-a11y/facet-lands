@@ -151,7 +151,8 @@ export class StartMenu {
    * `onPlay(world)` starts a world ({ id, name, seed, mode, camera? });
    * `onSave()` saves the world in play; `onQuit()` leaves it.
    */
-  constructor({ onPlay, onSave, onQuit, onHost, onJoin }) {
+  constructor({ onPlay, onReady, onSave, onQuit, onHost, onJoin }) {
+    this.onReady = onReady; // ((world) => make its land ready meanwhile: see #ready)
     this.onPlay = onPlay;
     this.onSave = onSave;
     this.onQuit = onQuit;
@@ -207,6 +208,12 @@ export class StartMenu {
     this.card.querySelector(selector)?.addEventListener('click', fn);
   }
 
+  // The world likely to be played next, to be made ready meanwhile (see main's getReady): in a moment, unless it's another by then.
+  #ready(world, wait = 400) {
+    clearTimeout(this.readySoon);
+    if (world?.seed && !world.dead) this.readySoon = setTimeout(() => !this.world && this.onReady?.(world), wait);
+  }
+
   title() {
     this.paused = false;
     this.#show(`
@@ -220,6 +227,8 @@ export class StartMenu {
       ${graphicsInfo().integrated ? `<p class="sm-warn"><strong>The game is on your processor's built-in graphics.</strong> If this computer also has a graphics card of its own (an NVIDIA GeForce, say), the browser isn't using it. On Windows: Settings, System, Display, Graphics; pick your browser (add it if it's not listed), Options, "High performance"; then close every browser window and open it again.</p>` : ''}
       <a class="sm-credits" href="sounds/CREDITS.md" target="_blank" rel="noopener">Sound credits</a>`);
     this.#on('[data-go="start"]', () => this.choose());
+    // (The one you were in last: savedWorlds has them latest first.)
+    this.#ready(savedWorlds().find((w) => !w.dead));
     this.#on('[data-go="settings"]', () => this.settings(() => this.title()));
     this.#on('[data-go="character"]', () => this.character(() => this.title()));
   }
@@ -354,7 +363,14 @@ export class StartMenu {
     // The world's settings: a preset sets them all; each slider then fine-tunes one.
     const levels = Object.fromEntries(WORLD_OPTIONS.map((o) => [o.id, o.normal ?? 2]));
     const sum = card.querySelector('.sm-world-sum');
+    const readyNow = () => {
+      const typed = card.querySelector('#sm-seed').value.trim() || seed;
+      this.#ready({ seed: typed.includes('~') ? typed : seedWith(typed, levels), mode });
+    };
+    card.querySelector('#sm-seed').addEventListener('input', readyNow);
+    readyNow();
     const showOpts = (presetName = null) => {
+      readyNow();
       for (const input of card.querySelectorAll('[data-opt]')) {
         const o = WORLD_OPTIONS.find((x) => x.id === input.dataset.opt);
         input.value = levels[o.id];
@@ -429,6 +445,8 @@ export class StartMenu {
       </ul>
       <button class="sm-btn sm-ghost" data-go="back">Back</button>`);
     for (const b of card.querySelectorAll('.sm-world')) {
+      // (Pointed at: likely the one.)
+      b.addEventListener('pointerenter', () => this.#ready(list.find((w) => w.id === b.dataset.id), 120));
       b.addEventListener('click', () => {
         const w = list.find((w) => w.id === b.dataset.id);
         if (!w.dead) this.#play(w); // (a life that's over stays over)

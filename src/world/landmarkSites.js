@@ -89,6 +89,8 @@ const KIND_INDEX = Object.fromEntries(LANDMARK_KINDS.map((k, n) => [k, n])); // 
 export const FOUND_KINDS = LANDMARK_KINDS.filter((k) => !LANDMARKS[k].hidden);
 // (The furthest a site's hollows reach from it: its pools, notches and falls; a crater lake's the widest, some 110 m across.)
 const HOLLOW_REACH = 500;
+/** The falls are found this many metres' square of land at a time (see findFalls); and how far off they matter to the land. */
+export const FALLS_GROUP = 512, FALLS_REACH = HOLLOW_REACH + 170;
 const BASIN_KINDS = LANDMARK_KINDS.filter((k) => LANDMARKS[k].basin || LANDMARKS[k].falls);
 
 function smoothstep(a, b, x) {
@@ -187,7 +189,13 @@ export class LandmarkSites {
   share(list) {
     for (const [key, s] of list) {
       this.wanted?.delete(key);
-      if (!this.cache.has(key)) this.cache.set(key, s);
+      const had = this.cache.get(key);
+      if (had === undefined) this.cache.set(key, s);
+      else if (had && s?.pools && !had.pools) {
+        const { pools, runs, drops, extent, spring } = s;
+        Object.assign(had, { runs, drops, extent, pools });
+        if (spring) had.spring = spring;
+      }
     }
   }
 
@@ -270,6 +278,15 @@ export class LandmarkSites {
    */
   poolsOf(s) {
     if (s.pools) return s.pools;
+    const pools = this.#findPools(s);
+    // (Handed on with the site: the falls' are worked out from the lie of the land all round them,
+    // some of the slowest there is to find, and every chunk near them needs them.)
+    const [kind, at] = s.key.split(':'), [i, k] = at.split(',').map(Number);
+    (this.fresh ??= []).push([(KIND_INDEX[kind] * 100003 + i) * 100019 + k, s]);
+    return pools;
+  }
+
+  #findPools(s) {
     const L = LANDMARKS[s.kind];
     if (L.basin) {
       s.pools = [{ x: s.x, z: s.z, ...L.basin, seed: s.seed }];
@@ -683,6 +700,23 @@ export class LandmarkSites {
     if (!this.#fallsClear(x, z, r + 15) || this.g.bigRivers?.waterAt(x, z, r + 10)) return null;
     const down = Math.atan2(-uz, -ux), level = q.level + 1.2; // (as high as the dam holds it: its banks built up round it where they're low, see basinAt)
     return { x, z, r, d: 1.2, steep: 0.35, seed: s.seed, level, beaver: true, dam: { a: down, top: level + 0.35 } };
+  }
+
+  /**
+   * Every fall and pond whose square starts in square (gi, gk) of a FALLS_GROUP-metre grid, found, their
+   * pools and all: for a builder asked to, once for all of them (see ChunkManager), as the land for half a
+   * kilometre round needs them.
+   */
+  findFalls(gi, gk) {
+    for (const kind of ['falls', 'mere']) {
+      const C = LANDMARKS[kind].cell;
+      for (let k = Math.ceil((gk * FALLS_GROUP) / C); k * C < (gk + 1) * FALLS_GROUP; k++) {
+        for (let i = Math.ceil((gi * FALLS_GROUP) / C); i * C < (gi + 1) * FALLS_GROUP; i++) {
+          const s = this.site(kind, i, k);
+          if (s) this.poolsOf(s);
+        }
+      }
+    }
   }
 
   /** A single-hollow site's water level (see poolsOf). */

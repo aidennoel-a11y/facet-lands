@@ -947,6 +947,24 @@ export class CaveField {
     return this.entrancesNear(minX, minZ, maxX, maxZ).filter((e) => e.mine).map((e) => e.mine);
   }
 
+  /**
+   * The openings that have to be known before the land in a box can be cut (see entrancesNear) and
+   * aren't yet: ['e' (an entrance's region) or 'n' (a natural opening's), rx, rz]...; the natural ones
+   * only once every entrance is, as finding one looks at those. For the builders to be asked for them
+   * once each (see ChunkManager), not each to search the same hillsides for itself.
+   */
+  openingsWanted(minX, minZ, maxX, maxZ) {
+    const out = [], R = this.entranceRegion, N = CaveField.NATURAL;
+    for (let rz = Math.floor((minZ - 300) / R); rz <= Math.floor((maxZ + 300) / R); rz++) {
+      for (let rx = Math.floor((minX - 300) / R); rx <= Math.floor((maxX + 300) / R); rx++) if (!this.entrances.has(rx * 65536 + rz)) out.push(['e', rx, rz]);
+    }
+    if (out.length) return out;
+    for (let rz = Math.floor((minZ - 90) / N); rz <= Math.floor((maxZ + 90) / N); rz++) {
+      for (let rx = Math.floor((minX - 90) / N); rx <= Math.floor((maxX + 90) / N); rx++) if (!this.naturals?.has(rx * 65536 + rz)) out.push(['n', rx, rz]);
+    }
+    return out;
+  }
+
   /** Entrances whose built part or winding tunnel comes near a box (the natural openings too: see #makeNatural). */
   entrancesNear(minX, minZ, maxX, maxZ) {
     const R = this.entranceRegion;

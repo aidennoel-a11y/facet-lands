@@ -14,6 +14,8 @@ import { placeCorals, placeFlowers, placeLogs, placeSeaweed, placeUnderstory, su
 import { waterData } from './waterData.js';
 import { riverData, riverGrid } from './riverData.js';
 import { reedData } from './reedData.js';
+import { keepSite } from './keepSite.js';
+import { keepChunk, readChunk } from './landStore.js';
 import { minimapPixels } from '../ui/minimapPixels.js';
 import { MAP_INDEX, mapTile } from '../ui/mapLabels.js';
 import { trueMapPixels } from '../ui/trueMap.js';
@@ -110,6 +112,17 @@ self.onmessage = (event) => {
     self.postMessage({ id, result: null });
     return;
   }
+  if (event.data.kind === 'find') {
+    // What the land here needs known first, found once and shared with the rest (see ChunkManager's
+    // #lacks): the falls in a stretch of it, or a cave's opening. (And where the Royal Keep stands.)
+    const { what, i, j } = event.data;
+    if (what === 'k') g.keepFound = keepSite(g, config.seaLevel);
+    else if (what === 'f') g.landmarks.findFalls(i, j);
+    else if (what === 'e') g.caves.field.entrance(i, j);
+    else g.caves.field.natural(i, j);
+    self.postMessage({ id, result: null });
+    return;
+  }
   if (event.data.kind === 'plan') {
     // The great rivers round (x, z) laid out ahead of time (shared with the others as it's sent back).
     g.getBaseHeight(event.data.x, event.data.z);
@@ -119,12 +132,12 @@ self.onmessage = (event) => {
   if (event.data.kind === 'map') {
     // A tile of the big map.
     const { x0, z0, n, s } = event.data;
-    const result = mapTile(g, x0, z0, n, s);
+    const { heights, ...result } = mapTile(g, x0, z0, n, s);
     // (And, for the map in the land's own colours, those: see trueMap.)
     if (event.data.colours) {
       const wet = new Uint8Array(n * n);
       for (let k = 0; k < wet.length; k++) wet[k] = result.labels[k] === MAP_INDEX.Ocean ? 2 : [MAP_INDEX.Lake, MAP_INDEX.River, MAP_INDEX.Creek].includes(result.labels[k]) ? 1 : 0;
-      result.rgb = trueMapPixels(g, config, x0, z0, n, s, wet);
+      result.rgb = trueMapPixels(g, config, x0, z0, n, s, wet, heights);
     }
     self.postMessage({ id, result }, [result.labels.buffer, result.shade.buffer, ...(result.rgb ? [result.rgb.buffer] : [])]);
     return;
@@ -239,7 +252,27 @@ self.onmessage = (event) => {
 {
   const handle = self.onmessage, post = self.postMessage.bind(self);
   self.onmessage = (event) => {
-    const { kind, seed, config, delta } = event.data;
+    // (A chunk kept from before: read back instead of made. See landStore.)
+    const { kept, id } = event.data;
+    if (kept) {
+      readChunk(kept).then((got) => {
+        if (got?.made) post({ ...got.made, id }, buffersOf(got.made));
+        else run(event);
+      });
+      return;
+    }
+    run(event);
+  };
+  /** Everything in it that can be handed over rather than copied. */
+  const buffersOf = (o, out = new Set()) => {
+    if (o && typeof o === 'object') {
+      if (ArrayBuffer.isView(o)) out.add(o.buffer);
+      else for (const k in o) buffersOf(o[k], out);
+    }
+    return out instanceof Set ? [...out] : out;
+  };
+  const run = (event) => {
+    const { kind, seed, config, delta, keep } = event.data;
     if (kind === 'rivers') {
       if (!world || world.seed !== seed) {
         world = { seed, generator: new TerrainGenerator(seed, config) };
@@ -260,6 +293,9 @@ self.onmessage = (event) => {
     const fresh = world?.generator.rivers.takeFresh(), rf = rocksFresh;
     rocksFresh = [];
     if (fresh || rf.length) post({ kind: 'rivers', seed: world.seed, delta: { list: [], rivers: [], streams: [], covered: [], ...fresh, rocks: rf.length ? rf : undefined } });
-    for (const [message, transfer] of out) post(message, transfer);
+    for (const [message, transfer] of out) {
+      if (keep) keepChunk(keep, message);
+      post(message, transfer);
+    }
   };
 }

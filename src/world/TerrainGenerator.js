@@ -1,3 +1,4 @@
+import { KeptGrids } from './keptGrid.js';
 import { parseSeed } from '../worldOptions.js';
 import { SimplexNoise } from '../noise/SimplexNoise.js';
 import { hash2, hashSeed, mulberry32 } from '../noise/random.js';
@@ -390,7 +391,9 @@ export class TerrainGenerator {
     this.smokyNoise = new SimplexNoise(this.seed + 149); // Smoky Mountains country
     this.jungleMtnNoise = new SimplexNoise(this.seed + 171); // the jungle mountains' peaks
     this.valleyNoise = new SimplexNoise(this.seed + 151); // the valleys through the hills
-    this._islands = new Map(); // (see #island)
+    this.kept = new KeptGrids(); // (the country's broad lie, on coarse grids, handed between the builders)
+    this._islands = Object.assign(new Map(), { key: 'islands' }); // (see #island; handed between the builders as the blobs are)
+    this._blobs = { islands: this._islands };
     this.mesaNoise = new SimplexNoise(this.seed + 19);
     this.escarpNoise = new SimplexNoise(this.seed + 20);
     this.volcanoNoise = new SimplexNoise(this.seed + 140); // volcanic highlands
@@ -924,7 +927,7 @@ export class TerrainGenerator {
     const gx = Math.floor(x / G), gz = Math.floor(z / G);
     const fx = x / G - gx, fz = z / G - gz;
     const caches = this._seaCoast ?? (this._seaCoast = new Map());
-    const cache = caches.get(reach) ?? (caches.set(reach, new Map()), caches.get(reach));
+    const cache = caches.get(reach) ?? (caches.set(reach, this.kept.get(`seaCoast:${reach}`)), caches.get(reach));
     const basin = (px, pz) => this.#seaBasin(px, pz, this.#rangeField(px, pz, {}), this.#rawAridityAt(px, pz));
     const at = (i, j) => {
       const key = cellKey(i, j);
@@ -976,7 +979,7 @@ export class TerrainGenerator {
     const G = 48;
     const gx = Math.floor(x / G), gz = Math.floor(z / G);
     const fx = x / G - gx, fz = z / G - gz;
-    const cache = this._mangroveSpread ?? (this._mangroveSpread = new Map());
+    const cache = this._mangroveSpread ?? (this._mangroveSpread = this.kept.get('_mangroveSpread'));
     const at = (i, j) => {
       const key = cellKey(i, j);
       let v = cache.get(key);
@@ -1200,7 +1203,7 @@ export class TerrainGenerator {
   #grown(key, x, z, raw, R = 2, G = 100) {
     const gx = Math.floor(x / G), gz = Math.floor(z / G), fx = x / G - gx, fz = z / G - gz;
     const all = this._grown ?? (this._grown = {});
-    const cache = all[key] ?? (all[key] = { raw: new Map(), grown: new Map() });
+    const cache = all[key] ?? (all[key] = { raw: this.kept.get(`grown:${key}:raw`), grown: this.kept.get(`grown:${key}`) });
     const memo = (map, i, j, f) => {
       const k = cellKey(i, j);
       let v = map.get(k);
@@ -1241,7 +1244,7 @@ export class TerrainGenerator {
     const gx = Math.floor(x / G), gz = Math.floor(z / G);
     const fx = x / G - gx, fz = z / G - gz;
     const all = this._minSize ?? (this._minSize = {});
-    const cache = all[key] ?? (all[key] = { raw: new Map(), eroded: new Map(), opened: new Map() });
+    const cache = all[key] ?? (all[key] = { raw: this.kept.get(`min:${key}:raw`), eroded: this.kept.get(`min:${key}:eroded`), opened: this.kept.get(`min:${key}`) });
     // (Quickly, when the four grid points round it are worked out already: most often they are.)
     {
       const op = cache.opened, v00 = op.get(cellKey(gx, gz)), v10 = op.get(cellKey(gx + 1, gz)), v01 = op.get(cellKey(gx, gz + 1)), v11 = op.get(cellKey(gx + 1, gz + 1));
@@ -1329,7 +1332,7 @@ export class TerrainGenerator {
     const G = 64;
     const gx = Math.floor(x / G), gz = Math.floor(z / G);
     const fx = x / G - gx, fz = z / G - gz;
-    const cache = this._jungleNear ?? (this._jungleNear = new Map());
+    const cache = this._jungleNear ?? (this._jungleNear = this.kept.get('_jungleNear'));
     const at = (i, j) => {
       const key = cellKey(i, j);
       let v = cache.get(key);
@@ -1386,7 +1389,7 @@ export class TerrainGenerator {
   /** `f` at the point of a `G`-metre grid nearest (x, z), remembered (per `key`). */
   #gridMemo(key, x, z, G, f) {
     // (Blended between the grid's four points round it: smooth, never in steps.)
-    const all = (this._gridMemo ??= {}), cache = (all[key] ??= new Map());
+    const all = (this._gridMemo ??= {}), cache = (all[key] ??= this.kept.get(`memo:${key}`));
     const at = (i, j) => {
       const k = cellKey(i, j);
       let v = cache.get(k);
@@ -1885,7 +1888,7 @@ export class TerrainGenerator {
     const G = 128;
     const gx = Math.floor(x / G), gz = Math.floor(z / G);
     const fx = x / G - gx, fz = z / G - gz;
-    const cache = this._jungleSuit ?? (this._jungleSuit = new Map());
+    const cache = this._jungleSuit ?? (this._jungleSuit = this.kept.get('_jungleSuit'));
     const at = (i, j) => {
       const key = cellKey(i, j);
       let v = cache.get(key);
@@ -1924,7 +1927,7 @@ export class TerrainGenerator {
     const G = 128; // (smooth: it takes in 600 m all round)
     const gx = Math.floor(x / G), gz = Math.floor(z / G);
     const fx = x / G - gx, fz = z / G - gz;
-    const cache = this._aridAround ?? (this._aridAround = new Map());
+    const cache = this._aridAround ?? (this._aridAround = this.kept.get('_aridAround'));
     const at = (i, j) => {
       const key = cellKey(i, j);
       let v = cache.get(key);
@@ -2086,7 +2089,7 @@ export class TerrainGenerator {
     const G = 64;
     const gx = Math.floor(x / G), gz = Math.floor(z / G);
     const fx = x / G - gx, fz = z / G - gz;
-    const cache = this._dry ?? (this._dry = new Map());
+    const cache = this._dry ?? (this._dry = this.kept.get('_dry'));
     const at = (i, j) => {
       const key = cellKey(i, j);
       let v = cache.get(key);
@@ -2117,7 +2120,7 @@ export class TerrainGenerator {
     const G = 128; // (smooth: it takes in 450 m all round)
     const gx = Math.floor(x / G), gz = Math.floor(z / G);
     const fx = x / G - gx, fz = z / G - gz;
-    const cache = this._drySup ?? (this._drySup = new Map());
+    const cache = this._drySup ?? (this._drySup = this.kept.get('_drySup'));
     const at = (i, j) => {
       const key = cellKey(i, j);
       let v = cache.get(key);
@@ -2147,7 +2150,7 @@ export class TerrainGenerator {
     const G = 64;
     const gx = Math.floor(x / G), gz = Math.floor(z / G);
     const fx = x / G - gx, fz = z / G - gz;
-    const cache = this._mtnNear ?? (this._mtnNear = new Map());
+    const cache = this._mtnNear ?? (this._mtnNear = this.kept.get('_mtnNear'));
     const m = (px, pz) => smoothstep(0.08, 0.55, this.#rangeField(px, pz, {}).value + MOUNTAIN_BIAS - this.#drySuppress(px, pz));
     const at = (i, j) => {
       const key = cellKey(i, j);
@@ -2177,7 +2180,7 @@ export class TerrainGenerator {
     const G = 64;
     const gx = Math.floor(x / G), gz = Math.floor(z / G);
     const fx = x / G - gx, fz = z / G - gz;
-    const cache = this._rangeInner ?? (this._rangeInner = new Map());
+    const cache = this._rangeInner ?? (this._rangeInner = this.kept.get('_rangeInner'));
     const m = (px, pz) => this.#rangeField(px, pz, {}).value + MOUNTAIN_BIAS - this.#drySuppress(px, pz);
     const at = (i, j) => {
       const key = cellKey(i, j);
@@ -2862,6 +2865,8 @@ export class TerrainGenerator {
     }
     if (this._islands.size > 4000) this._islands.clear();
     this._islands.set(key, isl);
+    const f = (this._blobsFresh ??= []);
+    if (f.length < 4000) f.push(['islands', key, isl]); // (handed on: see #blobCell)
     return isl;
   }
 
@@ -4127,7 +4132,7 @@ export class TerrainGenerator {
    */
   jungleNear(x, z) {
     const G = 128, gx = Math.floor(x / G), gz = Math.floor(z / G), fx = x / G - gx, fz = z / G - gz;
-    const cache = (this._jungleNear ??= new Map());
+    const cache = (this._jungleNear ??= this.kept.get('_jungleNear'));
     if (cache.size > 50000) cache.clear();
     const corner = (i, j) => {
       const key = i * 65536 + j;
@@ -4355,7 +4360,7 @@ export class TerrainGenerator {
     const G = 256;
     const gx = Math.floor(x / G), gz = Math.floor(z / G);
     const fx = x / G - gx, fz = z / G - gz;
-    const cache = this._openSea ?? (this._openSea = new Map());
+    const cache = this._openSea ?? (this._openSea = this.kept.get('_openSea'));
     const at = (i, j) => {
       const key = cellKey(i, j);
       let v = cache.get(key);
@@ -4493,7 +4498,7 @@ export class TerrainGenerator {
     // at most some 640 m past where the biome is, and it's only in their blobs.)
     if (!this.#smokyBlobNear(x, z, 700)) return 0;
     const G = 160, R = 3;
-    const cache = this._smokyLift ?? (this._smokyLift = { raw: new Map(), blur: new Map() });
+    const cache = this._smokyLift ?? (this._smokyLift = { raw: this.kept.get('smoky:raw'), blur: this.kept.get('smoky') });
     const probe = this.#probe();
     const raw = (i, j) => {
       const k = cellKey(i, j);

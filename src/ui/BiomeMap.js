@@ -156,12 +156,20 @@ export class BiomeMap {
     this.canvas.width = Math.max(240, Math.floor(window.innerWidth - (narrow ? 32 : 250)));
     this.canvas.height = Math.max(240, Math.floor(window.innerHeight * (narrow ? 0.62 : 1) - 32));
     // (The land round you in fine detail at once, from what's already built: see main's mapSnapshot.)
-    try {
-      this.snap = this.snapshot?.() ?? null;
-    } catch {
-      this.snap = null;
-    }
+    // (In a moment, once the map itself is up.)
+    this.snap = null;
     this.draw();
+    const epoch = this.epoch;
+    requestAnimationFrame(() => {
+      if (!this.isOpen) return;
+      Promise.resolve(this.snapshot?.())
+        .catch(() => null)
+        .then((snap) => {
+          if (!snap || !this.isOpen || epoch !== this.epoch) return;
+          this.snap = snap;
+          this.draw();
+        });
+    });
   }
 
   close() {

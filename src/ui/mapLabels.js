@@ -78,7 +78,8 @@ export const MAP_INDEX = Object.fromEntries(MAP_LABELS.map(([name], k) => [name,
 /**
  * One tile of the big map: `n` x `n` samples `s` metres apart from (x0, z0),
  * as the index of each one's kind of country (255 for anything unlisted)
- * and a hill shade (0..255, 128 flat, lit from the north-west).
+ * and a hill shade (0..255, 128 flat, lit from the north-west). (And `heights`, the land's before its
+ * creeks, (n + 1) x (n + 1): for trueMapPixels, which wants the same.)
  */
 export function mapTile(generator, x0, z0, n, s) {
   const labels = new Uint8Array(n * n);
@@ -102,5 +103,5 @@ export function mapTile(generator, x0, z0, n, s) {
       shade[j * n + i] = Math.max(0, Math.min(255, 128 + (d / s) * 90));
     }
   }
-  return { labels, shade };
+  return { labels, shade, heights };
 }

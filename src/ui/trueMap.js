@@ -33,13 +33,13 @@ for (const [k, c] of Object.entries(CROWN)) crownRGB[k] = [(c >> 16) & 255, (c >
  * colours as rgb bytes (n × n × 3). `wet`: for each sample, 1 where the developer map has water
  * (the sea, a lake, a river: see mapTile), or null.
  */
-export function trueMapPixels(generator, config, x0, z0, n, s, wet = null) {
+export function trueMapPixels(generator, config, x0, z0, n, s, wet = null, known = null) {
   const sea = config.seaLevel;
-  const heights = new Float32Array((n + 1) * (n + 1));
   const trees = s <= 8;
+  const heights = trees || !known ? new Float32Array((n + 1) * (n + 1)) : known; // (further out, the very same as mapTile's: half the work of a tile)
   // (Further out than that, the land without its creeks, ponds and their banks: they're narrower
   // than a pixel there, and working them out over kilometres was nearly all the time a tile took.)
-  for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) heights[j * (n + 1) + i] = trees ? generator.getHeight(x0 + i * s, z0 + j * s) : generator.getBaseHeight(x0 + i * s, z0 + j * s);
+  if (heights !== known) for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) heights[j * (n + 1) + i] = trees ? generator.getHeight(x0 + i * s, z0 + j * s) : generator.getBaseHeight(x0 + i * s, z0 + j * s);
   const out = new Uint8Array(n * n * 3);
   generator._far = trees ? false : s >= 64 ? 2 : 1; // (see TerrainGenerator.surfaceColor: at 64 m a pixel and out, no glaciers either)
   try {

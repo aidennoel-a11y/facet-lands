@@ -227,3 +227,45 @@ while walking (still pictures only).
 
 The headless browser counts as a slow computer and gets the Low quality unless the address says
 otherwise: add `&quality=high`.
+
+## Loading (v351)
+
+Measured with the game's own land manager and eight real builder threads run outside the browser, and
+as a player (menu, new world, back into it) in a headless browser. The land comes out the same: 636
+chunks in one place byte for byte; in the canyon 238 of 241, the other three being ones where the old
+code already differed from itself (up to 18 cm at a few points, by which builder got there first:
+some step in laying out the creeks there depends on the order it's asked in. Not mended).
+
+What was slow, the biggest first:
+- **Everything saved was thrown away at each new build of the game**, though most builds don't touch
+  the land. Now kept under a fingerprint of the code that makes it (vite.config.js).
+- **And hardly read back**: it was given four seconds, which went by while the page was busy starting.
+  Now counted in turns of the page.
+- **The land itself wasn't saved**, only its rivers. Now every chunk is, as its builder made it
+  (src/world/landStore.js: IndexedDB, up to 260 MB, about two places to the horizon; the oldest goes
+  first): 1 to 2 ms to read back a chunk that takes 30 ms to over a second to make.
+- **Builders did each other's work over again**: one alone makes a place in some 80 s of processor
+  time; eight together took 271 s. What each works out of the broad lie of the land (coarse grids:
+  src/world/keptGrid.js), the falls' pools and the islands is now shared; the falls and the cave openings near you are found once,
+  as jobs of their own that the land waits on; and a builder's next chunk is one near its last.
+- **84 km by 84 km of great rivers** laid out before anything else (7 by 7 regions of 12 km). Now
+  only those that can reach the land round you, and the ones they may run into.
+- **The start menu, where nothing was going on**: the world you played last (or the new one whose
+  seed is on the page) is now made ready by the builders meanwhile.
+- On the page's own thread: where the Royal Keep stands (over a second), the minimap's first picture
+  (over a second), the islands; now the builders'. The wait behind the loading screen once all's ready:
+  1.5 -> 0.4 s.
+- The big map (B): each tile worked the land out twice; and the page stopped while the picture from
+  above was copied off the graphics card. The map now shows first, the picture a moment later.
+
+| | v350 | v351 |
+| --- | --- | --- |
+| Processor time to have the land round you, 8 builders (plains) | 153 s | 97 to 108 s |
+| New world, play to in (headless, 3 builders, 3 s at the menu) | 44.6 s (no time at the menu) | 30.7 to 33.3 s |
+| Back into a saved world (headless) | 17.6 s; after an update, everything from scratch again | 7.7 to 8.5 s |
+| Quit to the title and back in | not measured | 1.8 s |
+| The page stopped as the map opens (headless) | 2.1 s | 0.25 s |
+
+Tried and left: a quicker noise function (the same answers, but slower); keeping each builder to
+neighbouring river regions (no difference). Not verified: times on a real machine, where drawing is
+quick and there are more builders.

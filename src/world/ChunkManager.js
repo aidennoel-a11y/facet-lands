@@ -5,8 +5,10 @@ import { onCaveRivers, shareCaveRivers } from './caves/CaveSystem.js';
 import { keepDelta, loadDeltas } from './riverStore.js';
 
 // (This build of the game, named when it was built: see vite.config and riverStore.)
-const BUILD = typeof __BUILD_ID__ === 'undefined' ? 'dev' : __BUILD_ID__;
+const BUILD = typeof __RIVERS_ID__ === 'undefined' ? 'dev' : __RIVERS_ID__; // (the code the rivers are laid out by: see vite.config.js)
 import { REGION as RIVER_REGION } from './BigRivers.js';
+import { keptLand, landKey } from './landStore.js';
+import { FALLS_GROUP, FALLS_REACH } from './landmarkSites.js';
 import { RIVER_LAYOUT } from './Rivers.js';
 
 const LOOKAHEAD = 3; // seconds: the land where you'll be by then is made ready ahead of you
@@ -186,30 +188,35 @@ export class ChunkManager {
 
   /** Swap in a new generator (e.g. new seed) and rebuild everything. */
   setGenerator(generator) {
-    const fresh = generator.seedText !== this.generator?.seedText;
+    const fresh = generator !== this.generator, same = generator.seedText === this.generator?.seedText;
     this.generator = generator;
     // (A new world: any builder still busy on the last one's work (the land
     // round the start menu, say, and its rivers, which can take it a minute)
     // let go and a fresh one started in its place, so all of them are free
     // for the new world at once. What it was asked for is dropped.)
-    if (fresh) this.#freeWorkers();
+    // (And the same world set up afresh: all of them. They'd have its rivers already, and say nothing of
+    // them when asked; this thread, starting over without them, would wait and wait.)
+    if (fresh) {
+      this.#freeWorkers(same);
+      this.preparing = this.finding = this.recalled = this.recalling = this.gate = this.land = null;
+    }
     this.rebuildAll();
   }
 
-  #freeWorkers() {
+  #freeWorkers(all = false) {
     const drop = (w) => {
       w.terminate();
       for (const [id, t] of this.tasks) if (t.worker === w) this.tasks.delete(id), t.reject(new Error('a new world'));
     };
     this.workers = this.workers.map((w) => {
-      if (w.busy === 0) return w;
+      if (w.busy === 0 && !all) return w;
       drop(w);
       return this.#landWorker() ?? w;
     });
     if (this.mapWorkers) {
-      const busy = this.mapWorkers.filter((w) => w.busy > 0);
+      const busy = this.mapWorkers.filter((w) => all || w.busy > 0);
       for (const w of busy) drop(w);
-      this.mapWorkers = this.mapWorkers.filter((w) => w.busy === 0);
+      this.mapWorkers = this.mapWorkers.filter((w) => !busy.includes(w));
       if (busy.length) {
         const keep = this.mapWorkers;
         this.mapWorkers = null;
@@ -292,9 +299,10 @@ export class ChunkManager {
    * courses still being laid out), 'finals' (each being finished), 'finish' (those in: the great rivers to
    * be finished off on this thread, see BigRivers.prepare), 'regions' (the
    * smaller regions still being laid out), 'done', or 'none' (no builders:
-   * all of it to do here).
+   * all of it to do here). `greatOnly`: just the great rivers ('regions' once they're done).
    */
-  prepareAround(x, z) {
+  prepareAround(x, z, greatOnly = false) {
+    if (this.workers.length && !this.#recall()) return 'raws'; // (what's kept of this world, first: it may all be there)
     const rivers = this.generator.rivers, big = rivers?.big;
     if (!big?.prepareRaw || !this.workers.length) return 'none';
     // (What this thread's search has worked out, passed on to the builders first: see update, not running yet.)
@@ -317,20 +325,32 @@ export class ChunkManager {
     // else each builder would work out what the next needs over again for itself.)
     const back = (what) => ![...asked].some((k) => k.startsWith(`${what}:`) && !done(what, ...k.slice(what.length + 1).split(',').map(Number)));
     const done = (what, i, j) => (what === 'raw' ? big.hasRaw(i, j) : what === 'final' ? big.hasFinal(i, j) : rivers.hasRegion(what, i, j));
-    const bi = Math.floor(x / RIVER_REGION), bj = Math.floor(z / RIVER_REGION);
     const { REGION, RIVER_REACH, STREAM_REACH } = RIVER_LAYOUT;
+    // (The jobs of one kind still to ask for, nearest first.)
+    const wanted = (what, list, has) => {
+      const at = (q) => Math.hypot((q[0] + 0.5) * RIVER_REGION - x, (q[1] + 0.5) * RIVER_REGION - z);
+      return list
+        .filter(([i, j]) => !asked.has(`${what}:${i},${j}`) && !has(i, j))
+        .sort((a, b) => at(a) - at(b))
+        .map(([i, j]) => ({ what, i, j, key: `${what}:${i},${j}` }));
+    };
+    // (Only the great rivers that can reach the land the smaller ones here are traced over: those rise
+    // up to RIVER_REACH regions off, and run a couple of kilometres. The great rivers' regions are
+    // 12 km across: every one more laid out is a good deal more to wait for.)
+    const needs = big.needs(x, z, (RIVER_REACH + 1) * REGION + 2300);
     const ri = Math.floor(x / REGION), rj = Math.floor(z / REGION);
-    // 1. The great rivers' courses, a ring wider than their reach (each is finished against its neighbours').
+    // 1. The great rivers' courses, and those of the ones they may run into.
     let stage = 'raws';
-    jobs.push(...ring(bi, bj, 3, 'raw', (i, j) => big.hasRaw(i, j)));
+    jobs.push(...wanted('raw', needs.raws, (i, j) => big.hasRaw(i, j)));
     if (!jobs.length && back('raw')) {
       // 2. Each finished.
       stage = 'finals';
-      jobs.push(...ring(bi, bj, 2, 'final', (i, j) => big.hasFinal(i, j)));
+      jobs.push(...wanted('final', needs.finals, (i, j) => big.hasFinal(i, j)));
       if (!jobs.length && back('final')) {
         // (Then put in the index, by one builder, and shared: see BigRivers.prepare.)
-        stage = big.covered?.has?.((bi + 32768) * 65536 + (bj + 32768)) ? 'regions' : 'finish';
-        if (stage === 'finish' && !asked.has(`cover:${bi},${bj}`)) jobs.push({ what: 'cover', i: bi, j: bj, key: `cover:${bi},${bj}` });
+        stage = needs.covers.every(([i, j]) => big.hasCover(i, j)) ? 'regions' : 'finish';
+        if (stage === 'finish') jobs.push(...wanted('cover', needs.covers, (i, j) => big.hasCover(i, j)));
+        if (stage === 'regions' && greatOnly) return stage;
         if (stage === 'regions') {
           // 3. The smaller regions' rivers; 4. then their streams.
           jobs.push(...ring(ri, rj, RIVER_REACH, 'rivers', (i, j) => rivers.hasRegion('rivers', i, j)));
@@ -382,10 +402,12 @@ export class ChunkManager {
   #shareRivers(message, from = null, fromCaves = false, kept = false) {
     if (message.seed !== this.generator.seedText) return;
     if (from || fromCaves || kept) this.generator.rivers.share(message.delta);
+    // (The coarse grids aren't kept, nor needed by the caves' builders.)
+    const { grids, ...rest } = message.delta;
     // (Kept for the next time this world's opened: see riverStore.)
-    if (!kept) keepDelta(message.seed, BUILD, message.delta);
+    if (!kept) keepDelta(message.seed, BUILD, rest);
     for (const w of [...this.workers, ...(this.mapWorkers ?? [])]) if (w !== from) w.postMessage({ kind: 'rivers', seed: message.seed, config: this.config, delta: message.delta });
-    if (!fromCaves) shareCaveRivers(message.seed, this.config, message.delta);
+    if (!fromCaves) shareCaveRivers(message.seed, this.config, rest);
   }
 
   /**
@@ -399,13 +421,27 @@ export class ChunkManager {
     if (this.recalled === seed) return true;
     if (this.recalling === seed) return false;
     this.recalling = seed;
-    const done = (list) => {
+    const key = landKey(seed, this.config);
+    const done = ([list, land]) => {
       if (this.recalling !== seed || this.generator.seedText !== seed) return;
       this.recalled = seed;
+      this.land = { seed, key, list: land }; // (its chunks kept from before: see landStore)
       for (const delta of list) this.#shareRivers({ seed, delta }, null, false, true);
       if (list.length) this.scouted = true; // (nothing to scout: they all have the rivers already)
+      this.keepAsked = list.some((d) => d.keep);
     };
-    Promise.race([loadDeltas(seed, BUILD), new Promise((r) => setTimeout(() => r([]), 4000))]).then(done, () => done([]));
+    // (Given four seconds, counted in turns of the page: while it's busy starting up, seconds go by in
+    // which it can't hear the answer, and what was kept would be given up on for nothing.)
+    const soon = (p, or) =>
+      Promise.race([
+        p,
+        new Promise((r) => {
+          let turns = 0;
+          const tick = () => (++turns > 40 ? r(or) : setTimeout(tick, 100));
+          tick();
+        }),
+      ]).catch(() => or);
+    Promise.all([soon(loadDeltas(seed, BUILD), []), soon(keptLand(key), null)]).then(done);
     return false;
   }
 
@@ -628,15 +664,31 @@ export class ChunkManager {
     // (Land whose rivers aren't laid out yet waits: they're asked of the
     // idle builders a region each, all at once (see #riversAhead), not
     // worked out by every builder that's given land there, each for itself.)
-    let i = this.queue.length - 1, waiting = false;
-    while (this.workers.length && i >= 0) {
+    let i = this.queue.length - 1, waiting = false, passed = 0;
+    while (this.workers.length && i >= 0 && passed < 80) {
       // (A new world: one job at first, to one worker, which works out the
       // rivers round about; the rest start once they have its rivers to
       // build on, instead of all working out the same ones at once. See #shareRivers.)
       if (!gated && !this.scouted && this.inFlight.size) break;
+      // (Kept from before, it only has to be read back: nothing to wait for, and a builder can have several in hand.)
+      const kept = this.#keptReady(this.queue[i]);
+      if (kept) {
+        const worker = this.#idleWorker(6);
+        if (!worker) break;
+        this.#send(worker, this.queue.splice(i, 1)[0]);
+        i--;
+        continue;
+      }
       if (gated && !this.#riversReady(this.queue[i])) {
         if (!waiting) (waiting = true), (this.gate.first = this.gate.lacks);
         i--;
+        passed++;
+        continue;
+      }
+      // (Nor before what else it needs is found: see #lacks.)
+      if (gated && this.#lacks(this.queue[i])) {
+        i--;
+        passed++;
         continue;
       }
       // (Far-off land only to a builder with at most one job in hand: so the
@@ -644,10 +696,77 @@ export class ChunkManager {
       // far-off land when you're moving fast. Near land, up to three ahead.)
       const worker = this.#idleWorker(this.queue[i].lod <= 1 ? 3 : 2);
       if (!worker) break;
-      this.#send(worker, this.queue.splice(i, 1)[0]);
+      this.#send(worker, this.queue.splice(this.#nearestTo(worker, i), 1)[0]);
       i--;
     }
     if (waiting) this.#riversAhead(...this.gate.first);
+  }
+
+  /**
+   * Of the most urgent jobs from `i` on that are ready to go, the one nearest the land the builder
+   * worked on last: it still has the lie of the country there in mind, and working that out again is
+   * most of the time a chunk takes. (Moving about, only among the very next few, so what's right ahead
+   * of you is never kept waiting; starting a world, among more.)
+   */
+  #nearestTo(worker, i) {
+    const last = worker.last;
+    if (!last) return i;
+    let best = i, bestD = Infinity;
+    for (let k = i, n = this.budgetScale > 1 ? 40 : this.queue[i].lod <= 1 ? 4 : 24; k >= 0 && n > 0; k--, n--) {
+      const job = this.queue[k], d = (job.cx - last.cx) ** 2 + (job.cz - last.cz) ** 2;
+      if (d < bestD && (job.found || k === i)) (bestD = d), (best = k);
+    }
+    return best;
+  }
+
+  /**
+   * Whether a chunk still waits on something the builders have to find first: the falls near it, and
+   * (cut into the ground, so only close to you) the openings into the caves. Each is asked of an idle
+   * builder once, and what it finds shared with them all (as the rivers are), instead of every builder
+   * given land near by searching it all out for itself at the same time.
+   */
+  #lacks(job) {
+    if (job.found) return false;
+    const C = this.config.chunkSize, x0 = job.cx * C, z0 = job.cz * C, x1 = x0 + C, z1 = z0 + C;
+    if (this.finding?.seed !== this.generator.seedText) this.finding = { seed: this.generator.seedText, asked: new Set(), done: new Set() };
+    const { asked, done } = this.finding;
+    let lacks = false;
+    const need = (what, i, j) => {
+      const key = `${what}${i},${j}`;
+      if (done.has(key)) return;
+      lacks = true;
+      if (asked.has(key)) return;
+      if (this.#find(what, i, j, () => done.add(key))) asked.add(key);
+    };
+    const G = FALLS_GROUP, r = FALLS_REACH;
+    if (this.generator.landmarks?.findFalls) for (let j = Math.floor((z0 - r) / G); j <= Math.floor((z1 + r) / G); j++) for (let i = Math.floor((x0 - r) / G); i <= Math.floor((x1 + r) / G); i++) need('f', i, j);
+    const field = this.generator.caves?.field;
+    if (!lacks && field?.lazy && (job.resolution ?? 0) >= this.config.detailResolution) for (const [what, i, j] of field.openingsWanted(x0 - 16, z0 - 16, x1 + 16, z1 + 16)) need(what, i, j);
+    if (!lacks) job.found = true;
+    return lacks;
+  }
+
+  // One thing found by an idle builder (see chunkWorker's 'find'), and shared. Whether there was one to ask.
+  #find(what, i, j, done = () => {}) {
+    const worker = this.#idleWorker(2);
+    if (!worker) return false;
+    const id = this.nextId++;
+    worker.busy++;
+    this.tasks.set(id, { resolve: done, reject: done, worker });
+    worker.postMessage({ kind: 'find', what, i, j, id, seed: this.generator.seedText, config: this.config });
+    return true;
+  }
+
+  /**
+   * The land round `position` made ready by the builders, but none of it put together yet: for the
+   * world you're most likely to go into, while the start menu's up and there's nothing else to do.
+   * Call each frame; the first update then finds it all waiting.
+   */
+  getReady(position) {
+    const { chunkSize } = this.config, ccx = Math.floor(position.x / chunkSize), ccz = Math.floor(position.z / chunkSize);
+    const key = `${ccx},${ccz}|${ccx},${ccz}|0`;
+    if (key !== this.centerKey) (this.centerKey = key), (this.centre = [ccx, ccz]), this.#refreshWanted(ccx, ccz);
+    this.#dispatch();
   }
 
   // Whether land waits for its rivers (see #dispatch): with builders that can
@@ -704,6 +823,21 @@ export class ChunkManager {
     return this.workers.length ? -1 : this.queue.length - 1;
   }
 
+  // Whether a chunk's kept from before (see landStore), and the openings into the caves round it known
+  // here too (they're kept with the rivers: all but always, then), so that it's ready to be read back.
+  #keptReady(job) {
+    const land = this.land;
+    if (!land?.list || land.seed !== this.generator.seedText || !land.list.has(this.#landKey(job))) return false;
+    const field = this.generator.caves?.field, C = this.config.chunkSize;
+    if (!field?.lazy || job.resolution < this.config.detailResolution) return true;
+    return !field.openingsWanted(job.cx * C - 16, job.cz * C - 16, (job.cx + 1) * C + 16, (job.cz + 1) * C + 16).length;
+  }
+
+  // (What a chunk's kept under, with its world's (see landStore.landKey): which one, how fine, and what's on it at its level of detail.)
+  #landKey({ cx, cz, resolution, lod }) {
+    return `${cx},${cz},${resolution},${lod}`;
+  }
+
   #idleWorker(most = 3) {
     let best = null;
     for (const w of this.workers) if (w.busy < most && (!best || w.busy < best.busy)) best = w;
@@ -712,12 +846,17 @@ export class ChunkManager {
 
   #send(worker, job) {
     const { config } = this;
+    // (Kept from another time, it's read back; if not, kept once it's made. See landStore.)
+    const land = this.land?.seed === this.generator.seedText ? this.land : null, kept = land?.list && this.#landKey(job);
     job.id = this.nextId++;
     job.epoch = this.epoch;
     job.worker = worker;
     job.resolution ??= config.lods[job.lod].resolution;
     worker.busy++;
+    worker.last = job;
     this.inFlight.set(job.key, job);
+    // (Where the Royal Keep stands, asked for in every chunk: found by a builder, not here. Once the first land's under way.)
+    this.keepAsked ||= this.#find('k', 0, 0);
     worker.postMessage({
       id: job.id,
       seed: this.generator.seedText,
@@ -725,6 +864,8 @@ export class ChunkManager {
       cx: job.cx,
       cz: job.cz,
       resolution: job.resolution,
+      kept: kept && land.list.has(kept) ? land.key + kept : undefined,
+      keep: kept ? land.key + kept : undefined,
       wantRocks: job.lod <= Math.max(config.rockMaxLod, config.treeMaxLod),
       wantTrees: job.lod <= config.treeMaxLod,
       wantGrass: job.lod <= config.grassMaxLod,
@@ -770,6 +911,7 @@ export class ChunkManager {
       this.inFlight.delete(key);
       if (job.epoch === this.epoch) {
         job.prepared = message;
+        if (this.land?.list && this.land.seed === this.generator.seedText) this.land.list.add(this.#landKey(job));
         this.ready.push(job);
         this.scouted = true;
       }

@@ -47,7 +47,7 @@ export class Minimap {
       this.center = { x: cx, z: cz };
     };
     this.generator = generator;
-    if (this.worker && this.center) {
+    if (this.worker) {
       if (this.pending) return; // one at a time
       this.pending = true;
       this.worker({ kind: 'minimap', cx, cz, n, s, seaLevel }).then(
@@ -80,6 +80,7 @@ export class Minimap {
 
     const { ctx, canvas } = this;
     const w = canvas.width;
+    if (!this.center) return void ctx.clearRect(0, 0, w, w); // (a world just begun: its first picture's on the way)
     const scale = w / (n * 0.75); // show the middle 75% so offsets never reveal edges
     const ox = (position.x - this.center.x) / s;
     const oz = (position.z - this.center.z) / s;

@@ -95,6 +95,7 @@ import { Minimap } from './ui/Minimap.js';
 import { BiomeMap } from './ui/BiomeMap.js';
 import { Multiplayer, Remote, packFlags } from './net/Multiplayer.js';
 import { WorldSync } from './net/WorldSync.js';
+import { landKey } from './world/landStore.js';
 import { applyQuality, MAX_VIEW } from './quality.js';
 
 // --- Renderer, scene, camera -------------------------------------------------
@@ -1495,6 +1496,7 @@ function highestNearMiddle() {
   return best;
 }
 
+let readyPeak = null; // (the highest land, asked for already while the menu was up: see getReady)
 function placeCamera(onGround = false, later = false) {
   if (onGround && later && chunks.workers.length) {
     // (A new world, the builders there: the highest land looked for by one of them, the search
@@ -1503,9 +1505,14 @@ function placeCamera(onGround = false, later = false) {
     // to one, say: many seconds' work) are shared with the other builders, who'll want them for
     // the land round where you start, rather than worked out here and then again there.)
     let best = null, found = null;
-    chunks.task({ kind: 'peak' }).then((b) => (best = b), () => (best = highestNearMiddle()));
+    const peak = readyPeak;
     spawnSearch = {
       steps: (function* () {
+        // (The great rivers round the middle first, by all the builders at once: they're needed for
+        // where you start anyway, and if the highest land's a volcano, whose lava runs down to one,
+        // the one builder looking for it would lay them all out by itself.)
+        for (let since = performance.now(); !peak && !['regions', 'done', 'none'].includes(chunks.prepareAround(0, 0, true)) && performance.now() - since < 40000; ) yield WAIT;
+        (peak ?? chunks.task({ kind: 'peak' })).then((b) => (best = b), () => (best = highestNearMiddle()));
         while (!best) yield WAIT;
         found = placeFrom(best, true, true);
         return yield* found.steps;
@@ -2297,7 +2304,7 @@ minimap.worker = (message) => chunks.task(message); // redrawn off the main thre
 // what's on it: no sky, clouds, rain, animals or you. (Lit as it is just now, brightened at night.)
 const SNAP_SHOWN = new Set(['terrain', 'far trees', 'structures', 'great boulders', 'stumps', 'tree finds', 'dropped items']);
 let snapTarget = null, snapCurve = null;
-function mapSnapshot() {
+async function mapSnapshot() {
   const C = WORLD.chunkSize;
   let reach = 0;
   const pcx = Math.floor(camera.position.x / C), pcz = Math.floor(camera.position.z / C);
@@ -2325,32 +2332,6 @@ function mapSnapshot() {
     renderer.clear();
     farTrees.showAll();
     renderer.render(scene, eye);
-    const px = new Uint8Array(n * n * 4);
-    renderer.readRenderTargetPixels(snapTarget, 0, 0, n, n, px);
-    // (Drawn into the picture in linear light: made the screen's colours, as the game's own view is.
-    // And brightened to a daylit look, however dark it is out: the land's own colours, not the night's.)
-    let lum = 0, count = 0;
-    for (let k = 0; k < px.length; k += 64) if (px[k + 3]) (lum += px[k] * 0.3 + px[k + 1] * 0.55 + px[k + 2] * 0.15), count++;
-    const gain = count ? Math.min(6, Math.max(1, 30 / (lum / count))) : 1;
-    const toScreen = (snapCurve ??= Array.from({ length: 256 * 6 }, (_, v) => {
-      const c = Math.min(1, v / 255);
-      return Math.round(255 * (c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055));
-    }));
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = n;
-    const ctx = canvas.getContext('2d'), img = ctx.createImageData(n, n);
-    for (let row = 0; row < n; row++) {
-      const from = (n - 1 - row) * n * 4, to = row * n * 4; // (read bottom up)
-      for (let k = 0; k < n * 4; k += 4) {
-        const a = px[from + k + 3];
-        img.data[to + k] = toScreen[Math.round(px[from + k] * gain)];
-        img.data[to + k + 1] = toScreen[Math.round(px[from + k + 1] * gain)];
-        img.data[to + k + 2] = toScreen[Math.round(px[from + k + 2] * gain)];
-        img.data[to + k + 3] = a ? 255 : 0;
-      }
-    }
-    ctx.putImageData(img, 0, 0);
-    return { canvas, x0, z0, size };
   } finally {
     renderer.setRenderTarget(was);
     renderer.setClearColor(clear, clearAlpha);
@@ -2358,6 +2339,30 @@ function mapSnapshot() {
     if (fog) (fog.near = fogNear), (fog.far = fogFar);
     for (const c of hidden) c.visible = true;
   }
+  // (Copied off the graphics card while it gets on with other things: waiting for it there and then held
+  // the page up for a good part of a second, just as the map opened.)
+  const px = new Uint8Array(n * n * 4);
+  await renderer.readRenderTargetPixelsAsync(snapTarget, 0, 0, n, n, px);
+  // (Drawn into the picture in linear light: made the screen's colours, as the game's own view is.
+  // And brightened to a daylit look, however dark it is out: the land's own colours, not the night's.)
+  let lum = 0, count = 0;
+  for (let k = 0; k < px.length; k += 64) if (px[k + 3]) (lum += px[k] * 0.3 + px[k + 1] * 0.55 + px[k + 2] * 0.15), count++;
+  const gain = count ? Math.min(6, Math.max(1, 30 / (lum / count))) : 1;
+  const toScreen = (snapCurve ??= Array.from({ length: 256 * 6 }, (_, v) => {
+    const c = Math.min(1, v / 255);
+    return Math.round(255 * (c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055));
+  }));
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = n;
+  const ctx = canvas.getContext('2d'), img = ctx.createImageData(n, n);
+  // (Four million pixels: each looked up once, and written whole.)
+  const lit = Uint8Array.from({ length: 256 }, (_, v) => toScreen[Math.round(v * gain)]), out = new Uint32Array(img.data.buffer);
+  for (let row = 0; row < n; row++) {
+    const to = row * n;
+    for (let i = 0, from = (n - 1 - row) * n * 4; i < n; i++, from += 4) if (px[from + 3]) out[to + i] = lit[px[from]] | (lit[px[from + 1]] << 8) | (lit[px[from + 2]] << 16) | 0xff000000; // (read bottom up)
+  }
+  ctx.putImageData(img, 0, 0);
+  return { canvas, x0, z0, size };
 }
 
 // The big map (B): the country for kilometres round; click to fly there.
@@ -2435,18 +2440,57 @@ const ui = {
 };
 ui.seed.value = WORLD.seed;
 
+// The world a seed makes: the one that's there, if it's the same seed at the same settings (all that's
+// been worked out of it still good), or a new one.
+const worldKey = (seed) => `${landKey(seed, WORLD)}${WORLD.viewDistance}`;
+let theWorld = { key: null, generator: null };
+function worldFor(seed) {
+  const key = worldKey(seed);
+  if (theWorld.key === key) return theWorld.generator;
+  const g = new TerrainGenerator(seed, WORLD);
+  g.landmarks.lazy = chunks.workers.length > 0;
+  if (g.caves) g.caves.field.lazy = chunks.workers.length > 0;
+  return (theWorld = { key, generator: g }).generator;
+}
+// The world you're most likely to go into, made ready while the start menu's up (its builders would
+// only be sitting idle): the one you played last, or the new one whose seed is on the page. Its
+// rivers laid out and the land where you'll stand made, though none of it put together till you're in
+// (what's been felled and built there is only known then). Go into another, and it's let go of.
+let readying = null; // { key, at: { x, z } (where you'll be), or null (a new world: near its middle), peak }
+function getReady(world) {
+  if (startMenu?.world || !chunks.workers.length) return;
+  useQuality();
+  const key = worldKey(world.seed), at = world.camera ?? null;
+  if (readying?.key === key) return void (at && (readying.at = at));
+  readying = { key, at, peak: null };
+  if (worldFor(world.seed) !== chunks.generator || chunks.chunks.size) chunks.setGenerator(worldFor(world.seed));
+}
+function readyFrame() {
+  farTrees.warm(12); // (and the far trees' shapes worked out: nothing else is going on)
+  const r = readying;
+  if (!r) return;
+  if (r.at) return chunks.getReady(r.at);
+  if (!r.peak) {
+    if (['regions', 'done', 'none'].includes(chunks.prepareAround(0, 0, true))) {
+      r.peak = chunks.task({ kind: 'peak' });
+      r.peak.then((b) => (r.near = { x: b.x + 300, z: b.z + 360 }), () => {}); // (where the search for a place to start sets out from: see placeFrom)
+    }
+  } else if (r.near) chunks.prepareAround(r.near.x, r.near.z);
+}
+
 function setSeed(seed, saveKey = null, place = true, later = false) {
   WORLD.seed = seed;
-  generator = new TerrainGenerator(seed, WORLD);
+  generator = worldFor(seed);
+  const ready = readying?.key === theWorld.key && chunks.generator === generator && !chunks.chunks.size ? readying : null;
+  readying = null;
+  readyPeak = ready?.peak ?? null;
   // (The world's own settings, from its seed: see worldOptions.js.)
   const opts = parseSeed(seed).values;
   wildlife.worldOpts = opts;
   weather.wild = opts.weather ?? 1;
   game.worldOpts = opts;
-  generator.landmarks.lazy = chunks.workers.length > 0;
-  if (generator.caves) generator.caves.field.lazy = chunks.workers.length > 0;
   game.trees.removed.clear(); // (the new world's felled trees are loaded below)
-  chunks.setGenerator(generator);
+  if (!ready) chunks.setGenerator(generator);
   minimap.invalidate();
   bigMap.reset(); // (the old world's map tiles are no good now)
   torches.loadWorld(seed);
@@ -3792,7 +3836,7 @@ function settleFrame(now) {
   loadingJoke(now);
   const since = now - loading.settle;
   const { done, total } = chunks.readyNear(camera.position, RINGS + 1);
-  if (since < 1500 || (done < total && since < 6000)) return;
+  if (since < 400 || (done < total && since < 6000)) return;
   standOnGround();
   loading = null;
   // (The cave builders made ready now, in the background, each with the
@@ -3812,6 +3856,7 @@ let startMenu = null, menuFrame = 0;
 function tick(now) {
   if (startMenu?.open && (!startMenu.world || now - menuFrame < 125)) {
     lastTime = now;
+    if (!startMenu.world) readyFrame(); // (the world you'll likely go into, made ready meanwhile)
     requestAnimationFrame(tick);
     return;
   }
@@ -4498,6 +4543,7 @@ if (!TESTING) {
   };
   useSettings(settings(), false);
   const menu = new StartMenu({
+    onReady: (world) => getReady(world),
     onPlay: (world) => {
       // (The loading screen up first, then the world set up behind it: working
       // out where you start can take a moment, and the screen shouldn't freeze.)

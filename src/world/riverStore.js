@@ -5,9 +5,10 @@
  * Tracing them is most of the wait when a world's first loaded; a world
  * you've been in before has them straight away.
  *
- * In the browser's own store (IndexedDB), by the world's seed and the build
- * of the game (a new build may shape the land differently, so starts
- * afresh). Where there's no store (a private window, say), nothing's kept
+ * In the browser's own store (IndexedDB), by the world's seed and the code
+ * that lays them out (`build`, its fingerprint: see vite.config.js. When that's
+ * changed the land may be too, so it starts afresh; not at every new build
+ * of the game, most of which leave it alone). Where there's no store (a private window, say), nothing's kept
  * and the game works as it did.
  */
 const DB = 'facet-lands-world', STORE = 'deltas', MAX_BYTES = 80e6;
@@ -62,9 +63,9 @@ let pending = [], timer = null;
 /** One more delta worked out for `world`: kept (written a few seconds on, with whatever else has come by then). */
 export function keepDelta(world, build, delta) {
   if (!db) return;
-  // (Not the rock spots: each builder's own, soon stale.)
-  const { rocks, ...rest } = delta;
-  if (!rest.list?.length && !rest.rivers?.length && !rest.streams?.length && !rest.covered?.length && !rest.big && !rest.caves && !rest.sites) return;
+  // (Not the rock spots, each builder's own, soon stale; nor the coarse grids, quick to share again.)
+  const { rocks, grids, ...rest } = delta;
+  if (!rest.list?.length && !rest.rivers?.length && !rest.streams?.length && !rest.covered?.length && !rest.big && !rest.caves && !rest.sites && !rest.blobs && !rest.keep) return;
   pending.push({ world, build, delta: rest });
   timer ??= setTimeout(flush, 4000);
 }

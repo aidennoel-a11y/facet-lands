@@ -1,6 +1,7 @@
 import { SimplexNoise } from '../noise/SimplexNoise.js';
 import { hash2, mulberry32 } from '../noise/random.js';
 import { easeBends } from './bends.js';
+import { primeKeep } from './keepSite.js';
 
 function smoothstep(a, b, x) {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -85,10 +86,11 @@ export class Rivers {
    * work it all out again themselves. (With the great rivers': see BigRivers.)
    */
   takeFresh() {
-    const f = this.fresh, big = this.big.takeFresh(), caves = this.generator.caves?.field?.takeFresh?.() ?? null, sites = this.generator.landmarks?.takeFresh?.() ?? null, blobs = this.generator.takeFreshBlobs?.() ?? null;
-    if (!f.list.length && !f.rivers.length && !f.streams.length && !f.covered.length && !big && !caves && !sites && !blobs) return null;
+    const f = this.fresh, big = this.big.takeFresh(), caves = this.generator.caves?.field?.takeFresh?.() ?? null, sites = this.generator.landmarks?.takeFresh?.() ?? null, blobs = this.generator.takeFreshBlobs?.() ?? null, grids = this.generator.kept?.takeFresh() ?? null, keep = this.generator.keepFound ?? null;
+    this.generator.keepFound = null;
+    if (!f.list.length && !f.rivers.length && !f.streams.length && !f.covered.length && !big && !caves && !sites && !blobs && !grids && !keep) return null;
     this.fresh = { list: [], rivers: [], streams: [], covered: [] };
-    return { ...f, big, caves, sites, blobs }; // (and the cave openings and landmark sites found: see CaveField.share, LandmarkSites.share)
+    return { ...f, big, caves, sites, blobs, grids, keep }; // (and the cave openings and landmark sites found: see CaveField.share, LandmarkSites.share)
   }
 
   /**
@@ -101,6 +103,8 @@ export class Rivers {
     if (d.caves) this.generator.caves?.field?.share?.(d.caves);
     if (d.sites) this.generator.landmarks?.share?.(d.sites);
     if (d.blobs) this.generator.shareBlobs?.(d.blobs); // (and the country's blobs: see TerrainGenerator.shareBlobs)
+    if (d.keep) primeKeep(this.generator, d.keep); // (and where the Royal Keep stands)
+    if (d.grids) this.generator.kept?.share(d.grids); // (and what the broad lie of the land is: see keptGrid)
     const had = (src) => (src[0] === 'r' ? this.riverRegions : this.streamRegions).has(Number(src.slice(1)));
     for (const river of d.list) if (!had(river.src)) this.#put(river, true);
     for (const k of d.rivers) this.riverRegions.add(k);

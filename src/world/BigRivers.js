@@ -60,7 +60,7 @@ export class BigRivers {
     this.covered = new Set(); // regions whose rivers are all in the index
     this.cells = new Map(); // index cell -> segments
     this.list = [];
-    this.broad = new Map();
+    this.broad = generator.kept.get('river:broad');
     this._m = {};
     this._lastX = NaN;
     this._lastZ = NaN;
@@ -125,7 +125,7 @@ export class BigRivers {
   #dry(x, z) {
     const gx = Math.floor(x / GRID), gz = Math.floor(z / GRID);
     const fx = x / GRID - gx, fz = z / GRID - gz;
-    const cache = this.dryGrid ?? (this.dryGrid = new Map());
+    const cache = this.dryGrid ?? (this.dryGrid = this.generator.kept.get('river:dry'));
     const at = (i, j) => {
       const k = BigRivers.#key(i, j);
       let v = cache.get(k);
@@ -149,7 +149,7 @@ export class BigRivers {
   /** The real land (TerrainGenerator.landHeight) at point (i, j) of a remembered 64 m grid. */
   #realPoint(i, j) {
     const k = BigRivers.#key(i, j);
-    const cache = this.realGrid ?? (this.realGrid = new Map());
+    const cache = this.realGrid ?? (this.realGrid = this.generator.kept.get('river:real'));
     let v = cache.get(k);
     if (v === undefined) {
       v = this.generator.landHeight(i * 64, j * 64);
@@ -182,7 +182,7 @@ export class BigRivers {
     if (this.#land(x, z) >= this.seaLevel + 3) return 0;
     // (Whether it's the open sea: at the nearest point of a remembered grid.)
     const i = Math.round(x / GRID), j = Math.round(z / GRID), k = BigRivers.#key(i, j);
-    const cache = this.seaGrid ?? (this.seaGrid = new Map());
+    const cache = this.seaGrid ?? (this.seaGrid = this.generator.kept.get('river:sea'));
     let v = cache.get(k);
     if (v === undefined) {
       v = this.generator.getOceanness(i * GRID, j * GRID);
@@ -704,6 +704,28 @@ export class BigRivers {
       g._riverWork = was;
       g._noToe--;
     }
+  }
+
+  /**
+   * What the land within `reach` metres of (x, z) needs of the great rivers, and no more: { covers
+   * (the regions it lies in), finals (the rivers that can reach those), raws (their courses, and
+   * those of the ones round them they may run into: only a river of lower rank, see #final) }, each [[i, j]...].
+   */
+  needs(x, z, reach) {
+    const covers = [], finals = new Map(), raws = new Map();
+    for (let j = Math.floor((z - reach) / REGION); j <= Math.floor((z + reach) / REGION); j++) for (let i = Math.floor((x - reach) / REGION); i <= Math.floor((x + reach) / REGION); i++) covers.push([i, j]);
+    for (const [i, j] of covers) for (let dj = -REACH; dj <= REACH; dj++) for (let di = -REACH; di <= REACH; di++) finals.set(`${i + di},${j + dj}`, [i + di, j + dj]);
+    for (const [i, j] of finals.values()) {
+      raws.set(`${i},${j}`, [i, j]);
+      const rank = this.#rank(i, j);
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) if (this.#rank(i + di, j + dj) < rank) raws.set(`${i + di},${j + dj}`, [i + di, j + dj]);
+    }
+    return { covers, finals: [...finals.values()], raws: [...raws.values()] };
+  }
+
+  /** Whether the great rivers that can reach region (i, j) are all in the index. */
+  hasCover(i, j) {
+    return this.covered.has(BigRivers.#key(i, j));
   }
 
   hasRaw(i, j) {
