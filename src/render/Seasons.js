@@ -327,7 +327,13 @@ export function seasonalWood(material) {
     (shader) => {
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nvarying float vWoodUp;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWoodUp = normalize((modelMatrix * instanceMatrix * vec4(normal, 0.0)).xyz).y;');
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          // (Logs are drawn many at once; a chunk's roots as one shape, already in place.)
+          #ifdef USE_INSTANCING
+            vWoodUp = normalize((modelMatrix * instanceMatrix * vec4(normal, 0.0)).xyz).y;
+          #else
+            vWoodUp = normalize((modelMatrix * vec4(normal, 0.0)).xyz).y;
+          #endif`);
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>\n${COMMON}\nvarying float vWoodUp;`)
         .replace(

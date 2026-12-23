@@ -29,6 +29,7 @@ export const QUALITY = {
       rockMaxLod: 1,
       farTreeMaxLod: 4,
       farTreeDetailLod: 2,
+      farTreeMidLod: 1, // (the plainer of the middle distance's trees past 384 m)
       grassSpacing: 1.6,
       grassFade: [45, 70],
       farGrassMaxLod: 0,

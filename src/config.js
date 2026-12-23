@@ -39,7 +39,7 @@ export const WORLD = {
   treeMaxLod: 1, // chunks at this LOD or closer get full trees (out to 384 m; the leaf clusters only near; simpler far ones beyond)
   treeShadowLod: 1, // and cast shadows out to this LOD (the shadows reach no further)
   farTreeMaxLod: 5, // and out to this LOD, simple far ones (see FarTreeLayer)
-  farTreeDetailLod: 3, // the far ones with their character (trunk, tiers, round crowns) to here (1 km); plainer beyond
+  farTreeDetailLod: 2, // the far ones as their real models, simplified, to here (640 m); pictures of them beyond
   treeScale: 1.6, // overall tree size multiplier
   leafMaxLod: 0, // leaf clusters only on chunks this close
 

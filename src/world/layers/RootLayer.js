@@ -156,6 +156,7 @@ export function createRootLayer(config) {
 
   return {
     name: 'roots',
+    near: true, // (only drawn close by: see ChunkManager.cull)
     material,
 
     reuseKey: ({ lod }) => (lod > 1 ? 'none' : 'near'),

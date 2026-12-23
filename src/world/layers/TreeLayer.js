@@ -1,6 +1,7 @@
 import { Color, DoubleSide, Group, InstancedMesh, Matrix4, MeshLambertMaterial, Quaternion, Raycaster, Vector3 } from 'three';
 import { addWind, gustAt, windReach, windDepthMaterial, windDistanceMaterial, windDirection, windStrength, windTime } from '../../render/wind.js';
 import { seasonalTrees, seasonUniforms } from '../../render/Seasons.js';
+import { plainTree } from '../plainTrees.js';
 import { LEAF_GEOMETRIES, NO_COLLIDE, STIFF, TREE_GEOMETRIES, treeGeometry } from '../trees.js';
 import { placeTrees } from '../treePlacement.js';
 import { TRUNK_OFFSET, TRUNK_RADIUS } from '../rootPlacement.js';
@@ -109,6 +110,14 @@ export function createTreeLayer({ rocks = null } = {}) {
   const meshes = new Set();
   let bare = false;
   const groups = new Map(); // "cx,cz" -> the chunk's trees (see topAt)
+  // A mesh's shape, for the season; and the plainer one its shadow's drawn from (see plainTree), which
+  // past the chunks round you is all it needs to look right itself.
+  const shape = (mesh) => {
+    const { far } = mesh.userData, plain = plainTree(mesh.name, bare, far);
+    mesh.geometry = (far && plain) || treeGeometry(mesh.name, bare, far);
+    mesh.userData.shadowShape = plain && plain !== mesh.geometry ? plain : null;
+  };
+  const swapped = [];
 
   const layer = {
     name: 'trees',
@@ -136,7 +145,16 @@ export function createTreeLayer({ rocks = null } = {}) {
       const now = bare ? w > 0.4 : w > 0.5;
       if (now === bare) return;
       bare = now;
-      for (const mesh of meshes) mesh.geometry = treeGeometry(mesh.name, bare, mesh.userData.far);
+      for (const mesh of meshes) shape(mesh);
+    },
+    /** While the shadow maps are drawn (`on`), the trees in their plainer shapes: see main. */
+    forShadows(on) {
+      if (on) {
+        for (const mesh of meshes) if (mesh.userData.shadowShape && mesh.castShadow) swapped.push(mesh, mesh.geometry), (mesh.geometry = mesh.userData.shadowShape);
+        return;
+      }
+      for (let k = 0; k < swapped.length; k += 2) swapped[k].geometry = swapped[k + 1];
+      swapped.length = 0;
     },
     material,
     leafMaterial,
@@ -639,6 +657,7 @@ export function createTreeLayer({ rocks = null } = {}) {
         const mesh = new InstancedMesh(treeGeometry(type, bare, far), stiff ? stiffMaterial : material, list.length);
         mesh.name = type;
         mesh.userData.far = far;
+        shape(mesh);
         meshes.add(mesh);
         group.userData.meshes[type] = mesh;
         list.forEach((t, k) => {

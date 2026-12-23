@@ -18,7 +18,7 @@ Draw calls counted object by object (headless, view distance 18):
 | trees (and their shadows) | 145 + 83 | 155 + 100 |
 | grass (one a kind of grass a chunk) | 130 | 36 |
 | near ground, chunk by chunk | 72 | 81 |
-| far trees (one a kind, for the whole world) | 70 | 41 |
+| far trees (one a kind, for each 1.3 km square: see v350) | 70 | 41 |
 | far ground and water tiles | 52 | 125 |
 | logs, rocks, roots, things lying about | about 70 | about 90 |
 | clouds and sky | 35 | 35 |
@@ -167,3 +167,63 @@ Looked at and left:
 
 Not verified: frame rate on a real machine (headless numbers swing widely between runs; the same
 build measured 3.2 and 5.1 ms in two runs).
+
+## Far trees: only what's in view, and their real shapes (v350)
+
+Found by counting the triangles of the far trees one by one (the earlier counts took a whole mesh of
+them as one tree, so missed this): on the plains, 6 million triangles a frame with both shadow maps
+drawn, and over half of them never seen.
+
+- The far trees were kept in 1.3 km squares, a square drawn whole if any of it was in view, and the
+  far redwoods' squares drawn whole into both shadow maps: 2.4 million triangles for shadows that
+  reach 360 m. Now each chunk keeps its own list, and only the chunks in view (a little wider than
+  the view, and not those behind hills) are gathered into one buffer a kind for the whole world,
+  nearest first, gathered again when something in view isn't in it (0.5 to 1 ms each time, headless;
+  under 0.02 ms on the frames between). The redwoods' shadows have a list of their own: only those
+  that can reach the shadow maps. Same frame drawn with this and with every tree there is: every
+  pixel the same (plains and canyon, four headings each).
+- **src/render/simplify.js**: folds a shape's edges up one at a time, always the one that changes it
+  least, down to so many triangles. Used for:
+  - Trees' shadows, and the full trees past the chunks round you (src/world/plainTrees.js): the
+    heavy kinds at a third to a half of their triangles (sitka 740 -> 244, hemlock 864 -> 390, cedar
+    1140 -> 390), each picked by its outline from three sides, 2 to 3% different at 8 cm a pixel. In
+    the rainforest the trees' shadows go from 4.8 to 2.6 million triangles; one pixel in 5,000
+    changes visibly. (Idea 1 at the top, after all: v347 found no way to do it without changing the
+    shadows' shapes.)
+  - The trees from 384 to 640 m: their real models at 120 triangles, instead of balls and cones on
+    sticks. They keep their own clumps, lean and outline, so where the full trees stop is hard to
+    find. (Palms, tree ferns and weeping willows can't be folded up like that: a lighter model of
+    the first two, and a shape made by hand.) All worked out while the world loads, so nothing
+    hitches when you first meet a kind.
+- **The pictures of trees** (flat cards, two triangles each) now start at 640 m, not 1 km, because
+  they're now good enough to:
+  - Half of them were never drawn: every mirrored one had its back to you. Forests past 1 km had half
+    their trees missing.
+  - Little dark dashes hung in the sky over distant woods: the edge of each picture picked up the foot
+    of the tree above it on the sheet.
+  - They were lit as if they all faced the sky, some 30% brighter than the solid ones in front. Now
+    the picture keeps which way each spot faces, and takes the sun from where it is: within about
+    10 to 15% of the solid ones' brightness with the sun overhead, to the side, behind and ahead.
+- Roots aren't drawn past 170 m (a pixel or two across, in the grass).
+- The shade under trees too far off for real shadows is laid into the ground's own colours when its
+  chunk is made (src/world/canopyShade.js, on the workers): nothing to draw, nothing each frame.
+- **Mended: the roots.** Since v346 a chunk's roots are one mesh, not many copies of one, and the
+  snow-on-wood shader only knew about copies: it didn't compile, and no roots were drawn at all
+  (nor anything said so: shader checks are off for players). Look for shader errors with a test
+  address whenever a material's used on a new sort of mesh.
+
+Triangles a frame, both shadow maps drawn, High quality, the same spots and headings, v349 -> v350:
+
+| | v349 | v350 |
+| --- | --- | --- |
+| plains (view 8 chunks) | 7.0 to 8.2 million | 4.0 to 4.8 million |
+| rainforest (view 6 chunks) | 12.3 to 17.8 million | 7.8 to 11.3 million |
+
+Draw calls are only a few in a hundred fewer (1,558 -> 1,445 plains, 1,241 -> 1,201 rainforest), so a
+computer held back by the processor rather than the graphics card gains less.
+
+Not verified: the frame rate on a real machine; how the change from solid to picture at 640 m looks
+while walking (still pictures only).
+
+The headless browser counts as a slow computer and gets the Low quality unless the address says
+otherwise: add `&quality=high`.

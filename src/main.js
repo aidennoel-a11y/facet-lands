@@ -849,6 +849,19 @@ const farTrees = createFarTreeLayer(WORLD);
 farTrees.prepare(renderer); // (the furthest trees' pictures)
 scene.add(farTrees.group);
 chunks.addLayer(farTrees);
+// (The trees' shadows drawn from plainer shapes than the trees, the difference finer than a shadow shows: see plainTree.)
+{
+  const draw = renderer.shadowMap.render;
+  renderer.shadowMap.render = (lights, scene, camera) => {
+    if (!lights.length) return;
+    trees.forShadows(true);
+    try {
+      draw.call(renderer.shadowMap, lights, scene, camera);
+    } finally {
+      trees.forShadows(false);
+    }
+  };
+}
 chunks.addLayer(grass);
 chunks.addLayer(farGrass);
 const caves = createCaveLayer(WORLD);
@@ -2310,6 +2323,7 @@ function mapSnapshot() {
     renderer.setRenderTarget(snapTarget);
     renderer.setClearColor(0x000000, 0);
     renderer.clear();
+    farTrees.showAll();
     renderer.render(scene, eye);
     const px = new Uint8Array(n * n * 4);
     renderer.readRenderTargetPixels(snapTarget, 0, 0, n, n, px);
@@ -3704,6 +3718,7 @@ function loadingFrame(now) {
   }
   if (loading.waiting) return;
   camera.getWorldDirection(dir);
+  loading.shapes ||= farTrees.warm(20); // (the far trees' shapes, a few at a time)
   chunks.update(camera.position, mp.roomTime() ?? now / 1000, dir);
   // (Online: what the others do comes in meanwhile, and the time of day.)
   sync.update();
@@ -3717,6 +3732,8 @@ function loadingFrame(now) {
   } else if (now - loading.drawn > 1000) {
     loading.drawn = now;
     const t = performance.now();
+    camera.updateMatrixWorld();
+    farTrees.cull(camera, chunks.shadowVolume);
     renderer.render(scene, camera);
     performance.measure('loading draw', { start: t });
   }
@@ -4236,6 +4253,7 @@ function tick(now) {
   chunks.sunHigh = dayNight.sunDir.y > 0.6; // (the sun high: shadows short)
   chunks.cull(camera.position); // (the land behind the hills not drawn)
   shadowCull();
+  farTrees.cull(camera, chunks.shadowVolume); // (and only the far trees in view)
   prof.mark('culling');
   // (Every other frame, for what can wait a frame: see the clouds.)
   shadowTurn = (shadowTurn + 1) % 2;

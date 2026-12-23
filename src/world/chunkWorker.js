@@ -8,6 +8,7 @@ import { chunkDataBuffers, chunkSurface, computeChunkData } from './ChunkMesher.
 import { rockCandidates } from './rockCandidates.js';
 import { packFarTrees, placeTrees } from './treePlacement.js';
 import { placeRoots } from './rootPlacement.js';
+import { shadeUnderTrees } from './canopyShade.js';
 import { placeGrass } from './grassPlacement.js';
 import { placeCorals, placeFlowers, placeLogs, placeSeaweed, placeUnderstory, surfSpots } from './decorPlacement.js';
 import { waterData } from './waterData.js';
@@ -226,6 +227,7 @@ self.onmessage = (event) => {
   if (wantFarTrees) {
     out.farTrees = packFarTrees(placeTrees(g, config, cx, cz, groundHeightAt, null), cx, cz, config.chunkSize);
     for (const a of Object.values(out.farTrees)) transfer.push(a.buffer);
+    shadeUnderTrees(data, out.farTrees, cx, cz, config.chunkSize); // (too far off for real shadows)
   }
   transfer.push(...chunkDataBuffers(data));
   self.postMessage(out, transfer);

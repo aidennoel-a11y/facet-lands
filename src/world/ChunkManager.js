@@ -885,7 +885,9 @@ export class ChunkManager {
     // terrain if the resolution is the same, and any layer whose output
     // depends on nothing that changed (see layer.reuseKey).
     const previous = this.chunks.get(key);
-    const sameMesh = previous && previous.resolution === resolution;
+    // (Its ground has the trees' shade in its colours where they're too far off to cast any: see canopyShade.)
+    const shaded = lod > this.config.treeMaxLod && lod <= (this.config.farTreeMaxLod ?? -1);
+    const sameMesh = previous && previous.resolution === resolution && previous.shaded === shaded;
     const t0 = performance.now();
     const { geometry, triangles, heights, groundHeightAt, surface } = sameMesh
       ? previous.terrain
@@ -910,7 +912,7 @@ export class ChunkManager {
     const merged = lod >= (this.config.groundMergeLod ?? Infinity);
     if (merged) mesh.castShadow = mesh.receiveShadow = false;
     const chunk = {
-      key, cx, cz, lod, resolution, group, mesh, triangles, groundHeightAt, merged,
+      key, cx, cz, lod, resolution, shaded, group, mesh, triangles, groundHeightAt, merged,
       terrain: { geometry, triangles, heights, groundHeightAt, surface },
       surface,
       layerObjects: [],
@@ -974,6 +976,8 @@ export class ChunkManager {
     // (The very top of anything on it, for hiding it behind the hills: the
     // tallest trees, redwoods and the jungle's giants, stand some 65 m.)
     chunk.top = b.max.y + (this.#tall(cx, cz) ? 70 : 30);
+    // (The far trees, drawn a little taller the further off they are, know just how high they reach.)
+    for (const { object } of chunk.layerObjects) if (object.userData?.top > chunk.top) chunk.top = object.userData.top;
     this.cullDirty = true;
     chunk.shadowed = null;
     this.#applyShadow(chunk);
@@ -1135,6 +1139,13 @@ export class ChunkManager {
         for (const m of chunk.smallCasters) m.castShadow = near && m.userData.baseCast && chunk.inView !== false;
       }
     }
+    // The roots at the trees' feet: a pixel or two across from 170 m, and hidden in the grass; not drawn past that.
+    for (const chunk of this.chunks.values()) {
+      if (chunk.lod > 1) continue;
+      const C = this.config.chunkSize, x0 = chunk.cx * C, z0 = chunk.cz * C, dx = Math.max(x0 - eye.x, 0, eye.x - x0 - C), dz = Math.max(z0 - eye.z, 0, eye.z - z0 - C);
+      const near = dx * dx + dz * dz < 170 * 170;
+      for (const { layer, object } of chunk.layerObjects) if (layer.near) object.visible = near;
+    }
     if (!on) {
       for (const chunk of this.chunks.values()) chunk.group.visible = true;
       return;
@@ -1199,7 +1210,9 @@ export class ChunkManager {
           addOccluder(x0, z0, x0 + C, z0 + C, chunk.occLow);
         }
       }
-      span(x0, z0, x0 + C, z0 + C);
+      // (With what leans out over its edges: far trees are drawn up to twice as broad.)
+      const lean = chunk.lod > 1 ? 14 : 0;
+      span(x0 - lean, z0 - lean, x0 + C + lean, z0 + C + lean);
       // (Within 250 m never hidden: its shadows might show beyond the hill. With the sun high, they're short: 150 m.)
       if (box.near < (this.sunHigh ? 150 : 250)) {
         if (!chunk.group.visible) chunk.group.visible = true;
